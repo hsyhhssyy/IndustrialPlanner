@@ -10,6 +10,74 @@
   canvas { display: block; }
 }
 
+.blueprint-embed-supply-marker {
+  position: absolute;
+  z-index: 1;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #895000;
+  color: #fff;
+  box-shadow: 0 1px 4px #1119;
+  font: bold 17px/1 sans-serif;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+
+  &::before { content: "?"; }
+
+  &[data-resolved="true"] {
+    background: #235c79;
+    &::before { content: "↺"; }
+  }
+
+  &:focus-visible { outline: 2px solid #111; }
+}
+
+.blueprint-embed-supply-notice {
+  position: fixed;
+  z-index: 2;
+  top: .75rem;
+  left: 50%;
+  max-width: min(36rem, 90vw);
+  margin: 0;
+  padding: .5rem .75rem;
+  border-radius: 6px;
+  transform: translateX(-50%);
+  background: #382414;
+  color: #fff;
+  pointer-events: none;
+}
+
+.blueprint-embed-supply-form {
+  display: grid;
+  gap: .75rem;
+  max-height: 65vh;
+  padding: .75rem;
+  overflow: auto;
+  user-select: text;
+
+  button, select, input {
+    min-height: 2rem;
+    min-width: 0;
+    padding: .35rem .55rem;
+    color: var(--text-0);
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+  }
+
+  button:disabled { opacity: .6; }
+  p { margin: 0; }
+}
+
+.blueprint-embed-supply-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
 // AI-REMOVED 2026-11-27:
 // Reason: 蓝图状态样式须在应用入口模块下载前可用。
 // Trigger: 用户要求只读蓝图首屏显示加载提示。

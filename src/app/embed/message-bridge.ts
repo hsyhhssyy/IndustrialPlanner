@@ -131,6 +131,9 @@ export function createBlueprintEmbedBridge(target: Window = window) {
     },
     play,
     reportError,
+    reportSupplyUrl(url: string) {
+      send("supplyUrl", { url });
+    },
     dispose() {
       disposed = true;
       clearInterval(timer);

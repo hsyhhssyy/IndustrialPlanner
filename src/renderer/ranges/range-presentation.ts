@@ -1,4 +1,5 @@
 import type { SimulationEnvironmentRangeReadModel } from "@/domain/simulation/types/simulation-types";
+import type { FormationSpriteInstance } from "./formation-sprite-layer";
 import type { RangeInstance, RangeInteractionVisualState, RangePresentation, RangeOutlineInstance, RangeAnimationInstance } from "./types";
 
 /** 视觉预设与接收资格互不依赖；后续区域动画沿用同一资源协议。 */
@@ -11,6 +12,8 @@ const RANGE_VISUALS: Readonly<Record<string, { color: number; strokeAlpha: numbe
 export function resolveRangePresentation(options: {
   readonly ranges: readonly RangeInstance[];
   readonly interaction: RangeInteractionVisualState;
+  readonly formations?: readonly FormationSpriteInstance[];
+  readonly focusedFormationKey?: string;
   readonly activeGasRanges: readonly SimulationEnvironmentRangeReadModel[];
   readonly resolveGasColor: (itemId: string) => number;
   readonly supportsAnimation: boolean;
@@ -18,6 +21,11 @@ export function resolveRangePresentation(options: {
 }): RangePresentation {
   const outlines: RangeOutlineInstance[] = [];
   const animations: RangeAnimationInstance[] = [];
+  for (const formation of options.formations ?? []) {
+    if (formation.visual === "white" && formation.key !== options.focusedFormationKey) {
+      outlines.push({ gridRect: formation.gridRect, color: 0xffffff, strokeAlpha: 0.8, strokeScale: 1, fillAlpha: 0 });
+    }
+  }
   const activeByRange = new Map<string, SimulationEnvironmentRangeReadModel[]>();
   for (const active of options.activeGasRanges) {
     const key = JSON.stringify([active.sourceDeviceId, active.rangeId]);

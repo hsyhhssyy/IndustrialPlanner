@@ -1922,6 +1922,23 @@
   align-items: center;
 }
 
+.feedback-support-banner {
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-size: 0.92rem;
+  line-height: 1.55;
+  text-align: center;
+
+  a {
+    color: var(--primary);
+    text-decoration: underline;
+  }
+}
+
 .feedback-dialog.is-mobile-compact {
   .feedback-dialog-body {
     padding: 14px 16px;

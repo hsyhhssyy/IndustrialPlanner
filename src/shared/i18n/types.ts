@@ -1,6 +1,18 @@
 import type { AppLocale } from "@/domain/app/types/app-types";
 
 export type UiKey =
+  | "embed.supply.title"
+  | "embed.supply.plantTitle"
+  | "embed.supply.choose"
+  | "embed.supply.apply"
+  | "embed.supply.none"
+  | "embed.supply.auto"
+  | "embed.supply.copy"
+  | "embed.supply.copied"
+  | "embed.supply.link"
+  | "embed.supply.updateFailed"
+  | "embed.supply.urlFailed"
+  | "embed.supply.invalidLink"
   | "settingsOption.syncProvider.yituliu"
   | "yituliu.scope"
   | "yituliu.login"
@@ -452,6 +464,8 @@ export type UiKey =
   | "feedbackDialog.qqgroup.qqNumber"
   | "feedbackDialog.qqgroup.qrcodeAlt"
   | "feedbackDialog.qqgroup.title"
+  | "feedbackDialog.support.prefix"
+  | "feedbackDialog.support.suffix"
   | "feedbackDialog.title"
   | "helpDialog.description"
   | "helpDialog.empty"

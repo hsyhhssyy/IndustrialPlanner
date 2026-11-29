@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 7,
+  "blueprintId": "st3-rq-005-embed-supply",
+  "version": "fixture-v1",
+  "name": "只读流体供给与采种机",
+  "description": "",
+  "baseId": "wuling_old_dam_construction_site",
+  "initialGridPoint": {
+    "x": 0,
+    "y": 0
+  },
+  "entities": {
+    "valve": {
+      "id": "valve",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 3,
+        "y": 1
+      },
+      "rotation": 270,
+      "config": {
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_liquid_water"
+          },
+          "exclude": []
+        },
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_liquid_water",
+          "limit": null,
+          "perMinuteLimit": 6
+        }
+      },
+      "tags": []
+    },
+    "furnace": {
+      "id": "furnace",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 4,
+        "y": 0
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "target": {
+      "id": "target",
+      "definitionId": "seedcol_1",
+      "position": {
+        "x": 9,
+        "y": 4
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[0].slots[0].initialItemType": "item_plant_moss_1",
+        "storageSlotGroups[0].slots[0].initialCount": 7
+      },
+      "tags": []
+    },
+    "neighbor": {
+      "id": "neighbor",
+      "definitionId": "seedcol_1",
+      "position": {
+        "x": 15,
+        "y": 4
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "power": {
+      "id": "power",
+      "definitionId": "power_diffuser_1",
+      "position": {
+        "x": 13,
+        "y": 9
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "dark-valve": {
+      "id": "dark-valve",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 4,
+        "y": 21
+      },
+      "rotation": 270,
+      "config": {
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_liquid_water"
+          },
+          "exclude": []
+        },
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_liquid_water",
+          "limit": null,
+          "perMinuteLimit": 6
+        }
+      },
+      "tags": []
+    },
+    "dark-furnace": {
+      "id": "dark-furnace",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 5,
+        "y": 20
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "dark-outlet": {
+      "id": "dark-outlet",
+      "definitionId": "udpipe_unloader_1",
+      "position": {
+        "x": 1,
+        "y": 20
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "uncertain": {
+      "id": "uncertain",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 3,
+        "y": 13
+      },
+      "rotation": 270,
+      "config": {},
+      "tags": []
+    },
+    "cleaner": {
+      "id": "cleaner",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 4,
+        "y": 12
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "cleaner-power": {
+      "id": "cleaner-power",
+      "definitionId": "power_diffuser_1",
+      "position": {
+        "x": 7,
+        "y": 12
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    }
+  },
+  "entityOrder": [
+    "valve",
+    "furnace",
+    "target",
+    "neighbor",
+    "power",
+    "dark-valve",
+    "dark-furnace",
+    "dark-outlet",
+    "uncertain",
+    "cleaner",
+    "cleaner-power"
+  ],
+  "slotLinks": [],
+  "regions": [],
+  "createdAt": "1970-01-01T00:00:00.000Z",
+  "updatedAt": "1970-01-01T00:00:00.000Z"
+}

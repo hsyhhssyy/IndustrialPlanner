@@ -483,6 +483,26 @@ export class DenseSimulationKernel {
       return;
     }
 
+    if (patch.fillRemaining === true) {
+      // 文档链接可代理到仓库或其它设备，补入仅适用于目标设备的本地实物槽。
+      const views = new Set(target.views);
+      const hasExternalLink = Object.values(this.topology.links).some(link =>
+        link.id.startsWith("document-link:") && [...link.sourceSlotIds, ...link.targetSlotIds].some(id => views.has(id)));
+      if (itemIndex === DENSE_INDEX_NONE || hasExternalLink
+        || targetSlotIndexes.some(slotIndex => {
+          const slot = this.state.readSlot(slotIndex);
+          return slot.ignoreStock || ((slot.count > 0 || slot.reserved > 0) && slot.itemIndex !== itemIndex);
+        })) return;
+      const stock = this.state.readSlot(stockView);
+      const requested = Number.isFinite(patch.count) ? Math.trunc(patch.count) : 0;
+      const amount = Math.min(requested, this.resolvePatchCapacity(stockView)) - stock.count;
+      if (amount <= 0) return;
+      this.state.produce(stockView, itemIndex, amount);
+      this.refreshTransportComponentForSlot(stockView);
+      this.updateDeviceBlockStates();
+      return;
+    }
+
     const ignoreStock = itemIndex !== DENSE_INDEX_NONE && patch.ignoreStock;
     this.cancelDeviceRecipes(deviceIndex);
     for (const slotIndex of targetSlotIndexes) {

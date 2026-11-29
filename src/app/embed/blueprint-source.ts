@@ -107,10 +107,22 @@ export async function loadEmbedBlueprint(url: string, signal: AbortSignal): Prom
   return decodeEmbedBlueprint(await fetchEmbedBlueprintJson(url, signal));
 }
 
-async function readEmbedBlueprintFiles(options: BlueprintEmbedOptions, signal: AbortSignal) {
+export type EmbedBlueprintLoadProgress =
+  | { stage: "files"; completed: number; total: number }
+  | { stage: "registry" }
+  | { stage: "layout" };
+
+async function readEmbedBlueprintFiles(
+  options: BlueprintEmbedOptions,
+  signal: AbortSignal,
+  onProgress?: (progress: EmbedBlueprintLoadProgress) => void | Promise<void>,
+) {
   const nativeBaseIds = new Set<string>();
   const entries = options.layout ?? [{ url: options.blueprintUrl }];
   const decoded = new Map<string, { kind: "game"; value: unknown } | { kind: "native"; blueprint: BlueprintDocument }>();
+  const total = new Set(entries.map(entry => entry.url)).size;
+  signal.throwIfAborted();
+  await onProgress?.({ stage: "files", completed: 0, total });
   for (const [index, entry] of entries.entries()) {
     if (decoded.has(entry.url)) continue;
     try {
@@ -127,6 +139,8 @@ async function readEmbedBlueprintFiles(options: BlueprintEmbedOptions, signal: A
       signal.throwIfAborted();
       throw options.layout ? layoutEntryError(index, entry.url, error) : error;
     }
+    signal.throwIfAborted();
+    await onProgress?.({ stage: "files", completed: decoded.size, total });
   }
 
   return { entries, decoded, nativeBaseIds };
@@ -136,20 +150,32 @@ export async function loadEmbedBlueprintLayout(
   options: BlueprintEmbedOptions,
   registrySource: RegistryContract | Promise<RegistryContract>,
   signal: AbortSignal,
+  onProgress?: (progress: EmbedBlueprintLoadProgress) => void | Promise<void>,
 ): Promise<BlueprintDocument> {
+  let reportFiles = true;
+  let registryReady = false;
   const [registry, { entries, decoded, nativeBaseIds }] = await Promise.all([
     Promise.resolve(registrySource).then(registry => {
       if (options.baseId !== undefined && !registry.baseDefinitions.some(base => base.id === options.baseId)) {
         throw embedError("INVALID_PARAMETER", `未知的基地 ID：${options.baseId}。`);
       }
+      registryReady = true;
       return registry;
     }),
-    readEmbedBlueprintFiles(options, signal),
-  ]);
+    readEmbedBlueprintFiles(options, signal, onProgress && (progress => {
+      if (reportFiles) return onProgress(progress);
+    })).then(async files => {
+      signal.throwIfAborted();
+      if (reportFiles && !registryReady) await onProgress?.({ stage: "registry" });
+      return files;
+    }),
+  ]).finally(() => { reportFiles = false; });
   signal.throwIfAborted();
   if (options.baseId === undefined && nativeBaseIds.size > 1) {
     throw embedError("BASE_CONFLICT", `原生蓝图的基地不同（${[...nativeBaseIds].join("、")}），请显式指定 baseId。`);
   }
+  await onProgress?.({ stage: "layout" });
+  signal.throwIfAborted();
   const baseId = options.baseId ?? nativeBaseIds.values().next().value ?? "draft_box";
   const converted = new Map<string, BlueprintDocument>();
   let entityCount = 0;

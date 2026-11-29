@@ -757,8 +757,20 @@ class DenseSimulationController implements SimulationAction, SimulationInternalA
         document: sourceDocument,
         workspace: this.workspace,
       });
-      const presentationDocument = admission.document;
-      const currentBase = this.workspace.registry.baseDefinitions.find(
+      // AI-REMOVED 2026-11-28:
+      // Reason: 供料运行副本和编译注册表不再由专用选项一并返回。
+      // Trigger: ST3-RQ-005 要求实时单基地画布共用仿真外部条件。
+      // Evidence: 运行态外部设备使用当前 Workspace 的真实定义。
+      // Replacement: 下方通用回调，同一运行文档供呈现拓扑和执行拓扑。
+      // Risk: Low
+      // Human Review: Required
+      // Original code:
+      // const embedInput = this.options.getEmbedSupplySimulationInput?.(admission.document);
+      // const presentationDocument = embedInput?.document ?? admission.document;
+      // const registry = embedInput?.registry ?? this.workspace.registry;
+      const presentationDocument = this.options.prepareSimulationDocument?.(admission.document) ?? admission.document;
+      const registry = this.workspace.registry;
+      const currentBase = registry.baseDefinitions.find(
         (definition) => definition.id === presentationDocument.baseId,
       );
       const regionalResources = currentBase === undefined
@@ -772,8 +784,8 @@ class DenseSimulationController implements SimulationAction, SimulationInternalA
         ?? DENSE_STANDARD_TICK_RATE_PER_SECOND;
       const compile = (document: WorldDocument) => compileSimulationTopology({
         document,
-        registry: this.workspace.registry,
-        poweredEntityIds: computePoweredEntityIds(document, this.workspace.registry),
+        registry,
+        poweredEntityIds: computePoweredEntityIds(document, registry),
         simulationMode: this.state.simulationMode,
         activeActivityIds: this.options.getActiveActivityIds?.() ?? [],
         standardTickRate,
@@ -785,7 +797,7 @@ class DenseSimulationController implements SimulationAction, SimulationInternalA
       );
       const executionDocument = createDenseRegionalDocument({
         documents: [presentationDocument],
-        registry: this.workspace.registry,
+        registry,
       });
       const executionTopology = compile(executionDocument);
       const compileError = [

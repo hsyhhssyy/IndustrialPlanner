@@ -43,7 +43,10 @@ export function collectRangeInstances(
 ): RangeInstance[] {
   return entities.flatMap((entity) => {
     const definition = definitions.get(entity.definitionId);
-    return definition?.ranges?.map((range) => ({
+    // 周期阵列单独合并同址投影，由阵列呈现决定白框和阵面。
+    return definition?.ranges?.filter((range) => !definition.recipeChannels?.some(
+      (channel) => channel.projectionRangeIds?.includes(range.id),
+    )).map((range) => ({
       key: JSON.stringify([entity.id, range.id]), entityId: entity.id, range,
       rotation: entity.rotation, gridRect: resolveEntityRangeGridRect({ entity, definition, range }),
     })) ?? [];

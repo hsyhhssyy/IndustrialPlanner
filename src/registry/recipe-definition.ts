@@ -3714,6 +3714,18 @@ export const RECIPE_DEFINITIONS: RecipeDefinition[] = [
     powerOutput: 3200,
   },
   {
+    id: "r_power_gen_battery_6",
+    nameKey: "registry.item.item_proc_battery_6.name",
+    // AKEData 1.7.2@12190603-5 中燃料持续 40 轮，热能池每轮 1000 ms。
+    durationSeconds: 40,
+    inputs: [{ itemId: "item_proc_battery_6", amount: 1 }],
+    outputs: [],
+    machineId: "power_sta_1",
+    recipeType: "immediate-consume",
+    tags: ["introduced:1.7"],
+    powerOutput: 6400,
+  },
+  {
     id: "r_warehouse_submit",
     nameKey: "registry.recipe.r_warehouse_submit.name",
     durationSeconds: 10,

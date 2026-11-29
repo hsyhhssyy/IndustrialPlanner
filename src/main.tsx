@@ -70,8 +70,9 @@ import ReactDOM from "react-dom/client";
 import { flushSync } from "react-dom";
 import { reaction } from "mobx";
 import { WorkbenchApp } from "@/app/shell/workbench-app";
-import { BlueprintEmbed, BlueprintEmbedStatus } from "./app/shell/blueprint-embed";
-import { createBlueprintEmbedBridge, applyBlueprintEmbedSettings, createEmbedWorldDocument, loadEmbedBlueprintLayout, parseBlueprintEmbedOptions, resolveEmbedBlueprintBounds } from "./app/embed";
+import { BlueprintEmbed, BlueprintEmbedStatus, type BlueprintEmbedProgress } from "./app/shell/blueprint-embed";
+import { createBlueprintEmbedBridge, applyBlueprintEmbedSettings, createBlueprintEmbedSupplySession,
+  createEmbedWorldDocument, loadEmbedBlueprintLayout, parseBlueprintEmbedOptions, resolveEmbedBlueprintBounds } from "./app/embed";
 import { createAppHost, type AppHost } from "@/app/host/app-host";
 import { createModuleBalancingSyncSources } from "@/app/module-balancing-sync-sources";
 // AI-REMOVED 2026-09-20:
@@ -617,6 +618,30 @@ async function startBlueprintEmbed(): Promise<void> {
   // Original code:
   // root.render(<BlueprintEmbedStatus blank />);
   root.render(<BlueprintEmbedStatus />);
+  const showProgress = (progress: BlueprintEmbedProgress) => {
+    if (abort.signal.aborted) return;
+    if (progress.stage === "files" || progress.stage === "registry") {
+      root.render(<BlueprintEmbedStatus progress={progress} />);
+      return;
+    }
+    flushSync(() => root.render(<BlueprintEmbedStatus progress={progress} />));
+    // 先提交状态，再让出一帧；隐藏的 iframe 可能暂停动画帧回调。
+    return new Promise<void>(resolve => {
+      let nextFrame = 0;
+      const finish = () => {
+        window.cancelAnimationFrame(firstFrame);
+        window.cancelAnimationFrame(nextFrame);
+        window.clearTimeout(fallback);
+        abort.signal.removeEventListener("abort", finish);
+        resolve();
+      };
+      const firstFrame = window.requestAnimationFrame(() => {
+        nextFrame = window.requestAnimationFrame(finish);
+      });
+      const fallback = window.setTimeout(finish, 100);
+      abort.signal.addEventListener("abort", finish, { once: true });
+    });
+  };
   try {
     const options = parseBlueprintEmbedOptions(window.location.href);
     const builtinRegistry = createRegistryContract();
@@ -645,9 +670,11 @@ async function startBlueprintEmbed(): Promise<void> {
     //     }, abort.signal)
     //     : builtinRegistry,
     // ]);
-    const blueprint = await loadEmbedBlueprintLayout(options, registrySource, abort.signal);
+    const blueprint = await loadEmbedBlueprintLayout(options, registrySource, abort.signal, showProgress);
     const registry = await registrySource;
     clearTimeout(timeout);
+    abort.signal.throwIfAborted();
+    await showProgress({ stage: "scene" });
     abort.signal.throwIfAborted();
     const workspace: WorkspaceContract = {
       state: createWorkspaceState(), registry, customRegistry: null,
@@ -699,15 +726,22 @@ async function startBlueprintEmbed(): Promise<void> {
     // const render = await createRenderHost(workspace, { showBaseBoundary: options.showBase });
     // if (disposed) { render.destroy(); return; }
     // releases.push(() => render.destroy());
+    const activeActivityIds = resolveEffectiveActivityIds({ selectedActivityIds: [] });
+    const supplySession = createBlueprintEmbedSupplySession({
+      document: editor.document.getSnapshot(), registry, options, activeActivityIds, href: window.location.href,
+    });
     simulation = createSimulationHost(workspace, {
       engineKind: "dense-v2",
       initialDenseTickRate: options.warmupSeconds > 0 ? 2 : 4,
       getRegionalResourceSettings: region => app.regionalSettings.getRegionResources(region),
-      getActiveActivityIds: () => resolveEffectiveActivityIds({ selectedActivityIds: [] }),
+      getActiveActivityIds: () => activeActivityIds,
+      prepareSimulationDocument: supplySession.prepareSimulationDocument,
     });
     const simulationHost = simulation;
     releases.push(() => simulationHost.dispose());
     if (options.warmupSeconds > 0) {
+      await showProgress({ stage: "warmup", seconds: options.warmupSeconds });
+      abort.signal.throwIfAborted();
       await simulation.actions.start();
       abort.signal.throwIfAborted();
       simulation.actions.pause();
@@ -723,6 +757,8 @@ async function startBlueprintEmbed(): Promise<void> {
         throw Object.assign(new Error("蓝图预热未能完成。"), { code: "SIMULATION_FAILED" });
       }
     }
+    await showProgress({ stage: "canvas" });
+    abort.signal.throwIfAborted();
     const render = createRenderHost();
     workspace.render = render;
     if (disposed) { render.destroy(); return; }
@@ -753,7 +789,8 @@ async function startBlueprintEmbed(): Promise<void> {
       bridge.attach(app);
       if (options.autoplay) void bridge.play().catch(error => bridge.reportError(error));
     };
-    root.render(<BlueprintEmbed appHost={app} onReady={onReady} />);
+    const supply = supplySession.bind(simulationHost, bridge.reportSupplyUrl);
+    root.render(<BlueprintEmbed appHost={app} onReady={onReady} supply={supply} />);
   } catch (error) {
     clearTimeout(timeout);
     releaseHosts();

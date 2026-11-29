@@ -212,7 +212,12 @@ function convertDevice(
     x: requireGridCoordinate(readCoordinate(center.x, "x") - footprint.width / 2, "device grid x"),
     y: requireGridCoordinate(depth - readCoordinate(center.z, "z") - footprint.height / 2, "device grid y"),
   };
-  const config: WorldEntity["config"] = {};
+  const placementConfig = definition.id === "storager_1"
+    ? definition.placementDefaults?.config
+    : undefined;
+  const config: WorldEntity["config"] = placementConfig === undefined
+    ? {}
+    : structuredClone(placementConfig);
   const valve = components.get("fluid_valve") ?? components.get("box_valve");
   if (valve !== undefined) writeAdmissionConfig(config, definition, valve, registry);
 

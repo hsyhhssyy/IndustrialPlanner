@@ -9,6 +9,7 @@ import type {
 } from "@/domain/simulation";
 import { SIMULATION_MODE } from "@/domain/shared/simulation-mode";
 import { collectPoweredEntityIds } from "@/shared/geometry/power-range";
+import { applySimulationScene } from "@/shared/simulation-scene-document";
 import type { BlueprintExecutionEngine, BlueprintExecutionEngineOptions, CompiledSimulationTopology } from "../contracts";
 import { DENSE_STANDARD_TICK_RATE_PER_SECOND, STANDARD_TICK_RATE_PER_SECOND } from "../contracts";
 // AI-REMOVED 2026-09-16:
@@ -38,15 +39,32 @@ export async function executeBlueprint(
   if (denseTickRate !== undefined && denseTickRate !== 2 && denseTickRate !== 4) throw new Error("Dense blueprint tick rate must be 2 or 4.");
   const startedAt = performance.now();
   const deadline = startedAt + request.maxWallTimeMs;
-  const document = createWorldDocument({ baseId: request.blueprint.baseId });
-  const entities = structuredClone([
-    ...request.blueprint.entityOrder.map((id) => request.blueprint.entities[id]!),
-    ...request.scene.externalEntities,
-  ]);
-  document.entities = Object.fromEntries(entities.map((entity) => [entity.id, entity]));
-  document.entityOrder = entities.map((entity) => entity.id);
-  document.slotLinks = structuredClone([...request.blueprint.slotLinks, ...request.scene.externalSlotLinks]);
-  document.documentSettings = { ...document.documentSettings, powerMode: request.scene.powerMode };
+  // AI-REMOVED 2026-11-28:
+  // Reason: 外部实体及槽位链接使用与实时画布相同的世界文档合并逻辑。
+  // Trigger: ST3-RQ-005 要求独立执行与实时画布共用运行条件。
+  // Evidence: 场景合并只读入有效实体顺序与外部链接，执行器仍独立克隆。
+  // Replacement: 下方 applySimulationScene。
+  // Risk: Low；蓝图校验、执行场景电力和采样保持原样。
+  // Human Review: Required
+  // Original code:
+  // const document = createWorldDocument({ baseId: request.blueprint.baseId });
+  // const entities = structuredClone([
+  //   ...request.blueprint.entityOrder.map((id) => request.blueprint.entities[id]!),
+  //   ...request.scene.externalEntities,
+  // ]);
+  // document.entities = Object.fromEntries(entities.map((entity) => [entity.id, entity]));
+  // document.entityOrder = entities.map((entity) => entity.id);
+  // document.slotLinks = structuredClone([...request.blueprint.slotLinks, ...request.scene.externalSlotLinks]);
+  // document.documentSettings = { ...document.documentSettings, powerMode: request.scene.powerMode };
+  const baseline = createWorldDocument({ baseId: request.blueprint.baseId });
+  const blueprintEntities = request.blueprint.entityOrder.map(id => request.blueprint.entities[id]!);
+  const document = structuredClone(applySimulationScene({
+    ...baseline,
+    entities: Object.fromEntries(blueprintEntities.map(entity => [entity.id, entity])),
+    entityOrder: blueprintEntities.map(entity => entity.id),
+    slotLinks: request.blueprint.slotLinks,
+    documentSettings: { ...baseline.documentSettings, powerMode: request.scene.powerMode },
+  }, request.scene));
   const standardTickRate = engineKind === "dense-v2"
     ? denseTickRate ?? DENSE_STANDARD_TICK_RATE_PER_SECOND : STANDARD_TICK_RATE_PER_SECOND;
   let engine: BlueprintExecutionEngine | null = null;
@@ -72,7 +90,10 @@ export async function executeBlueprint(
         document, registry, standardTickRate,
         simulationMode: SIMULATION_MODE.singleBase,
         activeActivityIds: request.activeActivityIds,
-        poweredEntityIds: collectPoweredEntityIds(entities, registry.entityDefinitions),
+        poweredEntityIds: collectPoweredEntityIds(
+          document.entityOrder.map(id => document.entities[id]!),
+          registry.entityDefinitions,
+        ),
       });
       topology.diagnostics.forEach(addDiagnostic);
       if (request.collectAnalysis) analysis = new BlueprintAnalysisCollector(topology, registry);

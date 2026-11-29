@@ -254,6 +254,8 @@ export interface SimulationRuntimeSlotPatch {
   readonly itemType: string | null;
   readonly count: number;
   readonly ignoreStock: boolean;
+  /** 仅补充相容的本地实物槽至指定数量或其容量，不替换库存和进行中的配方。 */
+  readonly fillRemaining?: true;
 }
 
 export interface SimulationAdmissionCounterReset {

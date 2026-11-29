@@ -968,6 +968,7 @@ export class SimulationWorkerRuntime {
   }
 
   private patchRuntimeSlot(patch: SimulationRuntimeSlotPatch): void {
+    if (patch.fillRemaining === true) throw new Error("The legacy simulation engine cannot fill runtime slot capacity.");
     if (this.topology === null || this.runtimeState === null) {
       return;
     }

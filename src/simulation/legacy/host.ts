@@ -44,6 +44,7 @@ export function createLegacySimulationHost(
     getPerfEnabled: options.getPerfEnabled,
     getDebugDataEnabled: options.getDebugDataEnabled,
     getActiveActivityIds: options.getActiveActivityIds,
+    prepareSimulationDocument: options.prepareSimulationDocument,
     getRegionalResourceSettings: options.getRegionalResourceSettings,
 // AI-REMOVED 2026-09-25:
 // Reason: 跨基地关系已迁入出口世界文档，移除 App 关系权威的装配和接口。

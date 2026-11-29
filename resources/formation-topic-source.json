@@ -1,0 +1,7 @@
+{
+  "manifest": "data/v1.7/derived/buildings/renders/formation-projections/manifest.json",
+  "sha256": "9de13f9830ddbd2f94acdb5d4d14b1f4631104fe5336ff72ca7a0b65064854f5",
+  "profile": "endfield-formation-topic-v4",
+  "formations": ["ming", "hui", "heng"],
+  "sharedFullFrameFallbacks": ["ming"]
+}

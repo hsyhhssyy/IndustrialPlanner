@@ -38,9 +38,14 @@ export class RenderResourceScope {
     this.failures.length = 0;
   }
 
+  /** 可选资源就绪时只唤醒重绘，不加入首屏的等待队列。 */
+  public requestRedraw(): void {
+    if (!this.disposed) queueMicrotask(() => { if (!this.disposed) this.invalidate(); });
+  }
+
   private settled(task: Promise<unknown>): void {
     this.pending.delete(task);
     // 消费方的 then 会同步更新 Sprite；微任务末尾才唤醒外部驱动。
-    if (!this.disposed) queueMicrotask(() => { if (!this.disposed) this.invalidate(); });
+    this.requestRedraw();
   }
 }

@@ -11,6 +11,7 @@ import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import { BLUEPRINT_SCHEMA_VERSION, type BlueprintDocument } from "@/domain/document/blueprint-document";
 import type { WorldEntity } from "@/domain/document/world-document";
 import { createEmbedWorldDocument, decodeEmbedBlueprint, parseBlueprintEmbedOptions, loadEmbedBlueprint, loadEmbedBlueprintLayout, resolveEmbedBlueprintBounds, EMBED_BLUEPRINT_MAX_BYTES } from "@/app/embed/blueprint-source";
+import type { EmbedBlueprintLoadProgress } from "@/app/embed/blueprint-source";
 import { BLUEPRINT_EMBED_CHANNEL, createBlueprintEmbedBridge, applyBlueprintEmbedSettings } from "@/app/embed/message-bridge";
 import { prepareCurrentSimulationDocument } from "@/simulation/topology/document-preparation";
 import { createSimulationHost } from "@/simulation/simulation-host";
@@ -135,6 +136,14 @@ describe("蓝图嵌入输入", () => {
     const root = html.getElementById("root")!;
     expect(root.textContent).toBe(showsStatus ? "正在加载蓝图…" : "");
     expect(root.querySelector('[role="status"]')?.getAttribute("lang")).toBe(showsStatus ? "zh-CN" : undefined);
+    const progress = root.querySelector("progress");
+    if (showsStatus) {
+      expect(progress?.getAttribute("aria-label")).toBe("蓝图加载进度");
+      expect(progress?.position).toBe(-1);
+      expect(progress?.hasAttribute("value")).toBe(false);
+    } else {
+      expect(progress).toBeNull();
+    }
     expect(root.querySelector("canvas")).toBeNull();
   });
 
@@ -142,10 +151,81 @@ describe("蓝图嵌入输入", () => {
     const container = document.createElement("div");
     container.innerHTML = renderToStaticMarkup(createElement(BlueprintEmbedStatus, {}));
     expect(container.querySelector('[role="status"]')?.textContent).toBe("正在加载蓝图…");
+    const progress = container.querySelector("progress");
+    expect(progress?.getAttribute("aria-label")).toBe("蓝图加载进度");
+    expect(progress?.position).toBe(-1);
     expect(container.querySelector("canvas")).toBeNull();
-    container.innerHTML = renderToStaticMarkup(createElement(BlueprintEmbedStatus, { error: "蓝图预热失败" }));
+    container.innerHTML = renderToStaticMarkup(createElement(BlueprintEmbedStatus, {
+      progress: { stage: "warmup", seconds: 4.5 }, error: "蓝图预热失败",
+    }));
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("蓝图预热失败");
     expect(container.querySelector('[role="status"]')).toBeNull();
+    expect(container.querySelector("progress")).toBeNull();
+  });
+
+  it("React 显示实际文件计数，组合、预热和画布阶段不显示估算量程", () => {
+    const container = document.createElement("div");
+    container.innerHTML = renderToStaticMarkup(createElement(BlueprintEmbedStatus, {
+      progress: { stage: "files", completed: 3, total: 4 },
+    }));
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("3/4");
+    expect(container.querySelector("progress")).toMatchObject({ value: 3, max: 4, position: 0.75 });
+
+    for (const [progress, label] of [
+      [{ stage: "registry" }, "设备数据"],
+      [{ stage: "layout" }, "解析蓝图"],
+      [{ stage: "warmup", seconds: 4.5 }, "4.5 秒仿真时间"],
+      [{ stage: "scene" }, "准备仿真场景"],
+      [{ stage: "canvas" }, "准备画布"],
+    ] as const) {
+      container.innerHTML = renderToStaticMarkup(createElement(BlueprintEmbedStatus, { progress }));
+      expect(container.querySelector('[role="status"]')?.textContent).toContain(label);
+      expect(container.querySelector("progress")?.position).toBe(-1);
+    }
+  });
+
+  it("相同文件 URL 只计一次，最后一个文件成功读取前保持 3/4", async () => {
+    const native = fixture("belt-transport/scene-01-belt-transport-56e0e3f4.schema7.json");
+    const body = JSON.stringify(native);
+    let finishLast!: (response: Response) => void;
+    const lastResponse = new Promise<Response>(resolve => { finishLast = resolve; });
+    const fetch = vi.fn<typeof globalThis.fetch>(url => new URL(String(url)).pathname.endsWith("/four.json")
+      ? lastResponse
+      : Promise.resolve(new Response(body)));
+    vi.stubGlobal("fetch", fetch);
+    const abort = new AbortController();
+    const report = vi.fn<(progress: EmbedBlueprintLoadProgress) => void>();
+    const loading = loadEmbedBlueprintLayout(layoutOptions([
+      { f: "one.json", p: "0x0" }, { f: "./one.json", p: "20x0" },
+      { f: "two.json", p: "40x0" }, { f: "three.json", p: "60x0" }, { f: "four.json", p: "80x0" },
+    ]), createRegistryContract(), abort.signal, report);
+    try {
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
+      expect(report.mock.calls.map(([progress]) => progress)).toEqual(
+        [0, 1, 2, 3].map(completed => ({ stage: "files", completed, total: 4 })),
+      );
+      finishLast(new Response(body));
+      const blueprint = await loading;
+      expect(blueprint.entityOrder).toHaveLength(native.entityOrder.length * 5);
+      expect(report).toHaveBeenNthCalledWith(5, { stage: "files", completed: 4, total: 4 });
+      expect(report).toHaveBeenNthCalledWith(6, { stage: "layout" });
+    } finally {
+      abort.abort();
+      finishLast(new Response(null, { status: 503 }));
+      await loading.catch(() => undefined);
+    }
+  });
+
+  it("无效文件不增加成功数，也不会进入组合阶段", async () => {
+    serveBlueprints({ "valid.json": JSON.parse(source), "invalid.json": {} });
+    const report = vi.fn<(progress: EmbedBlueprintLoadProgress) => void>();
+    const options = layoutOptions([{ f: "valid.json", p: "0x0" }, { f: "invalid.json", p: "20x0" }]);
+    await expect(loadEmbedBlueprintLayout(options, createRegistryContract(), new AbortController().signal, report))
+      .rejects.toMatchObject({ code: "INVALID_BLUEPRINT" });
+    expect(report.mock.calls.map(([progress]) => progress)).toEqual([
+      { stage: "files", completed: 0, total: 2 },
+      { stage: "files", completed: 1, total: 2 },
+    ]);
   });
 
   it.each([
@@ -209,12 +289,25 @@ describe("蓝图嵌入输入", () => {
     const signal = new AbortController().signal;
     const options = parseBlueprintEmbedOptions(`${layoutPage}?embed=blueprint&blueprintUrl=native.json`);
     const registry = createRegistryContract();
+    const report = vi.fn<(progress: EmbedBlueprintLoadProgress) => void>();
     let completeRegistry!: (value: typeof registry) => void;
     const pending = new Promise<typeof registry>(resolve => { completeRegistry = resolve; });
-    const loading = loadEmbedBlueprintLayout(options, pending, signal);
-    expect(fetch).toHaveBeenCalledTimes(1);
-    completeRegistry(registry);
-    await expect(loading).resolves.toEqual(native);
+    const loading = loadEmbedBlueprintLayout(options, pending, signal, report);
+    try {
+      await vi.waitFor(() => expect(report).toHaveBeenLastCalledWith({ stage: "registry" }));
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(report.mock.calls.map(([progress]) => progress)).toEqual([
+        { stage: "files", completed: 0, total: 1 },
+        { stage: "files", completed: 1, total: 1 },
+        { stage: "registry" },
+      ]);
+      completeRegistry(registry);
+      await expect(loading).resolves.toEqual(native);
+      expect(report).toHaveBeenLastCalledWith({ stage: "layout" });
+    } finally {
+      completeRegistry(registry);
+      await loading.catch(() => undefined);
+    }
 
     const failure = new Error("读取 registry 失败");
     await expect(loadEmbedBlueprintLayout(options, Promise.reject(failure), signal)).rejects.toBe(failure);

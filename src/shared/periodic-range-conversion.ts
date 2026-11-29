@@ -192,10 +192,10 @@ function resolveChannelPhaseSource(options: {
     : { recipe: first, side: null };
 }
 
-/** 仿真未启动时的布局预览：假定所有有效关联炉子均已启动。 */
-export function resolvePeriodicRangeLayoutAggregate(
+/** 统计布局中相位已配置且有效的供阵来源。 */
+export function resolvePeriodicRangeLayoutSourceCounts(
   region: PeriodicRangeRegion,
-): PeriodicRangeLayerState {
+): Record<PeriodicRangeSide, number> {
   let ming = 0;
   let hui = 0;
   for (const source of region.sources) {
@@ -203,6 +203,14 @@ export function resolvePeriodicRangeLayoutAggregate(
     if (source.side === "ming") ming += 1;
     else hui += 1;
   }
+  return { ming, hui };
+}
+
+/** 仿真未启动时的布局预览：假定所有有效关联炉子均已启动。 */
+export function resolvePeriodicRangeLayoutAggregate(
+  region: PeriodicRangeRegion,
+): PeriodicRangeLayerState {
+  const { ming, hui } = resolvePeriodicRangeLayoutSourceCounts(region);
   return resolvePeriodicRangeLayerState(ming, hui);
 }
 

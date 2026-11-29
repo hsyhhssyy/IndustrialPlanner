@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "source": "akedata",
+  "indexUrl": "https://data.akedata.wiki/asset-sync-index.json",
+  "revision": "2026-11-27T04:15:49.655137+00:00",
+  "indexSha256": "92b42be8b4f341eab4bdf21b7228d2e94bd84e67d8f348b1f01c2f036106e758",
+  "encoding": {
+    "format": "webp-lossless",
+    "tool": "cwebp",
+    "version": "1.6.0",
+    "options": [
+      "-z",
+      "9",
+      "-exact"
+    ]
+  },
+  "files": [
+    {
+      "spriteId": "magic_spawner_range_ming",
+      "assetPath": "assets/beyond/dynamicassets/gameplay/ui/sprites/blueprint/bg_formation_magic_ming.png",
+      "sourceUrl": "https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites/blueprint/bg_formation_magic_ming.png",
+      "version": "1.7.2@12026241-3",
+      "size": 42683,
+      "md5": "f0589da76ec3e43d33711a80322ffa47",
+      "sha256": "bb46b1095446e81b42eb1c704fdaedd689c20ee732adf7e82ab52f4a49c9ba9c",
+      "width": 504,
+      "height": 504,
+      "originalFile": "bg_formation_magic_ming.png",
+      "publishedPath": "public/blueprint-view/formations/ming.webp",
+      "publishedSize": 25206,
+      "publishedSha256": "85e2174d36d32a6cd6cd44eacc31882276979da28efd86105b9e9a11a8b41761"
+    },
+    {
+      "spriteId": "magic_spawner_range_hui",
+      "assetPath": "assets/beyond/dynamicassets/gameplay/ui/sprites/blueprint/bg_formation_magic_hui.png",
+      "sourceUrl": "https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites/blueprint/bg_formation_magic_hui.png",
+      "version": "1.7.2@12026241-3",
+      "size": 38500,
+      "md5": "03110bbfc257b28778f8e8735de80729",
+      "sha256": "d45bbc2bac044972e29dcc81a0ae075902be8d471cbc0e1941d776e79789bab4",
+      "width": 504,
+      "height": 504,
+      "originalFile": "bg_formation_magic_hui.png",
+      "publishedPath": "public/blueprint-view/formations/hui.webp",
+      "publishedSize": 21526,
+      "publishedSha256": "833ffd9108d5862197595b14b4d648a41577288f1fefebf3fc59c057049facd6"
+    },
+    {
+      "spriteId": "magic_spawner_range_heng",
+      "assetPath": "assets/beyond/dynamicassets/gameplay/ui/sprites/blueprint/bg_formation_magic_heng.png",
+      "sourceUrl": "https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites/blueprint/bg_formation_magic_heng.png",
+      "version": "1.7.2@12026241-3",
+      "size": 47811,
+      "md5": "8f3f998c4749395679109e92627eaf95",
+      "sha256": "40afad6f303518d098d820936f016b634a798635cd5400734981d9409228790e",
+      "width": 504,
+      "height": 504,
+      "originalFile": "bg_formation_magic_heng.png",
+      "publishedPath": "public/blueprint-view/formations/heng.webp",
+      "publishedSize": 27296,
+      "publishedSha256": "41ab46e4fed1aac44d00d8733ff6a47f57036b8f4af824d09940958634ed3775"
+    }
+  ]
+}

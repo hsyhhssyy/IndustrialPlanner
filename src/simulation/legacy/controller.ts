@@ -45,6 +45,7 @@ import type {
 // Human Review: Required
 // Original code:
 //   CreateSimulationHostOptions,
+  CreateSimulationHostOptions,
   SimulationInternalAction,
 } from "@/simulation/contracts";
 import type { LegacyPresentationState } from "./state";
@@ -130,6 +131,7 @@ interface SimulationActionImplOptions {
   getPerfEnabled?: () => boolean;
   getDebugDataEnabled?: () => boolean;
   getActiveActivityIds?: () => readonly string[];
+  prepareSimulationDocument?: CreateSimulationHostOptions["prepareSimulationDocument"];
   getRegionalResourceSettings?: (regionTag: string) => readonly import("../contracts").RegionalResourceSupplySetting[];
 // AI-REMOVED 2026-09-25:
 // Reason: 跨基地关系已迁入出口世界文档，移除 App 关系权威的装配和接口。
@@ -186,6 +188,8 @@ export class SimulationActionImpl implements SimulationAction, SimulationInterna
   private readonly getDebugDataEnabled: (() => boolean) | undefined;
 
   private readonly getActiveActivityIds: (() => readonly string[]) | undefined;
+
+  private readonly prepareSimulationDocument: CreateSimulationHostOptions["prepareSimulationDocument"];
 
   private readonly getRegionalResourceSettings: SimulationActionImplOptions["getRegionalResourceSettings"];
 
@@ -266,6 +270,7 @@ export class SimulationActionImpl implements SimulationAction, SimulationInterna
     this.getPerfEnabled = options.getPerfEnabled;
     this.getDebugDataEnabled = options.getDebugDataEnabled;
     this.getActiveActivityIds = options.getActiveActivityIds;
+    this.prepareSimulationDocument = options.prepareSimulationDocument;
     this.getRegionalResourceSettings = options.getRegionalResourceSettings;
 // AI-REMOVED 2026-09-25:
 // Reason: 跨基地关系已迁入出口世界文档，移除 App 关系权威的装配和接口。
@@ -543,10 +548,11 @@ export class SimulationActionImpl implements SimulationAction, SimulationInterna
       };
     }
 
-    const document = prepareCurrentSimulationDocument({
+    const admittedDocument = prepareCurrentSimulationDocument({
       document: sourceDocument,
       workspace: this.workspace,
     });
+    const document = this.prepareSimulationDocument?.(admittedDocument) ?? admittedDocument;
     const previousTopology = this.topology.getSnapshot();
     const nextDocumentHash = createSimulationDocumentHash(document);
     const activeActivityIds = normalizeActiveActivityIds(this.getActiveActivityIds?.() ?? []);
@@ -810,6 +816,7 @@ export class SimulationActionImpl implements SimulationAction, SimulationInterna
   });
 
   public readonly patchRuntimeSlot: SimulationAction["patchRuntimeSlot"] = async (patch) => {
+    if (patch.fillRemaining === true) throw new Error("The legacy simulation engine cannot fill runtime slot capacity.");
     if (this.stateReadWrite.runningState === "stop") {
       return;
     }

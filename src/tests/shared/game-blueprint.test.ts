@@ -135,6 +135,23 @@ describe("游戏蓝图正向转换", () => {
     expect(entities["game-node:7"]!.config).toEqual({});
   });
 
+  it("为缺少 coms 的各个协议储存箱独立开启仓库上传", () => {
+    const body = blueprint([2.5, 6.5].map((x, index) => ({
+      node_id: index + 1,
+      template_id: "storager_1",
+      transform: { interactive_param: { position: { x, z: 2.5 } } },
+    })));
+    const { entities } = convertGameBlueprint(body, registry);
+    const firstConfig = entities["game-node:1"]!.config;
+    const secondConfig = entities["game-node:2"]!.config;
+    const expectedRecipes = { warehouse_submit: "r_warehouse_submit" };
+
+    expect(firstConfig.channelRecipes).toMatchObject(expectedRecipes);
+    expect(secondConfig.channelRecipes).toMatchObject(expectedRecipes);
+    expect(firstConfig).not.toBe(secondConfig);
+    expect(firstConfig.channelRecipes).not.toBe(secondConfig.channelRecipes);
+  });
+
   it("互指暗管生成一条出口指向入口的本地链接，未配对端保留设备", () => {
     const { slotLinks } = convertGameBlueprint(blueprint([
       device(1, "udpipe_loader_1", [{ fluid_ud_pipe: { peer_blueprint_node_id: 2 } }]),

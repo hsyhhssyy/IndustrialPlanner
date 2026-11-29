@@ -179,6 +179,13 @@ export const FeedbackDialog = observer(function FeedbackDialog({
             />
           </section>
         </div>
+        <p className={cm(styles, "feedback-support-banner")}>
+          {t("feedbackDialog.support.prefix")}
+          <a href="https://space.bilibili.com/688411531" target="_blank" rel="noopener noreferrer">
+            逻辑元LogicalByte
+          </a>
+          {t("feedbackDialog.support.suffix")}
+        </p>
       </div>
     </DialogShell>
   );

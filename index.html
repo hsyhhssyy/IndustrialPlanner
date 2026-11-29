@@ -99,12 +99,19 @@
         inset: 0;
         display: grid;
         place-items: center;
+        place-content: center;
+        gap: .5rem;
         padding: 1rem;
         background: #fff;
         color: #222;
         font: 14px/1.5 sans-serif;
         text-align: center;
         overflow-wrap: anywhere;
+      }
+      .blueprint-embed-status progress {
+        width: min(15rem, 75vw);
+        height: .75rem;
+        accent-color: #375dce;
       }
     </style>
   </head>
@@ -117,6 +124,9 @@
         status.setAttribute('role', 'status')
         status.lang = 'zh-CN'
         status.textContent = '正在加载蓝图…'
+        const progress = document.createElement('progress')
+        progress.setAttribute('aria-label', '蓝图加载进度')
+        status.appendChild(progress)
         document.getElementById('root').appendChild(status)
       }
     </script>

@@ -65,10 +65,20 @@ import {
   type RangeInteractionVisualState,
 } from "../ranges"
 import { fluidColorToNumber, resolveFluidColor } from "@/shared/fluid-color"
-import {
-  collectPeriodicRangeRegions, isPeriodicRangeConflictReason,
-  isPeriodicRangeRegionLayoutLegal, resolvePeriodicRangeLayoutAggregate,
-} from "@/shared/periodic-range-conversion"
+import { FormationPresentation } from "./formation-presentation"
+// AI-REMOVED 2026-11-28:
+// Reason: 以同一投影服务管理布局和仿真取样。
+// Trigger: 阵列分阶与结算同步动画。
+// Evidence: 原场景仅按文档版本提供静态图。
+// Replacement: scene/formation-presentation.ts
+// Risk: Low
+// Human Review: Required
+// Original code:
+// import {
+//   collectPeriodicRangeRegions, isPeriodicRangeConflictReason,
+//   isPeriodicRangeRegionLayoutLegal, resolvePeriodicRangeLayoutAggregate,
+// } from "@/shared/periodic-range-conversion"
+
 
 import { BeltSprite } from "../sprites/belt-sprite"
 import { GenericDeviceSprite } from "../sprites/generic-device-sprite"
@@ -346,7 +356,7 @@ export function createRenderSceneOrchestrator(
 //   const powerRangeDecoration = createPowerRangeDecoration()
 //   const gasDiffusionRangeDecoration = createGasDiffusionRangeDecoration()
   const rangeLayer = new RangeLayer(renderHost.resources)
-  const formationSpriteLayer = new FormationSpriteLayer(renderHost.textureManager, renderHost.resources)
+  const formationSpriteLayer = new FormationSpriteLayer(renderHost.resources)
   const attachmentFocusDecoration = createAttachmentFocusDecoration()
   const previewRectDecoration = createPreviewRectDecoration()
   const invalidPlacementDecoration = createInvalidPlacementDecoration()
@@ -426,7 +436,19 @@ export function createRenderSceneOrchestrator(
   let rangeInteractionVisualState: RangeInteractionVisualState = { highlightedEntityIds: new Set(), visibleRangeKeys: new Set() }
   let rangeStamp = ""
   let formationInstances: readonly FormationSpriteInstance[] = []
-  let formationStamp = ""
+  const formationPresentation = new FormationPresentation(
+    renderHost.invalidate, visual => formationSpriteLayer.getTransitionHalfSeconds(visual),
+  )
+// AI-REMOVED 2026-11-28:
+// Reason: 以同一投影服务管理布局和仿真取样。
+// Trigger: 阵列分阶与结算同步动画。
+// Evidence: 原场景仅按文档版本提供静态图。
+// Replacement: scene/formation-presentation.ts
+// Risk: Low
+// Human Review: Required
+// Original code:
+//   let formationStamp = ""
+
   const logisticsMaterialState = new LogisticsMaterialSceneState()
   const logisticsBakedFlow = new LogisticsBakedFlowScene()
   const pipeReflection = new LogisticsPipeReflectionScene()
@@ -806,27 +828,36 @@ export function createRenderSceneOrchestrator(
     }
 
     // 2026-11-25：阵列投影按文档提交版本重算，布局预览假定所有关联炉子均已启动。
-    const nextFormationStamp = `${documentVersion}`
-    if (formationStamp !== nextFormationStamp) {
-      const rangeSource = renderHost.input.source
-      const regions = collectPeriodicRangeRegions({
-        document: rangeSource.snapshot.getSnapshot().document,
-        registry: rangeSource.registry,
-        activeActivityIds: [],
-        isSourceInvalid: (entityId) => rangeSource.queries
-          .getEntityPlacementValidation(entityId).reasons
-          .some((reason) => isPeriodicRangeConflictReason(reason.code)),
-      })
-      formationInstances = regions.map((region) => {
-        const aggregate = resolvePeriodicRangeLayoutAggregate(region)
-        const visual = isPeriodicRangeRegionLayoutLegal(region) && aggregate.effect !== null
-          ? aggregate.effect
-          : "white"
-        return { key: region.regionId, gridRect: region.gridRect, visual }
-      })
-      formationStamp = nextFormationStamp
-    }
-
+    // AI-CORRECTION 2026-11-28：阵列投影同步跟随单体放置、蓝图放置和普通移动草稿。
+    formationInstances = formationPresentation.sample(renderHost.input, documentVersion, runtimeStatus, frameTime.nowMs)
+// AI-REMOVED 2026-11-28:
+// Reason: 以同一投影服务管理布局和仿真取样。
+// Trigger: 阵列分阶与结算同步动画。
+// Evidence: 原场景仅按文档版本提供静态图。
+// Replacement: scene/formation-presentation.ts
+// Risk: Low
+// Human Review: Required
+// Original code:
+//     const nextFormationStamp = `${documentVersion}`
+//     if (formationStamp !== nextFormationStamp) {
+//       const rangeSource = renderHost.input.source
+//       const regions = collectPeriodicRangeRegions({
+//         document: rangeSource.snapshot.getSnapshot().document,
+//         registry: rangeSource.registry,
+//         activeActivityIds: [],
+//         isSourceInvalid: (entityId) => rangeSource.queries
+//           .getEntityPlacementValidation(entityId).reasons
+//           .some((reason) => isPeriodicRangeConflictReason(reason.code)),
+//       })
+//       formationInstances = regions.map((region) => {
+//         const aggregate = resolvePeriodicRangeLayoutAggregate(region)
+//         const visual = isPeriodicRangeRegionLayoutLegal(region) && aggregate.effect !== null
+//           ? aggregate.effect
+//           : "white"
+//         return { key: region.regionId, gridRect: region.gridRect, visual }
+//       })
+//       formationStamp = nextFormationStamp
+//     }
     const ctx: DecorationSyncContext = {
       viewportState,
       viewportBounds: {
@@ -881,9 +912,10 @@ export function createRenderSceneOrchestrator(
         visibleGridRect: { x: visible.left, y: visible.top, width: visible.right - visible.left, height: visible.bottom - visible.top },
         initializeTexture: (texture) => app.renderer.texture.initSource(texture.source),
       }
-      formationSpriteLayer.sync(rangeFrameContext, formationInstances)
+      formationSpriteLayer.sync(rangeFrameContext, formationInstances, presentation.settings.gameUseBlueprintStyleDeviceImages)
       rangeLayer.sync(rangeFrameContext, resolveRangePresentation({
         ranges: rangeInstances, interaction: rangeInteractionVisualState,
+        formations: formationInstances, focusedFormationKey: presentation.attachmentFocus?.regionId,
         activeGasRanges: renderHost.input.simulation?.state.runningState === "start"
           ? renderHost.input.simulation.queries.getActiveEnvironmentRanges() : [],
         resolveGasColor: (id) => fluidColorToNumber(resolveFluidColor(renderHost.input.source.registry.queries.findItemDefinition(id)?.fluidColors)),
@@ -1253,7 +1285,7 @@ export function createRenderSceneOrchestrator(
     needsContinuousFrame: () => {
       const tool = renderHost.input.presentation.getSnapshot().activeTool
       return tool === "single-placement" || tool === "blueprint-placement" || tool === "logistics-placement" || tool === "marquee"
-        || rangeLayer.needsContinuousFrame()
+        || (formationPresentation.continuous && formationSpriteLayer.needsContinuousFrame()) || rangeLayer.needsContinuousFrame()
     },
     beforeRender: startPixiRenderMeasurement,
     afterRender: finishPixiRenderMeasurement,
@@ -1290,6 +1322,7 @@ export function createRenderSceneOrchestrator(
       gridDecoration.destroy()
       baseBoundaryDecoration.destroy()
       sceneOverlay.destroy()
+      formationPresentation.destroy()
       formationSpriteLayer.destroy()
       rangeLayer.destroy()
       attachmentFocusDecoration.destroy()

@@ -1,0 +1,16 @@
+{
+  "formatVersion": 1,
+  "fixtureRevision": 1,
+  "schemaVersion": 7,
+  "source": "src/tests/app/blueprint-embed-supply-runtime.test.ts",
+  "createdAt": "2026-11-28",
+  "scenes": {
+    "scene-01": [
+      {
+        "parameters": {},
+        "file": "scene-01-runtime.schema7.json",
+        "version": "fixture-v1"
+      }
+    ]
+  }
+}
