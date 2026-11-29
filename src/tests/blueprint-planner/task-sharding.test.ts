@@ -76,10 +76,16 @@ async function runRange(start: number, end: number, count: number, input: Bluepr
     const file = parsePlannerTaskFile(host.queries.exportTask(id), session.workspace.registry);
     expect(file.progress.status, file.progress.message ?? undefined).toBe("waiting");
     if (verifyCopy) {
+      const exported = host.queries.exportTask(id).checkpoint as PlannerCheckpoint;
+      expect(exported.branches?.sequence).toBeGreaterThan(0);
+      exported.branches!.selections[0]!.used = -1;
+      exported.branches!.selected.push("不属于合法目录的组合");
+      expect((host.queries.exportTask(id).checkpoint as PlannerCheckpoint).branches).toEqual(file.checkpoint.branches);
       const copied = await host.actions.duplicateTask(id);
       const copy = parsePlannerTaskFile(host.queries.exportTask(copied), session.workspace.registry);
       expect(copy.checkpoint.failureSummary).toBeUndefined();
       expect(copy.checkpoint.attempt).toBe(0);
+      expect(copy.checkpoint.branches).toBeUndefined();
     }
     return { file, initialized, funded, maximumActive, clientCount: clients.length, registry: session.workspace.registry };
   } finally {
@@ -108,6 +114,7 @@ it("真实 Node Worker 在分片内执行有界批次，并保存可恢复计数
   expect(point.parallel?.shards.map(shard => shard.index)).toEqual(Array.from({ length: 32 }, (_, index) => index));
   expect(point.parallel?.shards.some(shard => shard.attempts > 0)).toBe(true);
   expect(point.evaluations + (point.unspentEvaluations ?? 0)).toBe(funded);
+  expect(point.branches!.selections.reduce((total, record) => total + record.used, 0)).toBe(point.evaluations);
   expect(totalPlannerFailures(point.failureSummary!).counts).toMatchObject({ batches: point.attempt, evaluations: point.evaluations });
   expect(file.progress.evaluatedProposals).toBe(point.evaluations);
   // AI-CORRECTION 2026-10-29：真实完整批次可能已经缩框；初始面积从搜索前快照核对，缺失字段也只从第一代恢复。
@@ -137,6 +144,16 @@ it("独立分片能从同一旧任务出发并合并，重叠和缺失均拒绝"
   }
   expect(merged.checkpoint.attempt).toBe(first.file.checkpoint.attempt + second.file.checkpoint.attempt);
   expect(merged.checkpoint.evaluations).toBe(first.file.checkpoint.evaluations + second.file.checkpoint.evaluations);
+  const branches = merged.checkpoint.branches!;
+  expect(branches.sequence).toBe(first.file.checkpoint.branches!.sequence + second.file.checkpoint.branches!.sequence);
+  const origins = merged.checkpoint.branchOrigins!;
+  for (const { selection } of branches.selections) {
+    const source = first.file.checkpoint.parallel!.ownedShards.includes(selection.owner) ? first.file : second.file;
+    const origin = origins[selection.sequence]!;
+    const original = source.checkpoint.branches!.selections.find(record => record.selection.sequence === origin.sequence)!;
+    expect(selection).toMatchObject({ combinationId: original.selection.combinationId, version: original.selection.version });
+    expect(merged.checkpoint.branchVersions?.[origin.scope]?.some(version => version.round === origin.version)).toBe(true);
+  }
   expect(merged.checkpoint.unspentEvaluations).toBe((first.file.checkpoint.unspentEvaluations ?? 0) + (second.file.checkpoint.unspentEvaluations ?? 0));
   expect(first.file.progress.initialArea).toBeGreaterThan(0);
   expect(merged.progress.initialArea).toBe(first.file.progress.initialArea);
@@ -169,17 +186,21 @@ it("已运行的并行任务继续分给多人后合并，不重复累计原有�
 }, 90_000);
 
 it("较小总分片数转换到浏览器虚拟分片后，保留累计进度并重建尺寸访问记录", async () => {
-  const previous = (await runRange(0, 32, 32, originalTask(2))).file;
+  const current = (await runRange(0, 32, 32, originalTask(2))).file;
   // 旧算法允许两片；构造其合法计数，验证升级只重建调度，不丢历史。
+  const previous = { ...current, algorithmVersion: "hierarchical-module-routing-38-reactor-routing" };
+  Reflect.deleteProperty(previous.checkpoint, "branches");
   const parallel = previous.checkpoint.parallel!;
-  const omitted = parallel.shards.slice(2);
+  // 2026-11-29：先保留已实跑的分片，目录顺序变化也能验证历史尺寸访问记录的清理。
+  const retained = parallel.shards.toSorted((left, right) => right.attempts - left.attempts).slice(0, 2);
+  const omitted = parallel.shards.filter(shard => !retained.includes(shard));
   parallel.baseAttempt += omitted.reduce((sum, shard) => sum + shard.attempts, 0);
   parallel.baseEvaluations += omitted.reduce((sum, shard) => sum + shard.evaluations, 0);
   parallel.baseValidatedCandidates += omitted.reduce((sum, shard) => sum + shard.validatedCandidates, 0);
   parallel.baseVariant = parallel.baseAttempt;
   previous.checkpoint.unspentEvaluationsOwner = 0;
   parallel.count = 2;
-  parallel.shards = parallel.shards.slice(0, 2);
+  parallel.shards = retained.map((shard, index) => ({ ...shard, index }));
   parallel.ownedShards = [0, 1];
   parallel.nextShard %= 2;
   Reflect.deleteProperty(parallel, "dimensionSchedule");
@@ -189,7 +210,8 @@ it("较小总分片数转换到浏览器虚拟分片后，保留累计进度并�
     Reflect.deleteProperty(shard, "unitStates");
   }
 
-  const counted = previous.checkpoint.parallel!.shards.find(shard => shard.attempts > 0)!;
+  const counted = parallel.shards[0]!;
+  expect(counted.attempts).toBeGreaterThan(0);
   counted.shapeVisits = { "stash/999/999": counted.attempts };
   counted.shapeEvaluations = { "stash/999/999": counted.evaluations };
   const session = new PlannerBatchSession();
@@ -211,6 +233,9 @@ it("较小总分片数转换到浏览器虚拟分片后，保留累计进度并�
     expect(resumed.checkpoint.evaluations + (resumed.checkpoint.unspentEvaluations ?? 0))
       .toBe(previous.checkpoint.evaluations + (previous.checkpoint.unspentEvaluations ?? 0) + 10_000);
     expect(resumed.checkpoint.parallel?.shards.every(shard => shard.shapeVisits["stash/999/999"] === undefined)).toBe(true);
+    expect(resumed.checkpoint.branches?.selections[0]?.selection.sequence).toBe(1);
+    expect(resumed.checkpoint.branches!.selections.reduce((total, record) => total + record.used, 0))
+      .toBe(resumed.checkpoint.evaluations - previous.checkpoint.evaluations);
   } finally { host.dispose(); await session.dispose(); }
 }, 90_000);
 

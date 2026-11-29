@@ -129,9 +129,26 @@ function isRoundedRunningConsumptionShortfall(network: PlannerNetwork, itemId: s
   return extraRunning > 1e-6 && Math.abs(extraRunning - plannedProduction - shortfall) <= 1e-4;
 }
 
-export function addTerminals(registry: RegistryContract, network: PlannerNetwork, placement: PlannerPlacement, separateOperatingSupply = false, fluidGroupSize = 64, compact = false, stashPackingVariant: number | PlannerRandom = 0, conduitTopology: PlannerSearchOptions["conduitTopology"] = "local"): void {
+export function plannerStashPackingAlternatives(registry: RegistryContract, network: PlannerNetwork, itemId: string, rate: number): number {
+  if (itemLogisticsKind(registry, itemId) !== LOGISTICS_KIND.belt) return 1;
+  const template = createPlainNode(registry, "storager_1", "eda-output-capacity", "product");
+  const lanes = getPlannerPorts(registry, template.entity, template.definition, "input", itemId).length;
+  const capacity = transportCapacity(LOGISTICS_KIND.belt);
+  if (!lanes || frozenTerminalDeliveries(network, "output", itemId, rate)
+    || placedTerminalDeliveries(registry, network, "output", itemId, rate, ["storager_1"], lanes * capacity)) return 1;
+  const required = Math.max(1, Math.ceil(rate / capacity - 1e-6));
+  return required - Math.ceil(required / lanes) + 1;
+}
+
+export function addTerminals(registry: RegistryContract, network: PlannerNetwork, placement: PlannerPlacement, separateOperatingSupply = false, fluidGroupSize = 64, compact = false, stashPackingVariant: number | bigint | PlannerRandom = 0, conduitTopology: PlannerSearchOptions["conduitTopology"] = "local"): void {
+  // AI-REMOVED 2026-11-29: Number 无法表示完整装箱混合进位。Trigger: ST3-RQ-004。
+  // Evidence: 多物品组合乘积可超过 2^53。Replacement: 下方分类型入口校验。Risk: Low。Human Review: Required。
+  // Original code:
+  // if (!(stashPackingVariant instanceof PlannerRandom)
+  //   && (!Number.isSafeInteger(stashPackingVariant) || stashPackingVariant < 0)) throw new Error("储存箱分组序号必须为非负整数。");
   if (!(stashPackingVariant instanceof PlannerRandom)
-    && (!Number.isSafeInteger(stashPackingVariant) || stashPackingVariant < 0)) throw new Error("储存箱分组序号必须为非负整数。");
+    && (typeof stashPackingVariant === "bigint" ? stashPackingVariant < 0n
+      : !Number.isSafeInteger(stashPackingVariant) || stashPackingVariant < 0)) throw new Error("储存箱分组序号必须为非负整数。");
   const itemRules = new PlannerItemRules(registry, network.request.options);
   const available = new Set([...network.request.plan.infiniteItemIds, ...network.request.plan.externalSupplies.map((entry) => entry.itemId)]);
   const balance = materialBalance(network);
@@ -320,8 +337,14 @@ export function addTerminals(registry: RegistryContract, network: PlannerNetwork
       const requiredLanes = Math.max(1, Math.ceil(rate / outputCapacity - 1e-6));
       const minimum = Math.ceil(requiredLanes / lanes);
       const alternatives = requiredLanes - minimum + 1;
-      const count = minimum + (stashPackingChoice instanceof PlannerRandom ? stashPackingChoice.integer(alternatives) : stashPackingChoice % alternatives);
+      // AI-REMOVED 2026-11-29: Number 无法表示完整装箱混合进位。Trigger: ST3-RQ-004 大目录。
+      // Evidence: 多物品组合乘积可超过 2^53。Replacement: 下方 BigInt 装箱分配。Risk: Low。Human Review: Required。
+      // Original code:
+      // const count = minimum + (stashPackingChoice instanceof PlannerRandom ? stashPackingChoice.integer(alternatives) : stashPackingChoice % alternatives);
+      const count = minimum + (stashPackingChoice instanceof PlannerRandom ? stashPackingChoice.integer(alternatives)
+        : typeof stashPackingChoice === "bigint" ? Number(stashPackingChoice % BigInt(alternatives)) : stashPackingChoice % alternatives);
       if (typeof stashPackingChoice === "number") stashPackingChoice = Math.floor(stashPackingChoice / alternatives);
+      else if (typeof stashPackingChoice === "bigint") stashPackingChoice /= BigInt(alternatives);
       let remaining = rate;
       for (let index = 0; index < count; index++) {
         const portCount = Math.max(1, Math.ceil(Math.ceil(remaining / outputCapacity - 1e-6) / (count - index)));

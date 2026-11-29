@@ -23,7 +23,16 @@ import { DEFAULT_BLUEPRINT_OPTIMIZATIONS, hasPlannerStarted, isBlueprintRecognit
 import { createRecognitionTaskFile, parseRecognitionTaskFile, validateRecognitionBoundaries,
   type BlueprintRecognitionTask } from "./blueprint-recognition-task";
 import { invalidBlueprintWarehouseSupplies, normalizePlannerProductionInput } from "@/shared/planner-item-policy";
-import { warehouseMaximumRequest, warehousePortProfile, warehouseCountRequest } from "./warehouse-port-schedule";
+// AI-REMOVED 2026-11-29:
+// Reason: 仓库口具体模式已纳入组合身份。
+// Trigger: ST3-RQ-004 确定性分支统一调度。
+// Evidence: 同步选中、分支额度和尝试续算由任务级账本唯一登记。
+// Replacement: deterministic-branch-output.ts
+// Risk: 搜索运行顺序和检查点身份变化。
+// Human Review: Required
+// Original code:
+// import { warehouseMaximumRequest, warehousePortProfile, warehouseCountRequest } from "./warehouse-port-schedule";
+import { warehouseMaximumRequest, warehousePortProfile } from "./warehouse-port-schedule";
 import { PlannerBoundary } from "./boundary";
 import { manualLayoutSpace, manualPreparationKey } from "./manual-constraints";
 import { plannerOutputModeKey, restorePlannerOutputRequest } from "./output-policy";
@@ -48,7 +57,16 @@ import type { PlannerSearchStatistics } from "./search-types";
 import { comparePlannerRanks } from "./quality";
 import { assertPlannerResultMatchesCandidate, assertPlannerWarehousePorts, assertPlannerCandidateBounds, meetsOperatingLimits, meetsProductionTargets, plannerOutputPerMinute } from "./verification";
 import { PlannerSearchPortfolio } from "./search-portfolio";
-import { PlannerRandom, plannerRandomSeed, createPlannerRandomSeed } from "./search-random";
+// AI-REMOVED 2026-11-29:
+// Reason: 输出组合由已登记的确定性身份解析。
+// Trigger: ST3-RQ-004 确定性分支统一调度。
+// Evidence: 同步选中、分支额度和尝试续算由任务级账本唯一登记。
+// Replacement: deterministic-branch-output.ts
+// Risk: 搜索运行顺序和检查点身份变化。
+// Human Review: Required
+// Original code:
+// import { PlannerRandom, plannerRandomSeed, createPlannerRandomSeed } from "./search-random";
+import { plannerRandomSeed, createPlannerRandomSeed } from "./search-random";
 // AI-REMOVED 2026-10-29:
 // Reason: 拓扑从批内随机策略提升为独立调度单元。
 // Trigger: 每种尺寸×设备×拓扑独享 X 次。
@@ -58,9 +76,29 @@ import { PlannerRandom, plannerRandomSeed, createPlannerRandomSeed } from "./sea
 // Human Review: Required
 // Original code:
 // import { nextPlannerStrategy } from "./strategy-schedule";
-import { createPlannerUnitCatalog, plannerUnitQuota, plannerUnitStrategy, plannerUnitsCompatible, type PlannerUnitCatalog } from "./search-unit";
+// AI-REMOVED 2026-11-29:
+// Reason: 旧尺寸与单元游标不再分配派发。
+// Trigger: ST3-RQ-004 确定性分支统一调度。
+// Evidence: 同步选中、分支额度和尝试续算由任务级账本唯一登记。
+// Replacement: deterministic-branch-scheduler.ts 和 deterministic-branch-output.ts
+// Risk: 搜索运行顺序和检查点身份变化。
+// Human Review: Required
+// Original code:
+// import { createPlannerUnitCatalog, plannerUnitQuota, plannerUnitStrategy, plannerUnitsCompatible, type PlannerUnitCatalog } from "./search-unit";
+import { createPlannerUnitCatalog, plannerUnitsCompatible, type PlannerUnitCatalog } from "./search-unit";
+import { PlannerDeterministicBranchScheduler, type PlannerBranchLease } from "./deterministic-branch-scheduler";
+import { resolvePlannerBranchOutputRequest } from "./deterministic-branch-output";
 import { breadthOutlineKey, fixedOutlineMinimum, plannerDeviceArea, PLANNER_MAX_SIDE } from "./search-outline";
-import { findNextPlannerDimensionIndex, minimumPlannerExactBaseArea, plannerDimensionIdentity, partitionPlannerDimensions, plannerDimensionUnitCursor, PLANNER_SHARD_COUNT, PLANNER_DIMENSION_ATTEMPTS } from "./dimension-schedule";
+// AI-REMOVED 2026-11-29:
+// Reason: 固定尺寸清单仅声明候选外框。
+// Trigger: ST3-RQ-004 确定性分支统一调度。
+// Evidence: 同步选中、分支额度和尝试续算由任务级账本唯一登记。
+// Replacement: deterministic-branch-scheduler.ts
+// Risk: 搜索运行顺序和检查点身份变化。
+// Human Review: Required
+// Original code:
+// import { findNextPlannerDimensionIndex, minimumPlannerExactBaseArea, plannerDimensionIdentity, partitionPlannerDimensions, plannerDimensionUnitCursor, PLANNER_SHARD_COUNT, PLANNER_DIMENSION_ATTEMPTS } from "./dimension-schedule";
+import { minimumPlannerExactBaseArea, partitionPlannerDimensions, PLANNER_SHARD_COUNT, PLANNER_DIMENSION_ATTEMPTS, type PlannerDimensionSchedule } from "./dimension-schedule";
 import { initialPlannerArea, plannerAttemptBudget } from "./search-policy";
 import { prepareProductionDevices } from "./production-preparation";
 import { PlannerPlacement } from "./placement";
@@ -94,6 +132,7 @@ interface PlannerTask {
   originTaskId: string;
   portfolio: PlannerSearchPortfolio;
   portfolios: Map<number, PlannerSearchPortfolio>;
+  scheduler?: PlannerDeterministicBranchScheduler;
   liveEvaluations: Map<number, number>;
   activeShards: Set<number>;
 // AI-REMOVED 2026-10-10:
@@ -426,7 +465,7 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
     notify();
     try {
       const task = await restore(deferred.file, abort.signal);
-      task.originTaskId = deferred.originTaskId;
+      task.originTaskId = task.file.checkpoint.parallel?.originTaskId ?? deferred.originTaskId;
       abort.signal.throwIfAborted();
       await storage?.save(snapshot(task));
       abort.signal.throwIfAborted();
@@ -491,8 +530,12 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       && (count < point.parallel.count || point.parallel.ownedShards.length !== point.parallel.count)) {
       throw new Error("已分片任务不能改变总分片数，请先合并全部分片。");
     }
-    const ownedShards = Array.from({ length: requested ? requested.end - requested.start : count },
-      (_, offset) => (requested?.start ?? 0) + offset);
+    // AI-CORRECTION 2026-11-29：恢复已有独立范围时继续使用保存的所有权；显式范围只可从已有范围细分。
+    const previousOwned = point.parallel?.count === count ? point.parallel.ownedShards : undefined;
+    const ownedShards = requested ? Array.from({ length: requested.end - requested.start }, (_, offset) => requested.start + offset)
+      : previousOwned ?? Array.from({ length: count }, (_, index) => index);
+    if (previousOwned && ownedShards.some(index => !previousOwned.includes(index))) throw new Error("不能扩大离线分片范围，请先合并各分片任务。");
+    const splitting = ownedShards.length < (previousOwned?.length ?? count);
     const creditOwner = point.unspentEvaluationsOwner ?? point.parallel?.ownedShards[0] ?? ownedShards[0]!;
     if (!ownedShards.includes(creditOwner)) point.unspentEvaluations = 0;
     point.unspentEvaluationsOwner = ownedShards[0];
@@ -549,6 +592,15 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
           pendingCandidate: index === 0 ? point.pendingCandidate : null, shapeVisits: {} })) };
       point.pendingCandidate = null;
     } else point.parallel.ownedShards = ownedShards;
+    if (splitting) {
+      point.parallel.branchFork ??= { sequence: point.branches?.sequence ?? 0,
+        fingerprint: createStableJsonHash([point.branches, point.branchOrigins, point.branchVersions]) };
+      if (point.branches) {
+        const ownCombinations = new Set(point.branches.selections.filter(({ selection }) => ownedShards.includes(selection.owner))
+          .map(({ selection }) => selection.combinationId));
+        point.branches.selected = point.branches.selected.filter(id => ownCombinations.has(id));
+      }
+    }
     for (const shard of point.parallel.shards) if (!task.portfolios.has(shard.index)) {
       const portfolio = new PlannerSearchPortfolio(task.file.request);
       portfolio.restore(shard.portfolio);
@@ -578,6 +630,8 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       && point.best.candidate.metrics.area < task.file.request.options.stopAreaBelow;
     const terminationReached = () => point.best !== null && (task.file.request.options.stopAfterFirstSolution === true || areaTargetReached());
     const failures = point.failureSummary ??= createPlannerFailureSummary(PLANNER_ALGORITHM_VERSION, point.attempt, point.evaluations);
+    let scheduler: PlannerDeterministicBranchScheduler;
+    const budgetAtStart = point.unspentEvaluations ?? task.remaining;
     let searchAbort = new AbortController();
     const cancelSearch = () => searchAbort.abort();
     task.abort.signal.addEventListener("abort", cancelSearch);
@@ -625,16 +679,24 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       const round = total - task.roundStartedEvaluations;
       publish(task, { evaluatedProposals: total, roundEvaluatedProposals: round, activeWorkerCount: task.activeShards.size,
         candidateCount: point.attempt + task.activeShards.size,
-        estimatedProgress: Math.min(1, round / task.file.request.options.evaluationsPerRound),
+        estimatedProgress: Math.min(1, round / task.remaining),
         ...(phase ? { phase } : {}), ...(message ? { message } : {}) }, false);
     };
     const verify = async (shard: PlannerShardCheckpoint, portfolio: PlannerSearchPortfolio) => {
       let candidate = shard.pendingCandidate;
-      const generation = parallel.dimensionSchedule;
-      const signal = searchAbort.signal;
+      // AI-REMOVED 2026-11-29:
+      // Reason: 验收独立于搜索目录代际。Trigger: ST3-RQ-004 晚到验收归原选中。
+      // Evidence: 历史候选保存原选中及验收 ID，仍使用任务的取消信号。
+      // Replacement: 下方 branch 和 task.abort.signal。Risk: Low。Human Review: Required。
+      // Original code:
+      // const generation = parallel.dimensionSchedule;
+      // const signal = searchAbort.signal;
+      const branch = shard.pendingBranch;
+      const signal = task.abort.signal;
+      const clearCandidate = () => { shard.pendingCandidate = null; delete shard.pendingBranch; };
       if (candidate === null || signal.aborted) return;
       // 旧目标下已完成的候选仅在仍可能改善全局结果时启动验收；已启动的验收正常结算。
-      if (!canImprove(candidate)) { shard.pendingCandidate = null; persist(task); return; }
+      if (!canImprove(candidate)) { clearCandidate(); persist(task); return; }
       const verificationStarted = performance.now();
       let verificationOutcome: PlannerVerificationOutcome = "verificationError";
       let verificationReason: PlannerFailureReason | undefined;
@@ -649,19 +711,19 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         publish(task, { phase: "verification", message: "正在验证产量与循环运行" }, false);
         let report = await simulation.actions.runBlueprint({ ...candidate.execution,
           engine: { kind: "dense-v2", ticksPerSecond: 2 } }, signal);
-        if (signal.aborted || generation !== parallel.dimensionSchedule || task.abort.signal.aborted) {
-          verificationOutcome = task.abort.signal.aborted ? "verificationCancelled" : "verificationSuperseded";
+        if (signal.aborted || report.status === "cancelled") {
+          verificationOutcome = "verificationCancelled";
           return;
         }
         if (report.status === "timeout") {
           verificationOutcome = "verificationTimeout";
           throw new PlanningBudgetExhausted("产量验证超时，检查点已保留");
         }
-        shard.pendingCandidate = null;
+        clearCandidate();
         if (!meetsProductionTargets(task.file.request, report) || !meetsOperatingLimits(candidate.supplyAudit, report)) {
           lastFailure = report.diagnostics.find(entry => entry.severity === "error")?.message ?? "布局实际产量未达到目标";
-          verificationOutcome = report.status === "failed" ? "verificationError"
-            : report.status === "cancelled" ? "verificationCancelled" : "verificationFailed";
+          // AI-CORRECTION 2026-11-29：已取消报告在清理候选之前处理，后续保留原领取继续验收。
+          verificationOutcome = report.status === "failed" ? "verificationError" : "verificationFailed";
           if (verificationOutcome === "verificationFailed") verificationReason = !meetsProductionTargets(task.file.request, report)
             ? "verification-output" : "verification-operating";
           verificationMessage = lastFailure;
@@ -682,15 +744,16 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         const verifiedCandidate = candidate;
         // 可选重验期间的持久化快照仍保留可恢复的成功候选。
         shard.pendingCandidate = verifiedCandidate;
-        const interrupted = () => signal.aborted || task.abort.signal.aborted || generation !== parallel.dimensionSchedule;
+        shard.pendingBranch = branch;
+        const interrupted = () => signal.aborted;
         ({ candidate, report } = await straightenVerifiedDelivery(workspace.registry, task.file.request, { candidate, report },
           improved => simulation.actions.runBlueprint({ ...improved.execution, engine: { kind: "dense-v2", ticksPerSecond: 2 } }, signal), interrupted, point.blueprintBaseline?.candidate.seed));
         if (interrupted()) {
-          if (generation === parallel.dimensionSchedule) shard.pendingCandidate = verifiedCandidate;
-          verificationOutcome = task.abort.signal.aborted ? "verificationCancelled" : "verificationSuperseded";
+          shard.pendingCandidate = verifiedCandidate;
+          verificationOutcome = "verificationCancelled";
           return;
         }
-        shard.pendingCandidate = null;
+        clearCandidate();
         verificationCompleted = true;
         verificationOutcome = "verified";
         portfolio.remember(candidate.seed);
@@ -720,9 +783,18 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
               ? fixedOutlineMinimum(workspace.registry, candidate.seed.network.nodes, task.file.request.manualLayout) : parallel.dimensionSchedule!.minimum);
           } else if (oldArea === null || candidate.metrics.area < oldArea) {
             cancelSearch();
-            for (const { shard: queued } of verificationQueue.splice(0)) {
-              pendingVerifications--; verifying.delete(queued.index);
-            }
+            // AI-REMOVED 2026-11-29:
+            // Reason: 缩小目标只中止搜索，候选验收独立归因。
+            // Trigger: ST3-RQ-004 确定性分支统一调度。
+            // Evidence: 同步选中、分支额度和尝试续算由任务级账本唯一登记。
+            // Replacement: verify 与任务中止信号
+            // Risk: 搜索运行顺序和检查点身份变化。
+            // Human Review: Required
+            // Original code:
+            // for (const { shard: queued } of verificationQueue.splice(0)) {
+            //   pendingVerifications--; verifying.delete(queued.index);
+            // }
+            // 已派发和待验收的候选仍按原选择记录结算。
             rebuildDimensions(candidate.metrics.area, candidate.seed
               ? fixedOutlineMinimum(workspace.registry, candidate.seed.network.nodes, task.file.request.manualLayout) : parallel.dimensionSchedule!.minimum);
             searchAbort = new AbortController();
@@ -740,19 +812,21 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         }
         persist(task);
       } catch (error) {
-        if (signal.aborted || task.abort.signal.aborted || generation !== parallel.dimensionSchedule) {
-          verificationOutcome = task.abort.signal.aborted ? "verificationCancelled" : "verificationSuperseded";
+        if (signal.aborted) {
+          verificationOutcome = "verificationCancelled";
         } else if (error instanceof PlanningBudgetExhausted) verificationOutcome = "verificationTimeout";
         verificationMessage = errorMessage(error);
         if (verificationCompleted) throw error;
         // 2026-11-14：候选几何或运行验收故障只淘汰该候选；结果发布和持久化异常继续向外报告。
-        if (!signal.aborted && generation === parallel.dimensionSchedule) shard.pendingCandidate = null;
+        if (!signal.aborted && !(error instanceof PlanningBudgetExhausted)) clearCandidate();
         lastFailure = verificationMessage;
       } finally {
         if (verificationOutcome === "verificationError") verificationReason = "runtime-error";
         if (verificationOutcome === "verificationTimeout") verificationReason = "timeout";
-        recordPlannerVerification(failures, shard.index, verificationOutcome, performance.now() - verificationStarted,
-          candidate.search, verificationReason, verificationMessage);
+        if (!branch || scheduler.recordVerification(branch.sequence, verificationOutcome, branch.verificationId)) {
+          recordPlannerVerification(failures, shard.index, verificationOutcome, performance.now() - verificationStarted,
+            candidate.search, verificationReason, verificationMessage);
+        }
         persist(task);
       }
     };
@@ -775,6 +849,7 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
 //       return pending;
 //     };
     const queueVerification = (shard: PlannerShardCheckpoint, portfolio: PlannerSearchPortfolio) => {
+      if (verifying.has(shard.index)) return;
       pendingVerifications++;
       verifying.add(shard.index);
       verificationQueue.push({ shard, portfolio });
@@ -785,12 +860,15 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         && verificationActive.size < verificationTarget && cpuActiveCount() + verificationActive.size < maximum) {
         const { shard, portfolio } = verificationQueue.shift()!;
         const started = performance.now();
-        const generation = parallel.dimensionSchedule;
-        const signal = searchAbort.signal;
+        // AI-REMOVED 2026-11-29: Reason: 保留旧代已开始的验收。Trigger: ST3-RQ-004 晚到验收归因。
+        // Evidence: 验收检查和落盘以原选中 ID 绑定。Replacement: 下方 task.abort.signal。
+        // Risk: Low。Human Review: Required。Original code:
+        // const generation = parallel.dimensionSchedule;
+        // const signal = searchAbort.signal;
         const running = verify(shard, portfolio).then(() => {
           if (!task.abort.signal.aborted) completedVerifications++;
         }).catch(error => {
-          if (signal.aborted || generation !== parallel.dimensionSchedule) return;
+          if (task.abort.signal.aborted) return;
           if (interruption === null) interruption = error;
           task.abort.abort();
         }).finally(() => {
@@ -815,8 +893,15 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
     // Original code:
     // const quotas = owned.map((_, index) => Math.floor(task.remaining / owned.length) + Number(index < task.remaining % owned.length));
     let available = task.remaining;
-    const zeroAttempts = new Map<number, number>();
+    // AI-REMOVED 2026-11-29: Reason: 正常初排拒绝无法证明整个合法目录不能搜索。
+    // Trigger: ST3-RQ-004 组合可在后续覆盖尝试新轨迹。Evidence: 一个组合可在理想随机源下有多个轨迹。
+    // Replacement: 执行通道故障暂停和手工边界不可适配校验。Risk: 用户可暂停未产生实际提案的任务。
+    // Human Review: Required。Original code:
+    // const zeroAttempts = new Map<number, number>();
     let preflightExhausted = false;
+    const deferredSelections = new Set<number>();
+    let dispatchDeferred = false;
+    let selectionsWithoutLease = 0;
     const boundaryMinimum = manualBoundaryMinimumLengths(workspace.registry, task.file.request.manualLayout, task.file.request.options.warehouseBus);
     const boundaryFits = (dimension: { readonly width: number; readonly height: number; readonly baseSide?: number }) => {
       if (!boundaryMinimum) return true;
@@ -897,6 +982,17 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
     let deviceArea = parallel.dimensionSchedule?.deviceArea;
     let unitCatalog: PlannerUnitCatalog | undefined = parallel.dimensionSchedule?.units;
     let boundaryLength = parallel.dimensionSchedule?.boundaryLength;
+    const configureScheduler = (schedule: PlannerDimensionSchedule) => {
+      if (!schedule.units) throw new Error("确定性分支缺少参数目录。");
+      const configuration = { units: schedule.units, shards: parallel.shards, owned,
+        baseQuota: schedule.attemptsPerTask, randomSeed: point.randomSeed!, generation: schedule.generation,
+        acceptsDimension: boundaryFits, manualPreparationVariants: task.file.request.manualLayout?.enabled };
+      task.scheduler ??= new PlannerDeterministicBranchScheduler({ ...configuration, checkpoint: point.branches,
+        onChange: () => { if (!disposed && tasks.get(task.file.taskId) === task) persist(task); } });
+      scheduler = task.scheduler;
+      if (scheduler.checkpoint.generation !== schedule.generation) scheduler.reconfigure(configuration);
+      point.branches = scheduler.checkpoint;
+    };
     const rebuildDimensions = (targetArea: number, minimum: { width: number; height: number }, inclusive = false) => {
       const knownSeed = point.best?.candidate.seed;
       if (unitCatalog) unitCatalog = { ...unitCatalog, reference: knownSeed ? {
@@ -914,8 +1010,17 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       for (const shard of parallel.shards) {
         shard.dimensions = dimensions[shard.index]!;
         shard.dimensionCursor = 0;
-        shard.unitStates = {};
-        shard.pendingCandidate = null;
+        // AI-REMOVED 2026-11-29:
+        // Reason: 改变目标重建调度目录，保留已产生的独立验收。
+        // Trigger: ST3-RQ-004 确定性分支统一调度。
+        // Evidence: 同步选中、分支额度和尝试续算由任务级账本唯一登记。
+        // Replacement: 任务级分支账本和 shard.pendingBranch
+        // Risk: 搜索运行顺序和检查点身份变化。
+        // Human Review: Required
+        // Original code:
+        // shard.unitStates = {};
+        // shard.pendingCandidate = null;
+        // 已结算的候选随原选中记录验收。
         if (owned.includes(shard.index)) {
           const portfolio = task.portfolios.get(shard.index)!;
           portfolio.restart(point.best?.candidate.seed);
@@ -925,7 +1030,9 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       }
       task.portfolio.restart(point.best?.candidate.seed);
       parallel.nextShard = 0;
-      zeroAttempts.clear(); preflightExhausted = false;
+      configureScheduler(parallel.dimensionSchedule);
+      preflightExhausted = false;
+      selectionsWithoutLease = 0;
       if (task.file.progress.initialArea === undefined && point.evaluations === 0) publish(task, { initialArea: targetArea });
     };
     // AI-REMOVED 2026-10-15:
@@ -1034,6 +1141,7 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       const schedule = parallel.dimensionSchedule;
       if (schedule?.units && (!point.best || schedule.targetArea === point.best.candidate.metrics.area)) {
         warehousePorts = schedule.warehousePorts;
+        configureScheduler(schedule);
         if (point.best) for (const index of owned) {
           const shard = parallel.shards[index]!;
           if (shard.searchTarget === searchTarget()) continue;
@@ -1100,239 +1208,371 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
 // Risk: 调度顺序与历史任务恢复语义变化；由分片及 Host 回归覆盖。
 // Human Review: Required
 // Original code:
-//     const lane = async (shard: PlannerShardCheckpoint, quota: number, laneWorker: ReturnType<typeof workerFor>) => {
-//       const portfolio = task.portfolios.get(shard.index)!;
-//       const signal = searchAbort.signal;
-//       // AI-REMOVED 2026-10-02:
-//       // Reason: 零提案失败应按整轮统计，不能每个短批重置。
-//       // Trigger: 尺寸广度批次可能因固定设施不合而零提案跳过。
-//       // Evidence: 原局部 zeroAttempts 只在一个长期占用分片内累计。
-//       // Replacement: run 级 zeroAttempts；Risk: Low；Human Review: Required。
-//       // Original code:
-//       // let remaining = quota, zeroAttempts = 0;
-//       let remaining = quota;
-//       while (remaining > 0 || shard.pendingCandidate !== null) {
-//         check(task);
-//         if (shard.pendingCandidate === null) {
-//           // AI-REMOVED 2026-10-07:
-//           // Reason: 只初始化空池使已有旧种子的分片永远不采用新最优。
-//           // Trigger: 288 最优仅存在于一个分片，且从未用于 19×15 续搜。
-//           // Evidence: 用户任务的分片池和尺寸访问记录。
-//           // Replacement: synchronizeSearch；Risk: 改进时重新分配搜索机会；Human Review: Required。
-//           // Original code:
-//           // if (shard.portfolio.pools.length === 0 && point.best?.candidate.seed) portfolio.remember(point.best.candidate.seed);
-//           const before = portfolio.snapshot();
-//           // AI-REMOVED 2026-10-10:
-//           // Reason: 删除绕过公平队列的 Worker 私有续跑优先权。
-//           // Trigger: 用户要求两种任务均匀分配尺寸搜索机会。
-//           // Evidence: 产线 1M 最后阶段仅访问 66 个可选宽度中的前 12 个。
-//           // Replacement: 下方统一 portfolio.next 与 selectBreadthOutline。
-//           // Risk: 调度次序改变；Human Review: Required。
-//           // Original code:
-//           // const previous = continuations.get(laneWorker);
-//           // const continuation = previous && previous.target === searchTarget() && previous.slices < 8 && previous.stagnant < 2
-//           //   && !task.activeShapes.has(breadthOutlineKey(plannerOutputModeKey(previous.selection.request.options), previous.outline)) ? previous : undefined;
-//           // continuations.delete(laneWorker);
-//           const selection = portfolio.next(shard.nextVariant, true, point.best ? rank(point.best.candidate) : undefined);
-//           const sessionKey = `${task.file.taskId}/${shard.index}/${shard.nextVariant}`;
-//           const sharedArea = point.best?.candidate.metrics.area;
-//           const maximumArea = sharedArea === undefined ? selection.maximumArea
-//             : Math.min(selection.maximumArea ?? sharedArea, sharedArea);
-//           let shapeKey: string | undefined;
-//           let reserved = 0;
-//           let targetOutline: { readonly width: number; readonly height: number } | undefined;
-//           const requestKey = plannerRequestKey(selection.request);
-//           const bestSeed = point.best?.candidate.seed;
-//           const source = selection.seed ?? (bestSeed?.requestKey === requestKey ? bestSeed : undefined);
-//           if (maximumArea !== undefined) {
-//             let minimum = minimumCache.get(requestKey);
-//             if (!minimum) {
-//               minimum = fixedOutlineMinimum(workspace.registry,
-//                 source?.network.nodes ?? createProductionNetwork(workspace.registry, selection.request).nodes);
-//               minimumCache.set(requestKey, minimum);
-//             }
-//             const cacheKey = `${maximumArea}/${minimum.width}/${minimum.height}`;
-//             let shapes = outlineCache.get(cacheKey);
-//             if (!shapes) { shapes = breadthOutlines(maximumArea, minimum); outlineCache.set(cacheKey, shapes); }
-//             const mode = plannerOutputModeKey(selection.request.options);
-//             const visits = (key: string) => widthVisits.get(key.slice(0, key.lastIndexOf("/"))) ?? 0;
-//             const evaluations = (key: string) => widthEvaluations.get(key.slice(0, key.lastIndexOf("/"))) ?? 0;
-//             // AI-REMOVED 2026-10-02:
-//             // Reason: 尺寸领取规则移至纯函数，供真实调度与回归测试共用。
-//             // Trigger: 多 Worker 防重复与可验证的跨客户端分片归属。
-//             // Evidence: 内联选择无法独立验证同尺寸占用和最少访问策略。
-//             // Replacement: selectBreadthOutline；Risk: Low；Human Review: Required。
-//             // Original code:
-//             // const ownedShapes = owned.length === parallel.count ? shapes
-//             //   : shapes.filter(shape => shape.width % parallel.count === shard.index);
-//             // const choices = ownedShapes.length ? ownedShapes : shapes;
-//             // const unoccupied = choices.filter(shape => !task.activeShapes.has(`${mode}/${shape.width}/${shape.height}`));
-//             // const candidates = unoccupied.length ? unoccupied : choices;
-//             // targetOutline = candidates.reduce<typeof targetOutline>((best, shape) => {
-//             //   const key = `${mode}/${shape.width}/${shape.height}`;
-//             //   return !best || visits(key) < visits(`${mode}/${best.width}/${best.height}`) ? shape : best;
-//             // }, undefined);
-//             targetOutline = selectBreadthOutline(shapes, mode, evaluations, task.activeShapes,
-//               owned.length === parallel.count ? undefined : { count: parallel.count, index: shard.index }, visits);
-//             if (targetOutline) {
-//               shapeKey = breadthOutlineKey(mode, targetOutline);
-//               task.activeShapes.add(shapeKey);
-//               // 在途预算也参与排序；不同高度但同宽度的候选不能重复领取同一份欠账。
-//               reserved = remaining;
-//               const widthKey = shapeKey.slice(0, shapeKey.lastIndexOf("/"));
-//               widthEvaluations.set(widthKey, (widthEvaluations.get(widthKey) ?? 0) + reserved);
-//             }
-//           }
-//           let observed = 0;
-//           task.activeShards.add(shard.index);
-//           live(undefined, `正在搜索第 ${point.attempt + task.activeShards.size} 个布局`);
-//           const commit = (used: number, candidate: PlannerCandidate | null) => {
-//             if (!Number.isSafeInteger(used) || used < observed || used > remaining) throw new Error("Worker 尝试计数无效。");
-//             shard.attempts++;
-//             shard.nextVariant += parallel.count;
-//             shard.evaluations += used;
-//             if (shapeKey) {
-//               // 取消和初排拒绝也消耗一次派发机会，避免新最优使已派发的前缀重新抢占。
-//               shard.shapeVisits[shapeKey] = (shard.shapeVisits[shapeKey] ?? 0) + 1;
-//               const widthKey = shapeKey.slice(0, shapeKey.lastIndexOf("/"));
-//               widthVisits.set(widthKey, (widthVisits.get(widthKey) ?? 0) + 1);
-//               const charged = shard.shapeEvaluations ??= {};
-//               charged[shapeKey] = (charged[shapeKey] ?? 0) + used;
-//               widthEvaluations.set(widthKey, (widthEvaluations.get(widthKey) ?? 0) + used - reserved);
-//               reserved = 0;
-//             }
-//             shard.portfolio = portfolio.snapshot();
-//             shard.pendingCandidate = candidate;
-//             point.attempt++;
-//             point.evaluations += used;
-//             if (shard.index === gpuShard) gpuLaneEvaluations += used;
-//             remaining -= used;
-//             if (!signal.aborted) zeroAttempts = used === 0 ? zeroAttempts + 1 : 0;
-//             task.liveEvaluations.delete(shard.index);
-//             task.activeShards.delete(shard.index);
-//             live();
-//             persist(task);
-//           };
-//           try {
-//             const candidate = await laneWorker.build(selection.request, selection.variant, null, remaining,
-//               signal, (phase, message, count) => {
-//                 if (!Number.isSafeInteger(count) || count < observed || count > remaining) throw new Error("Worker 尝试计数无效。");
-//                 observed = count;
-//                 task.liveEvaluations.set(shard.index, count);
-//                 live(phase, message);
-//               }, selection.seed, selection.continuationStep, maximumArea, targetOutline, point.blueprintBaseline?.candidate.seed, sessionKey);
-//             commit(candidate.search.evaluations, canImprove(candidate) ? candidate : null);
-//           } catch (error) {
-//             if (signal.aborted) {
-//               // 包含零提案的取消也推进已派发序号，避免全局改进或恢复后重复随机轨迹。
-//               commit(error instanceof PlannerCandidateError ? error.search?.evaluations ?? observed : observed, null);
-//               break;
-//             } else if (error instanceof PlannerCandidateError) {
-//               const used = error.search?.evaluations ?? observed;
-//               // AI-CORRECTION 2026-10-02: 显式尺寸不合时跳过该批；连续零提案仍停止以免无限循环。
-//               // AI-REMOVED 2026-10-03:
-//               // Reason: 一次初排失败不能代表所有摆位失败。
-//               // Trigger: 环境设施位置与数量参与搜索。Evidence: eda2 的首轮固定坐标越界。
-//               // Replacement: commit 后继续领取其他变体，保留连续零提案的上限。
-//               // Risk: 不可行输入最多检查 64 次初排；Human Review: Required。
-//               // Original code:
-//               // if (used === 0 && !targetOutline) throw new Error(`当前布局无法启动搜索：${error.message}`);
-//               commit(used, null);
-//               // AI-REMOVED 2026-10-10:
-//               // Reason: 失败批次不能自行预订下一次尺寸机会。
-//               // Trigger: 用户要求两种任务均匀分配尺寸搜索机会。
-//               // Evidence: 产线 1M 最后阶段仅访问 66 个可选宽度中的前 12 个。
-//               // Replacement: 40k 连续批次完成后统一按宽度历史重新领取。
-//               // Risk: 调度次序改变；Human Review: Required。
-//               // Original code:
-//               // if (targetOutline && !error.search?.preparationRejected
-//               //   && error.search?.layoutBestCost !== undefined && used > 1) {
-//               //   const cost = error.search.layoutBestCost;
-//               //   continuations.set(laneWorker, { selection, outline: targetOutline, target: searchTarget(), sessionKey,
-//               //     slices: (continuation?.slices ?? 0) + 1, cost,
-//               //     stagnant: cost < (continuation?.cost ?? error.search.layoutInitialCost ?? Infinity) ? 0 : (continuation?.stagnant ?? 0) + 1 });
-//               // }
-//               lastFailure = error.message;
-//             // AI-REMOVED 2026-10-07:
-//             // Reason: 全局重调度需要独立取消，零提案也必须推进已派发序号。
-//             // Trigger: 用户要求新最优出现后立即取消旧批次并重新搜索。
-//             // Evidence: 原逻辑仅检查任务暂停，且零提案恢复旧序号。
-//             // Replacement: 上方 signal.aborted 分支；Risk: 取消批次计入布局次数；Human Review: Required。
-//             // Original code:
-//             // } else if (task.abort.signal.aborted) {
-//             //   if (observed > 0) commit(observed, null);
-//             //   else { portfolio.restore(before); task.liveEvaluations.delete(shard.index); task.activeShards.delete(shard.index); }
-//             //   break;
-//             } else {
-//               portfolio.restore(before);
-//               task.liveEvaluations.delete(shard.index);
-//               task.activeShards.delete(shard.index);
-//               throw error;
-//             }
-//           } finally {
-//             if (shapeKey) {
-//               task.activeShapes.delete(shapeKey);
-//               const widthKey = shapeKey.slice(0, shapeKey.lastIndexOf("/"));
-//               widthEvaluations.set(widthKey, (widthEvaluations.get(widthKey) ?? 0) - reserved);
-//             }
-//           }
-//           // AI-CORRECTION 2026-10-02: 广度轮换可能遇到多个固定设施无法容纳的盒子，按整轮计数。
-//           if (zeroAttempts >= 64) throw new Error(`连续 64 次初排未能启动搜索：${lastFailure ?? "未找到合法布局"}`);
-//         }
-//         // AI-REMOVED 2026-10-03:
-//         // Reason: 已结束计算的 Worker 不应占着通道等待串行仿真。
-//         // Trigger: 自动并发 0/1 抖动。Evidence: Windows 验证队列积压时所有通道空闲。
-//         // Replacement: verifying 分片集合与 claim 背压，末尾统一等待 verificationTail。
-//         // Risk: 取消必须同时结算验证与搜索。Human Review: Required
-//         // Original code:
-//         // if (shard.pendingCandidate !== null) await queueVerification(shard, portfolio);
-//         if (shard.pendingCandidate !== null) void queueVerification(shard, portfolio);
-//         await new Promise<void>(resolve => setTimeout(resolve, 0));
-//         break;
-//       }
-//       return quota - remaining;
-//     };
-    const lane = async (shard: PlannerShardCheckpoint, quota: number, laneWorker: ReturnType<typeof workerFor>, commitAfter?: Promise<void>, laneIndex = 0) => {
+//     // AI-REMOVED 2026-11-29:
+    // Reason: 搜索以任务级选中记录和组合游标领取；按原选中归账。
+    // Trigger: ST3-RQ-004 确定性分支统一调度。
+    // Evidence: 同步选中、分支额度和尝试续算由任务级账本唯一登记。
+    // Replacement: 本函数新的确定性分支派发
+    // Risk: 搜索运行顺序和检查点身份变化。
+    // Human Review: Required
+    // Original code:
+    // const lane = async (shard: PlannerShardCheckpoint, quota: number, laneWorker: ReturnType<typeof workerFor>) => {
+    // //       const portfolio = task.portfolios.get(shard.index)!;
+    // //       const signal = searchAbort.signal;
+    // //       // AI-REMOVED 2026-10-02:
+    // //       // Reason: 零提案失败应按整轮统计，不能每个短批重置。
+    // //       // Trigger: 尺寸广度批次可能因固定设施不合而零提案跳过。
+    // //       // Evidence: 原局部 zeroAttempts 只在一个长期占用分片内累计。
+    // //       // Replacement: run 级 zeroAttempts；Risk: Low；Human Review: Required。
+    // //       // Original code:
+    // //       // let remaining = quota, zeroAttempts = 0;
+    // //       let remaining = quota;
+    // //       while (remaining > 0 || shard.pendingCandidate !== null) {
+    // //         check(task);
+    // //         if (shard.pendingCandidate === null) {
+    // //           // AI-REMOVED 2026-10-07:
+    // //           // Reason: 只初始化空池使已有旧种子的分片永远不采用新最优。
+    // //           // Trigger: 288 最优仅存在于一个分片，且从未用于 19×15 续搜。
+    // //           // Evidence: 用户任务的分片池和尺寸访问记录。
+    // //           // Replacement: synchronizeSearch；Risk: 改进时重新分配搜索机会；Human Review: Required。
+    // //           // Original code:
+    // //           // if (shard.portfolio.pools.length === 0 && point.best?.candidate.seed) portfolio.remember(point.best.candidate.seed);
+    // //           const before = portfolio.snapshot();
+    // //           // AI-REMOVED 2026-10-10:
+    // //           // Reason: 删除绕过公平队列的 Worker 私有续跑优先权。
+    // //           // Trigger: 用户要求两种任务均匀分配尺寸搜索机会。
+    // //           // Evidence: 产线 1M 最后阶段仅访问 66 个可选宽度中的前 12 个。
+    // //           // Replacement: 下方统一 portfolio.next 与 selectBreadthOutline。
+    // //           // Risk: 调度次序改变；Human Review: Required。
+    // //           // Original code:
+    // //           // const previous = continuations.get(laneWorker);
+    // //           // const continuation = previous && previous.target === searchTarget() && previous.slices < 8 && previous.stagnant < 2
+    // //           //   && !task.activeShapes.has(breadthOutlineKey(plannerOutputModeKey(previous.selection.request.options), previous.outline)) ? previous : undefined;
+    // //           // continuations.delete(laneWorker);
+    // //           const selection = portfolio.next(shard.nextVariant, true, point.best ? rank(point.best.candidate) : undefined);
+    // //           const sessionKey = `${task.file.taskId}/${shard.index}/${shard.nextVariant}`;
+    // //           const sharedArea = point.best?.candidate.metrics.area;
+    // //           const maximumArea = sharedArea === undefined ? selection.maximumArea
+    // //             : Math.min(selection.maximumArea ?? sharedArea, sharedArea);
+    // //           let shapeKey: string | undefined;
+    // //           let reserved = 0;
+    // //           let targetOutline: { readonly width: number; readonly height: number } | undefined;
+    // //           const requestKey = plannerRequestKey(selection.request);
+    // //           const bestSeed = point.best?.candidate.seed;
+    // //           const source = selection.seed ?? (bestSeed?.requestKey === requestKey ? bestSeed : undefined);
+    // //           if (maximumArea !== undefined) {
+    // //             let minimum = minimumCache.get(requestKey);
+    // //             if (!minimum) {
+    // //               minimum = fixedOutlineMinimum(workspace.registry,
+    // //                 source?.network.nodes ?? createProductionNetwork(workspace.registry, selection.request).nodes);
+    // //               minimumCache.set(requestKey, minimum);
+    // //             }
+    // //             const cacheKey = `${maximumArea}/${minimum.width}/${minimum.height}`;
+    // //             let shapes = outlineCache.get(cacheKey);
+    // //             if (!shapes) { shapes = breadthOutlines(maximumArea, minimum); outlineCache.set(cacheKey, shapes); }
+    // //             const mode = plannerOutputModeKey(selection.request.options);
+    // //             const visits = (key: string) => widthVisits.get(key.slice(0, key.lastIndexOf("/"))) ?? 0;
+    // //             const evaluations = (key: string) => widthEvaluations.get(key.slice(0, key.lastIndexOf("/"))) ?? 0;
+    // //             // AI-REMOVED 2026-10-02:
+    // //             // Reason: 尺寸领取规则移至纯函数，供真实调度与回归测试共用。
+    // //             // Trigger: 多 Worker 防重复与可验证的跨客户端分片归属。
+    // //             // Evidence: 内联选择无法独立验证同尺寸占用和最少访问策略。
+    // //             // Replacement: selectBreadthOutline；Risk: Low；Human Review: Required。
+    // //             // Original code:
+    // //             // const ownedShapes = owned.length === parallel.count ? shapes
+    // //             //   : shapes.filter(shape => shape.width % parallel.count === shard.index);
+    // //             // const choices = ownedShapes.length ? ownedShapes : shapes;
+    // //             // const unoccupied = choices.filter(shape => !task.activeShapes.has(`${mode}/${shape.width}/${shape.height}`));
+    // //             // const candidates = unoccupied.length ? unoccupied : choices;
+    // //             // targetOutline = candidates.reduce<typeof targetOutline>((best, shape) => {
+    // //             //   const key = `${mode}/${shape.width}/${shape.height}`;
+    // //             //   return !best || visits(key) < visits(`${mode}/${best.width}/${best.height}`) ? shape : best;
+    // //             // }, undefined);
+    // //             targetOutline = selectBreadthOutline(shapes, mode, evaluations, task.activeShapes,
+    // //               owned.length === parallel.count ? undefined : { count: parallel.count, index: shard.index }, visits);
+    // //             if (targetOutline) {
+    // //               shapeKey = breadthOutlineKey(mode, targetOutline);
+    // //               task.activeShapes.add(shapeKey);
+    // //               // 在途预算也参与排序；不同高度但同宽度的候选不能重复领取同一份欠账。
+    // //               reserved = remaining;
+    // //               const widthKey = shapeKey.slice(0, shapeKey.lastIndexOf("/"));
+    // //               widthEvaluations.set(widthKey, (widthEvaluations.get(widthKey) ?? 0) + reserved);
+    // //             }
+    // //           }
+    // //           let observed = 0;
+    // //           task.activeShards.add(shard.index);
+    // //           live(undefined, `正在搜索第 ${point.attempt + task.activeShards.size} 个布局`);
+    // //           const commit = (used: number, candidate: PlannerCandidate | null) => {
+    // //             if (!Number.isSafeInteger(used) || used < observed || used > remaining) throw new Error("Worker 尝试计数无效。");
+    // //             shard.attempts++;
+    // //             shard.nextVariant += parallel.count;
+    // //             shard.evaluations += used;
+    // //             if (shapeKey) {
+    // //               // 取消和初排拒绝也消耗一次派发机会，避免新最优使已派发的前缀重新抢占。
+    // //               shard.shapeVisits[shapeKey] = (shard.shapeVisits[shapeKey] ?? 0) + 1;
+    // //               const widthKey = shapeKey.slice(0, shapeKey.lastIndexOf("/"));
+    // //               widthVisits.set(widthKey, (widthVisits.get(widthKey) ?? 0) + 1);
+    // //               const charged = shard.shapeEvaluations ??= {};
+    // //               charged[shapeKey] = (charged[shapeKey] ?? 0) + used;
+    // //               widthEvaluations.set(widthKey, (widthEvaluations.get(widthKey) ?? 0) + used - reserved);
+    // //               reserved = 0;
+    // //             }
+    // //             shard.portfolio = portfolio.snapshot();
+    // //             shard.pendingCandidate = candidate;
+    // //             point.attempt++;
+    // //             point.evaluations += used;
+    // //             if (shard.index === gpuShard) gpuLaneEvaluations += used;
+    // //             remaining -= used;
+    // //             if (!signal.aborted) zeroAttempts = used === 0 ? zeroAttempts + 1 : 0;
+    // //             task.liveEvaluations.delete(shard.index);
+    // //             task.activeShards.delete(shard.index);
+    // //             live();
+    // //             persist(task);
+    // //           };
+    // //           try {
+    // //             const candidate = await laneWorker.build(selection.request, selection.variant, null, remaining,
+    // //               signal, (phase, message, count) => {
+    // //                 if (!Number.isSafeInteger(count) || count < observed || count > remaining) throw new Error("Worker 尝试计数无效。");
+    // //                 observed = count;
+    // //                 task.liveEvaluations.set(shard.index, count);
+    // //                 live(phase, message);
+    // //               }, selection.seed, selection.continuationStep, maximumArea, targetOutline, point.blueprintBaseline?.candidate.seed, sessionKey);
+    // //             commit(candidate.search.evaluations, canImprove(candidate) ? candidate : null);
+    // //           } catch (error) {
+    // //             if (signal.aborted) {
+    // //               // 包含零提案的取消也推进已派发序号，避免全局改进或恢复后重复随机轨迹。
+    // //               commit(error instanceof PlannerCandidateError ? error.search?.evaluations ?? observed : observed, null);
+    // //               break;
+    // //             } else if (error instanceof PlannerCandidateError) {
+    // //               const used = error.search?.evaluations ?? observed;
+    // //               // AI-CORRECTION 2026-10-02: 显式尺寸不合时跳过该批；连续零提案仍停止以免无限循环。
+    // //               // AI-REMOVED 2026-10-03:
+    // //               // Reason: 一次初排失败不能代表所有摆位失败。
+    // //               // Trigger: 环境设施位置与数量参与搜索。Evidence: eda2 的首轮固定坐标越界。
+    // //               // Replacement: commit 后继续领取其他变体，保留连续零提案的上限。
+    // //               // Risk: 不可行输入最多检查 64 次初排；Human Review: Required。
+    // //               // Original code:
+    // //               // if (used === 0 && !targetOutline) throw new Error(`当前布局无法启动搜索：${error.message}`);
+    // //               commit(used, null);
+    // //               // AI-REMOVED 2026-10-10:
+    // //               // Reason: 失败批次不能自行预订下一次尺寸机会。
+    // //               // Trigger: 用户要求两种任务均匀分配尺寸搜索机会。
+    // //               // Evidence: 产线 1M 最后阶段仅访问 66 个可选宽度中的前 12 个。
+    // //               // Replacement: 40k 连续批次完成后统一按宽度历史重新领取。
+    // //               // Risk: 调度次序改变；Human Review: Required。
+    // //               // Original code:
+    // //               // if (targetOutline && !error.search?.preparationRejected
+    // //               //   && error.search?.layoutBestCost !== undefined && used > 1) {
+    // //               //   const cost = error.search.layoutBestCost;
+    // //               //   continuations.set(laneWorker, { selection, outline: targetOutline, target: searchTarget(), sessionKey,
+    // //               //     slices: (continuation?.slices ?? 0) + 1, cost,
+    // //               //     stagnant: cost < (continuation?.cost ?? error.search.layoutInitialCost ?? Infinity) ? 0 : (continuation?.stagnant ?? 0) + 1 });
+    // //               // }
+    // //               lastFailure = error.message;
+    // //             // AI-REMOVED 2026-10-07:
+    // //             // Reason: 全局重调度需要独立取消，零提案也必须推进已派发序号。
+    // //             // Trigger: 用户要求新最优出现后立即取消旧批次并重新搜索。
+    // //             // Evidence: 原逻辑仅检查任务暂停，且零提案恢复旧序号。
+    // //             // Replacement: 上方 signal.aborted 分支；Risk: 取消批次计入布局次数；Human Review: Required。
+    // //             // Original code:
+    // //             // } else if (task.abort.signal.aborted) {
+    // //             //   if (observed > 0) commit(observed, null);
+    // //             //   else { portfolio.restore(before); task.liveEvaluations.delete(shard.index); task.activeShards.delete(shard.index); }
+    // //             //   break;
+    // //             } else {
+    // //               portfolio.restore(before);
+    // //               task.liveEvaluations.delete(shard.index);
+    // //               task.activeShards.delete(shard.index);
+    // //               throw error;
+    // //             }
+    // //           } finally {
+    // //             if (shapeKey) {
+    // //               task.activeShapes.delete(shapeKey);
+    // //               const widthKey = shapeKey.slice(0, shapeKey.lastIndexOf("/"));
+    // //               widthEvaluations.set(widthKey, (widthEvaluations.get(widthKey) ?? 0) - reserved);
+    // //             }
+    // //           }
+    // //           // AI-CORRECTION 2026-10-02: 广度轮换可能遇到多个固定设施无法容纳的盒子，按整轮计数。
+    // //           if (zeroAttempts >= 64) throw new Error(`连续 64 次初排未能启动搜索：${lastFailure ?? "未找到合法布局"}`);
+    // //         }
+    // //         // AI-REMOVED 2026-10-03:
+    // //         // Reason: 已结束计算的 Worker 不应占着通道等待串行仿真。
+    // //         // Trigger: 自动并发 0/1 抖动。Evidence: Windows 验证队列积压时所有通道空闲。
+    // //         // Replacement: verifying 分片集合与 claim 背压，末尾统一等待 verificationTail。
+    // //         // Risk: 取消必须同时结算验证与搜索。Human Review: Required
+    // //         // Original code:
+    // //         // if (shard.pendingCandidate !== null) await queueVerification(shard, portfolio);
+    // //         if (shard.pendingCandidate !== null) void queueVerification(shard, portfolio);
+    // //         await new Promise<void>(resolve => setTimeout(resolve, 0));
+    // //         break;
+    // //       }
+    // //       return quota - remaining;
+    // //     };
+    // const lane = async (shard: PlannerShardCheckpoint, quota: number, laneWorker: ReturnType<typeof workerFor>, commitAfter?: Promise<void>, laneIndex = 0) => {
+    //   const portfolio = task.portfolios.get(shard.index)!;
+    //   if (shard.pendingCandidate !== null) { if (commitAfter) await commitAfter; queueVerification(shard, portfolio); return 0; }
+    //   check(task);
+    //   const schedule = parallel.dimensionSchedule!;
+    //   const signal = searchAbort.signal;
+    //   const cursor = shard.dimensionCursor!;
+    //   const dimension = shard.dimensions![cursor]!;
+    //   const { width, height } = dimension;
+    //   const targetOutline = { width, height, warehouseSide: dimension.warehouseSide, storageCount: dimension.storageCount,
+    //     ...(dimension.baseSide === undefined ? {} : { baseSide: dimension.baseSide }) };
+    //   const before = portfolio.snapshot();
+    //   const strategyKey = plannerDimensionIdentity(dimension);
+    //   const unit = (shard.unitStates ??= {})[strategyKey] ??= { cursor: 0, used: 0 };
+    //   unit.strategy ??= plannerUnitStrategy(schedule.units!, strategyKey,
+    //     plannerDimensionUnitCursor(parallel.shards, shard.index, dimension, unit.cursor), point.randomSeed!);
+    //   const recoveredFaults = failures.shards[shard.index]?.counts.error ?? 0;
+    //   const random = { strategy: { ...unit.strategy,
+    //     // 2026-11-14：局部故障后的冷重建使用新轨迹；原组合、根种子及剩余预算不变。
+    //     layoutSeed: plannerRandomSeed(`${unit.strategy.layoutSeed}/${unit.used}${recoveredFaults ? `/recovery/${recoveredFaults}` : ""}`) } };
+    //   // 尺寸轮转与拓扑轮转独立；分片编号不能把输出方式永久锁在同一个变体。
+    //   // 订正 2026-10-11：整边模式先由分片确定口数，同口数内轮转产物组合，避免组合数量影响调度概率。
+    //   // AI-CORRECTION 2026-10-11：尺寸内独立抽样组合，冷启动与删减各自随机打乱后轮转；nextVariant 仅为派发身份。
+    //   const reference = schedule.units?.reference;
+    //   const referenceSeed = reference && random.strategy.unitReference === reference.id ? reference.seed : undefined;
+    //   const assigned = referenceSeed ? restorePlannerOutputRequest(task.file.request, referenceSeed.network.request.options)
+    //     : schedule.warehousePorts && dimension.storageCount !== undefined
+    //     ? warehouseCountRequest(task.file.request, schedule.warehousePorts, dimension.storageCount,
+    //       new PlannerRandom(plannerRandomSeed(`output-unit/${random.strategy.outputSeed}`))) : resolvePlannerAttempt(task.file.request, random.strategy.outputSeed).request;
+    //   const selection = portfolio.next(shard.attempts, true, point.best ? rank(point.best.candidate) : undefined, assigned, random.strategy);
+    //   const variant = shard.nextVariant;
+    //   // AI-REMOVED 2026-10-14:
+    //   // Reason: 单批结束后 variant 递增，旧会话身份永不再次领取，缓存四份完整搜索只能增加驻留。
+    //   // Trigger: Windows 高并发内存优化。
+    //   // Evidence: lane.commit 更新 nextVariant；本调度不发同身份的后续切片。
+    //   // Replacement: 下方 build 不请求跨批会话；显式切片调用者继续使用 PlannerSearchSessions。
+    //   // Risk: Low；搜索日程与本批计数不变。
+    //   // Human Review: Required
+    //   // Original code:
+    //   // const sessionKey = `${task.file.taskId}/${schedule.generation}/${shard.index}/${variant}`;
+    //   const shapeKey = schedule.warehousePorts ? `warehouse/${schedule.generation}/${dimension.storageCount}/${dimension.warehouseSide}`
+    //     : breadthOutlineKey(plannerOutputModeKey(selection.request.options), targetOutline);
+    //   let observed = 0, used = 0;
+    //   const batchStarted = performance.now();
+    //   let recorded = false, workerCompleted = false, invalidProgress = false;
+    //   task.activeShards.add(shard.index);
+    //   live(undefined, `正在搜索第 ${point.attempt + task.activeShards.size} 个布局`);
+    //   const commit = (count: number, candidate: PlannerCandidate | null, outcome: PlannerSearchOutcome,
+    //     statistics?: PlannerSearchStatistics, message?: string, partialSeed?: PlannerCandidate["seed"]) => {
+    //     if (!Number.isSafeInteger(count) || count < observed || count > quota) throw new Error("Worker 尝试计数无效。");
+    //     recordPlannerSearch(failures, shard.index, outcome, count, performance.now() - batchStarted, targetOutline, statistics, message);
+    //     // 批次摘要已归入唯一统计块，待验收和最优候选不重复持久化，避免按分片复制诊断样本。
+    //     if (candidate) candidate.search.summary = undefined;
+    //     recorded = true;
+    //     used = count;
+    //     shard.attempts++;
+    //     shard.nextVariant += parallel.count;
+    //     unit.used += count;
+    //     const continuation = candidate?.seed ?? partialSeed;
+    //     if (continuation?.unitKey === unit.strategy?.unitKey) unit.seed = continuation;
+    //     if (unit.used > schedule.attemptsPerTask) throw new Error("搜索组合超过 X 次预算。");
+    //     shard.evaluations += used;
+    //     shard.shapeVisits[shapeKey] = (shard.shapeVisits[shapeKey] ?? 0) + 1;
+    //     const charged = shard.shapeEvaluations ??= {};
+    //     charged[shapeKey] = (charged[shapeKey] ?? 0) + used;
+    //     point.attempt++;
+    //     point.evaluations += used;
+    //     if (shard.index === gpuShard) gpuLaneEvaluations += used;
+    //     // 旧代只结算实际消耗；取消或暂停均不能提前跳过未完成的尺寸。
+    //     if ((!signal.aborted || unit.used === schedule.attemptsPerTask) && parallel.dimensionSchedule === schedule) {
+    //       // AI-CORRECTION 2026-10-29：提前交付候选只暂停该组合；验证后继续剩余额度，完成 X 才轮换。
+    //       if (unit.used === schedule.attemptsPerTask || statistics?.preparationRejected || outcome === "failed" && used === 0) {
+    //         // AI-CORRECTION 2026-11-21：早于statistics创建的正常几何拒绝也完成本单元，避免unfinished优先反复领取同框。
+    //         unit.cursor++; unit.used = 0; Reflect.deleteProperty(unit, "strategy"); Reflect.deleteProperty(unit, "seed");
+    //         shard.dimensionCursor = (cursor + 1) % shard.dimensions!.length;
+    //       }
+    //       shard.portfolio = portfolio.snapshot();
+    //       shard.pendingCandidate = candidate;
+    //       if (outcome === "error" || outcome === "timeout") {
+    //         zeroAttempts.delete(shard.index);
+    //         // 无进度故障让出当前尺寸，但保留该组合的游标与未完成预算，后续仍可重建。
+    //         if (used === 0) shard.dimensionCursor = (cursor + 1) % shard.dimensions!.length;
+    //       } else if (used === 0) zeroAttempts.set(shard.index, (zeroAttempts.get(shard.index) ?? 0) + 1);
+    //       else { zeroAttempts.clear(); preflightExhausted = false; }
+    //     } else if (parallel.dimensionSchedule === schedule) portfolio.restore(before);
+    //     task.liveEvaluations.delete(shard.index);
+    //     task.activeShards.delete(shard.index);
+    //     live();
+    //     persist(task);
+    //   };
+    //   try {
+    //     const candidate = await laneWorker.build(selection.request, variant, null, quota, signal, (phase, message, count) => {
+    //       if (!Number.isSafeInteger(count) || count < observed || count > quota) {
+    //         invalidProgress = true;
+    //         throw new Error("Worker 尝试计数无效。");
+    //       }
+    //       observed = count;
+    //       task.liveEvaluations.set(shard.index, count);
+    //       live(phase, message);
+    //     }, unit.seed ?? referenceSeed ?? (plannerUnitsCompatible(selection.seed?.unitKey, random.strategy.unitKey) ? selection.seed : undefined),
+    //     referenceSeed ? unit.used : plannerUnitsCompatible(selection.seed?.unitKey, random.strategy.unitKey) ? selection.continuationStep : undefined,
+    //     schedule.targetArea - Number(!schedule.inclusive), targetOutline,
+    //     point.blueprintBaseline?.candidate.seed, `${task.file.taskId}/${schedule.generation}/${shard.index}/${random.strategy.unitKey}`, random.strategy);
+    //     workerCompleted = true;
+    //     if (commitAfter) await commitAfter;
+    //     commit(candidate.search.evaluations, !signal.aborted && canImprove(candidate) ? candidate : null,
+    //       signal.aborted ? task.abort.signal.aborted ? "cancelled" : "superseded" : "candidate", candidate.search, undefined, candidate.seed);
+    //   } catch (error) {
+    //     if (commitAfter) await commitAfter;
+    //     // 2026-11-14：只隔离 Worker 执行边界的故障；Host 结算和进度协议损坏仍须向外报告。
+    //     if (recorded || workerCompleted || invalidProgress) throw error;
+    //     if (signal.aborted) commit(error instanceof PlannerCandidateError ? error.search?.evaluations ?? observed : observed, null,
+    //       task.abort.signal.aborted ? "cancelled" : "superseded", error instanceof PlannerCandidateError ? error.search : undefined, undefined,
+    //       error instanceof PlannerCandidateError ? error.partialSeed : undefined);
+    //     else if (error instanceof PlannerCandidateError) {
+    //       commit(error.search?.evaluations ?? observed, null, "failed", error.search, error.message, error.partialSeed);
+    //       lastFailure = error.message;
+    //     } else {
+    //       // 运行错误不改变原有提案结算规则；partial 标记此处仅有进度回报，不能视为完整搜索失败。
+    //       // AI-CORRECTION 2026-11-14：普通异常同样进入唯一结算路径，保留实际消耗并继续其他候选。
+    //       if (parallel.dimensionSchedule === schedule) portfolio.restore(before);
+    //       commit(observed, null, error instanceof PlanningBudgetExhausted ? "timeout" : "error", undefined, errorMessage(error));
+    //       if (error instanceof PlannerWorkerUnavailableError || error instanceof PlanningBudgetExhausted && observed === 0) {
+    //         unavailableLanes.set(laneIndex, error instanceof PlannerWorkerUnavailableError);
+    //       }
+    //     }
+    //   } finally {
+    //     task.liveEvaluations.delete(shard.index);
+    //     task.activeShards.delete(shard.index);
+    //   }
+    //   // 至少让全部合法尺寸轮转一次，再判断初排连续失败，避免 64 次把长队列截断。
+    //   // AI-CORRECTION 2026-11-13：异步快速失败不能代替其他分片的轮转；每个所属分片都完成失败轮次后才终止。
+    //   const nonempty = parallel.shards.filter(entry => owned.includes(entry.index) && entry.dimensions?.some(boundaryFits));
+    //   const searchableCounts = nonempty.map(entry => boundaryMinimum ? entry.dimensions!.filter(boundaryFits).length : entry.dimensions!.length);
+    //   const cycle = nonempty.length * Math.max(0, ...searchableCounts);
+    //   if ([...zeroAttempts.values()].reduce((sum, count) => sum + count, 0) >= Math.max(64, cycle * 4)
+    //     && nonempty.every((entry, index) => (zeroAttempts.get(entry.index) ?? 0) >= searchableCounts[index]! * 4)) {
+    //     if (point.best) preflightExhausted = true;
+    //     else throw new Error(`连续初排未能启动搜索：${lastFailure}`);
+    //   }
+    //   if (shard.pendingCandidate !== null) queueVerification(shard, portfolio);
+    //   await new Promise<void>(resolve => setTimeout(resolve, 0));
+    //   return used;
+    // };
+    const lane = async (shard: PlannerShardCheckpoint, lease: PlannerBranchLease, laneWorker: ReturnType<typeof workerFor>, commitAfter?: Promise<void>, laneIndex = 0) => {
       const portfolio = task.portfolios.get(shard.index)!;
-      if (shard.pendingCandidate !== null) { if (commitAfter) await commitAfter; queueVerification(shard, portfolio); return 0; }
       check(task);
       const schedule = parallel.dimensionSchedule!;
       const signal = searchAbort.signal;
-      const cursor = shard.dimensionCursor!;
-      const dimension = shard.dimensions![cursor]!;
-      const { width, height } = dimension;
-      const targetOutline = { width, height, warehouseSide: dimension.warehouseSide, storageCount: dimension.storageCount,
-        ...(dimension.baseSide === undefined ? {} : { baseSide: dimension.baseSide }) };
+      const { selection: branch, quota } = lease;
+      const { width, height, warehouseSide, storageCount, baseSide } = branch.dimension;
+      const targetOutline = { width, height, warehouseSide, storageCount,
+        ...(baseSide === undefined ? {} : { baseSide }) };
       const before = portfolio.snapshot();
-      const strategyKey = plannerDimensionIdentity(dimension);
-      const unit = (shard.unitStates ??= {})[strategyKey] ??= { cursor: 0, used: 0 };
-      unit.strategy ??= plannerUnitStrategy(schedule.units!, strategyKey,
-        plannerDimensionUnitCursor(parallel.shards, shard.index, dimension, unit.cursor), point.randomSeed!);
+      // 每次冷重建从组合的已提交位置派生。故障后可更换轨迹，组合身份和剩余额度保持原值。
       const recoveredFaults = failures.shards[shard.index]?.counts.error ?? 0;
-      const random = { strategy: { ...unit.strategy,
-        // 2026-11-14：局部故障后的冷重建使用新轨迹；原组合、根种子及剩余预算不变。
-        layoutSeed: plannerRandomSeed(`${unit.strategy.layoutSeed}/${unit.used}${recoveredFaults ? `/recovery/${recoveredFaults}` : ""}`) } };
-      // 尺寸轮转与拓扑轮转独立；分片编号不能把输出方式永久锁在同一个变体。
-      // 订正 2026-10-11：整边模式先由分片确定口数，同口数内轮转产物组合，避免组合数量影响调度概率。
-      // AI-CORRECTION 2026-10-11：尺寸内独立抽样组合，冷启动与删减各自随机打乱后轮转；nextVariant 仅为派发身份。
+      const strategy = { ...branch.strategy, layoutSeed: plannerRandomSeed(
+        `${branch.strategy.layoutSeed}/${lease.cursor}${recoveredFaults ? `/recovery/${recoveredFaults}` : ""}`) };
       const reference = schedule.units?.reference;
-      const referenceSeed = reference && random.strategy.unitReference === reference.id ? reference.seed : undefined;
+      const referenceSeed = reference && strategy.unitReference === reference.id ? reference.seed : undefined;
       const assigned = referenceSeed ? restorePlannerOutputRequest(task.file.request, referenceSeed.network.request.options)
-        : schedule.warehousePorts && dimension.storageCount !== undefined
-        ? warehouseCountRequest(task.file.request, schedule.warehousePorts, dimension.storageCount,
-          new PlannerRandom(plannerRandomSeed(`output-unit/${random.strategy.outputSeed}`))) : resolvePlannerAttempt(task.file.request, random.strategy.outputSeed).request;
-      const selection = portfolio.next(shard.attempts, true, point.best ? rank(point.best.candidate) : undefined, assigned, random.strategy);
+        : resolvePlannerBranchOutputRequest(schedule.units!, task.file.request, branch.dimension, strategy);
+      const selection = portfolio.next(shard.attempts, true, point.best ? rank(point.best.candidate) : undefined, assigned, strategy);
       const variant = shard.nextVariant;
-      // AI-REMOVED 2026-10-14:
-      // Reason: 单批结束后 variant 递增，旧会话身份永不再次领取，缓存四份完整搜索只能增加驻留。
-      // Trigger: Windows 高并发内存优化。
-      // Evidence: lane.commit 更新 nextVariant；本调度不发同身份的后续切片。
-      // Replacement: 下方 build 不请求跨批会话；显式切片调用者继续使用 PlannerSearchSessions。
-      // Risk: Low；搜索日程与本批计数不变。
-      // Human Review: Required
-      // Original code:
-      // const sessionKey = `${task.file.taskId}/${schedule.generation}/${shard.index}/${variant}`;
-      const shapeKey = schedule.warehousePorts ? `warehouse/${schedule.generation}/${dimension.storageCount}/${dimension.warehouseSide}`
+      const shapeKey = schedule.warehousePorts ? `warehouse/${schedule.generation}/${storageCount}/${warehouseSide}`
         : breadthOutlineKey(plannerOutputModeKey(selection.request.options), targetOutline);
       let observed = 0, used = 0;
       const batchStarted = performance.now();
@@ -1342,6 +1582,11 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       const commit = (count: number, candidate: PlannerCandidate | null, outcome: PlannerSearchOutcome,
         statistics?: PlannerSearchStatistics, message?: string, partialSeed?: PlannerCandidate["seed"]) => {
         if (!Number.isSafeInteger(count) || count < observed || count > quota) throw new Error("Worker 尝试计数无效。");
+        const continuation = candidate?.seed ?? partialSeed;
+        if (!scheduler.settle(lease, { used: count, outcome, statistics,
+          seed: continuation?.unitKey === strategy.unitKey ? continuation : undefined,
+          complete: outcome === "failed" && (count === 0 || statistics?.preparationRejected === true) })) return;
+        point.branches = scheduler.checkpoint;
         recordPlannerSearch(failures, shard.index, outcome, count, performance.now() - batchStarted, targetOutline, statistics, message);
         // 批次摘要已归入唯一统计块，待验收和最优候选不重复持久化，避免按分片复制诊断样本。
         if (candidate) candidate.search.summary = undefined;
@@ -1349,40 +1594,31 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         used = count;
         shard.attempts++;
         shard.nextVariant += parallel.count;
-        unit.used += count;
-        const continuation = candidate?.seed ?? partialSeed;
-        if (continuation?.unitKey === unit.strategy?.unitKey) unit.seed = continuation;
-        if (unit.used > schedule.attemptsPerTask) throw new Error("搜索组合超过 X 次预算。");
         shard.evaluations += used;
         shard.shapeVisits[shapeKey] = (shard.shapeVisits[shapeKey] ?? 0) + 1;
         const charged = shard.shapeEvaluations ??= {};
         charged[shapeKey] = (charged[shapeKey] ?? 0) + used;
         point.attempt++;
         point.evaluations += used;
-        if (shard.index === gpuShard) gpuLaneEvaluations += used;
-        // 旧代只结算实际消耗；取消或暂停均不能提前跳过未完成的尺寸。
-        if ((!signal.aborted || unit.used === schedule.attemptsPerTask) && parallel.dimensionSchedule === schedule) {
-          // AI-CORRECTION 2026-10-29：提前交付候选只暂停该组合；验证后继续剩余额度，完成 X 才轮换。
-          if (unit.used === schedule.attemptsPerTask || statistics?.preparationRejected || outcome === "failed" && used === 0) {
-            // AI-CORRECTION 2026-11-21：早于statistics创建的正常几何拒绝也完成本单元，避免unfinished优先反复领取同框。
-            unit.cursor++; unit.used = 0; Reflect.deleteProperty(unit, "strategy"); Reflect.deleteProperty(unit, "seed");
-            shard.dimensionCursor = (cursor + 1) % shard.dimensions!.length;
-          }
-          shard.portfolio = portfolio.snapshot();
+        point.unspentEvaluations = budgetAtStart - (point.evaluations - task.roundStartedEvaluations);
+        if (laneIndex === -1) gpuLaneEvaluations += used;
+        if (parallel.dimensionSchedule === schedule) {
+          if (!signal.aborted) shard.portfolio = portfolio.snapshot();
+          else portfolio.restore(before);
+          if ((outcome === "error" || outcome === "timeout") && used === 0) deferredSelections.add(branch.sequence);
+          // 零提案的正常初排失败只结束本次选择。合法组合下次覆盖时仍可尝试新轨迹。
+        }
+        if (candidate) {
           shard.pendingCandidate = candidate;
-          if (outcome === "error" || outcome === "timeout") {
-            zeroAttempts.delete(shard.index);
-            // 无进度故障让出当前尺寸，但保留该组合的游标与未完成预算，后续仍可重建。
-            if (used === 0) shard.dimensionCursor = (cursor + 1) % shard.dimensions!.length;
-          } else if (used === 0) zeroAttempts.set(shard.index, (zeroAttempts.get(shard.index) ?? 0) + 1);
-          else { zeroAttempts.clear(); preflightExhausted = false; }
-        } else if (parallel.dimensionSchedule === schedule) portfolio.restore(before);
+          shard.pendingBranch = { sequence: branch.sequence, verificationId: variant };
+        }
         task.liveEvaluations.delete(shard.index);
         task.activeShards.delete(shard.index);
         live();
         persist(task);
       };
       try {
+        const portfolioSeed = plannerUnitsCompatible(selection.seed?.unitKey, strategy.unitKey) ? selection.seed : undefined;
         const candidate = await laneWorker.build(selection.request, variant, null, quota, signal, (phase, message, count) => {
           if (!Number.isSafeInteger(count) || count < observed || count > quota) {
             invalidProgress = true;
@@ -1391,13 +1627,13 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
           observed = count;
           task.liveEvaluations.set(shard.index, count);
           live(phase, message);
-        }, unit.seed ?? referenceSeed ?? (plannerUnitsCompatible(selection.seed?.unitKey, random.strategy.unitKey) ? selection.seed : undefined),
-        referenceSeed ? unit.used : plannerUnitsCompatible(selection.seed?.unitKey, random.strategy.unitKey) ? selection.continuationStep : undefined,
+        }, lease.seed ?? referenceSeed ?? portfolioSeed,
+        lease.seed || referenceSeed ? lease.cursor : portfolioSeed ? selection.continuationStep : undefined,
         schedule.targetArea - Number(!schedule.inclusive), targetOutline,
-        point.blueprintBaseline?.candidate.seed, `${task.file.taskId}/${schedule.generation}/${shard.index}/${random.strategy.unitKey}`, random.strategy);
+        point.blueprintBaseline?.candidate.seed, `${task.file.taskId}/${schedule.generation}/${shard.index}/${strategy.unitKey}`, strategy);
         workerCompleted = true;
         if (commitAfter) await commitAfter;
-        commit(candidate.search.evaluations, !signal.aborted && canImprove(candidate) ? candidate : null,
+        commit(candidate.search.evaluations, canImprove(candidate) ? candidate : null,
           signal.aborted ? task.abort.signal.aborted ? "cancelled" : "superseded" : "candidate", candidate.search, undefined, candidate.seed);
       } catch (error) {
         if (commitAfter) await commitAfter;
@@ -1410,8 +1646,7 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
           commit(error.search?.evaluations ?? observed, null, "failed", error.search, error.message, error.partialSeed);
           lastFailure = error.message;
         } else {
-          // 运行错误不改变原有提案结算规则；partial 标记此处仅有进度回报，不能视为完整搜索失败。
-          // AI-CORRECTION 2026-11-14：普通异常同样进入唯一结算路径，保留实际消耗并继续其他候选。
+          // 运行错误只结算已知消耗。零进度故障本轮让出，同组合的后续选择仍等它交回游标。
           if (parallel.dimensionSchedule === schedule) portfolio.restore(before);
           commit(observed, null, error instanceof PlanningBudgetExhausted ? "timeout" : "error", undefined, errorMessage(error));
           if (error instanceof PlannerWorkerUnavailableError || error instanceof PlanningBudgetExhausted && observed === 0) {
@@ -1422,16 +1657,6 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         task.liveEvaluations.delete(shard.index);
         task.activeShards.delete(shard.index);
       }
-      // 至少让全部合法尺寸轮转一次，再判断初排连续失败，避免 64 次把长队列截断。
-      // AI-CORRECTION 2026-11-13：异步快速失败不能代替其他分片的轮转；每个所属分片都完成失败轮次后才终止。
-      const nonempty = parallel.shards.filter(entry => owned.includes(entry.index) && entry.dimensions?.some(boundaryFits));
-      const searchableCounts = nonempty.map(entry => boundaryMinimum ? entry.dimensions!.filter(boundaryFits).length : entry.dimensions!.length);
-      const cycle = nonempty.length * Math.max(0, ...searchableCounts);
-      if ([...zeroAttempts.values()].reduce((sum, count) => sum + count, 0) >= Math.max(64, cycle * 4)
-        && nonempty.every((entry, index) => (zeroAttempts.get(entry.index) ?? 0) >= searchableCounts[index]! * 4)) {
-        if (point.best) preflightExhausted = true;
-        else throw new Error(`连续初排未能启动搜索：${lastFailure}`);
-      }
       if (shard.pendingCandidate !== null) queueVerification(shard, portfolio);
       await new Promise<void>(resolve => setTimeout(resolve, 0));
       return used;
@@ -1440,6 +1665,10 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       await verifyManualPreparation(workspace.registry, task.file.request, task.abort.signal);
       await initializeDimensions();
       preparationComplete = true;
+      for (const index of owned) {
+        const shard = parallel.shards[index]!;
+        if (shard.pendingCandidate !== null) queueVerification(shard, task.portfolios.get(index)!);
+      }
       const concurrency = task.file.request.options.concurrency ?? 1;
       if (task.file.request.options.gpu === true && owned.length > 1 && options.gpuLayout !== false && (options.gpuWorkerFactory
         || (!options.worker && !options.workerFactory && typeof navigator !== "undefined" && "gpu" in navigator))) {
@@ -1488,60 +1717,111 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         }, 1000);
         stopMonitoring = () => { clearInterval(timer); stopPressure(); };
       }
+      // AI-REMOVED 2026-11-29:
+      // Reason: CPU 和 GPU 领取任务级组合记录，任务尾额可执行切片。
+      // Trigger: ST3-RQ-004 确定性分支统一调度。
+      // Evidence: 同步选中、分支额度和尝试续算由任务级账本唯一登记。
+      // Replacement: 本函数新的 claim 与统一组合账本
+      // Risk: 搜索运行顺序和检查点身份变化。
+      // Human Review: Required
+      // Original code:
+      // const claim = () => {
+      //   // 队列有界，背压只暂停新批次；不把串行验收误报为整机 CPU 满载。
+      //   // 订正 2026-10-06：验证已可并行；高水位跟随共享上限，两个阶段分别测量吞吐。
+      //   if (preflightExhausted || searchAbort.signal.aborted || pendingVerifications >= Math.max(2, maximum)) return null;
+      //   const order = Array.from({ length: parallel.count }, (_, step) => (parallel.nextShard + step) % parallel.count);
+      //   if (parallel.dimensionSchedule?.warehousePorts) order.sort((a, b) => {
+      //     const visits = (index: number) => {
+      //       const shard = parallel.shards[index]!, dimension = shard.dimensions?.[shard.dimensionCursor ?? 0];
+      //       return dimension ? shard.shapeVisits[`warehouse/${parallel.dimensionSchedule!.generation}/${dimension.storageCount}/${dimension.warehouseSide}`] ?? 0 : Infinity;
+      //     };
+      //     return visits(a) - visits(b);
+      //   });
+      //   const unfinished = (index: number) => {
+      //     const shard = parallel.shards[index]!, dimension = shard.dimensions?.[shard.dimensionCursor ?? 0];
+      //     const key = dimension && plannerDimensionIdentity(dimension);
+      //     return key !== undefined && shard.unitStates?.[key]?.strategy !== undefined;
+      //   };
+      //   // 验证候选或暂停后，优先补完已领取单元的 X，避免提前返回把调度量重新切碎。
+      //   order.sort((a, b) => Number(unfinished(b)) - Number(unfinished(a)));
+      //   for (const index of order) {
+      //     if (!owned.includes(index) || leased.has(index) || verifying.has(index)) continue;
+      //     const shard = parallel.shards[index]!;
+      //     if (shard.pendingCandidate === null && (available <= 0 || !shard.dimensions?.length)) continue;
+      //     if (shard.pendingCandidate === null && shard.dimensions?.length && !boundaryFits(shard.dimensions[shard.dimensionCursor ?? 0]!)) {
+      //       const next = findNextPlannerDimensionIndex(shard.dimensions, shard.dimensionCursor ?? 0, boundaryFits);
+      //       if (next === undefined) continue;
+      //       shard.dimensionCursor = next;
+      //     }
+      //     // 同一搜索阶段的额度和冷却周期不随硬件变化。
+      //     // 尾部预算分给尚空闲的执行通道，避免不足一批时被首个 Worker 独占。
+      //     // AI-CORRECTION 2026-10-10：只对已有最优均分，每份至少 5k（不足则取剩余额度）；冷启动仍按 20k 领批。
+      //     // AI-CORRECTION 2026-10-29：仅派发完整单元剩余额度；不足 X 的尾额保存，续算补足后领取。
+      // // AI-REMOVED 2026-10-10:
+      // // Reason: 单次领取统一最多 X 次，不再按首解阶段或剩余通道动态放大。
+      // // Trigger: 用户要求固定尺寸唯一归属 32 分片、跨领取轮转和验收后统一切换。
+      // // Evidence: 旧调度每次临时选尺寸，旧任务回写可能覆盖新游标。
+      // // Replacement: 本文件新尺寸调度
+      // // Risk: 调度顺序与历史任务恢复语义变化；由分片及 Host 回归覆盖。
+      // // Human Review: Required
+      // // Original code:
+      // //           const freeLanes = Math.max(1, target + Number(!!gpuWorker?.gpuAvailable && !!point.best) - active.size);
+      // //           const quota = shard.pendingCandidate !== null ? 0 : Math.min(available, point.best
+      // //             ? Math.min(40_000, Math.max(5_000, Math.ceil(available / freeLanes))) : 20_000);
+      //     const dimension = shard.dimensions?.[shard.dimensionCursor ?? 0];
+      //     const key = dimension && plannerDimensionIdentity(dimension);
+      //     const quota = shard.pendingCandidate !== null ? 0 : plannerUnitQuota(available,
+      //       parallel.dimensionSchedule!.attemptsPerTask, key ? shard.unitStates?.[key]?.used ?? 0 : 0);
+      //     if (quota === 0 && shard.pendingCandidate === null) continue;
+      //     available -= quota;
+      //     leased.add(index);
+      //     parallel.nextShard = (index + 1) % parallel.count;
+      //     return { shard, quota };
+      //   }
+      //   return null;
+      // };
       const claim = () => {
         // 队列有界，背压只暂停新批次；不把串行验收误报为整机 CPU 满载。
         // 订正 2026-10-06：验证已可并行；高水位跟随共享上限，两个阶段分别测量吞吐。
-        if (preflightExhausted || searchAbort.signal.aborted || pendingVerifications >= Math.max(2, maximum)) return null;
-        const order = Array.from({ length: parallel.count }, (_, step) => (parallel.nextShard + step) % parallel.count);
-        if (parallel.dimensionSchedule?.warehousePorts) order.sort((a, b) => {
-          const visits = (index: number) => {
-            const shard = parallel.shards[index]!, dimension = shard.dimensions?.[shard.dimensionCursor ?? 0];
-            return dimension ? shard.shapeVisits[`warehouse/${parallel.dimensionSchedule!.generation}/${dimension.storageCount}/${dimension.warehouseSide}`] ?? 0 : Infinity;
-          };
-          return visits(a) - visits(b);
-        });
-        const unfinished = (index: number) => {
-          const shard = parallel.shards[index]!, dimension = shard.dimensions?.[shard.dimensionCursor ?? 0];
-          const key = dimension && plannerDimensionIdentity(dimension);
-          return key !== undefined && shard.unitStates?.[key]?.strategy !== undefined;
+        if (preflightExhausted || available <= 0 || searchAbort.signal.aborted
+          || pendingVerifications >= Math.max(2, maximum)) return undefined;
+        const order = Array.from({ length: parallel.count }, (_, step) => (parallel.nextShard + step) % parallel.count)
+          .filter(owner => owned.includes(owner) && !leased.has(owner) && !verifying.has(owner)
+            && parallel.shards[owner]!.pendingCandidate === null && scheduler.hasEligibleOwner(owner));
+        if (order.length === 0) return undefined;
+        const acquire = (owner: number) => {
+          const lease = scheduler.claim(owner, available, deferredSelections, true);
+          if (!lease) return undefined;
+          available -= lease.quota;
+          leased.add(owner);
+          parallel.nextShard = (owner + 1) % parallel.count;
+          selectionsWithoutLease = 0;
+          return { shard: parallel.shards[owner]!, lease };
         };
-        // 验证候选或暂停后，优先补完已领取单元的 X，避免提前返回把调度量重新切碎。
-        order.sort((a, b) => Number(unfinished(b)) - Number(unfinished(a)));
-        for (const index of order) {
-          if (!owned.includes(index) || leased.has(index) || verifying.has(index)) continue;
-          const shard = parallel.shards[index]!;
-          if (shard.pendingCandidate === null && (available <= 0 || !shard.dimensions?.length)) continue;
-          if (shard.pendingCandidate === null && shard.dimensions?.length && !boundaryFits(shard.dimensions[shard.dimensionCursor ?? 0]!)) {
-            const next = findNextPlannerDimensionIndex(shard.dimensions, shard.dimensionCursor ?? 0, boundaryFits);
-            if (next === undefined) continue;
-            shard.dimensionCursor = next;
-          }
-          // 同一搜索阶段的额度和冷却周期不随硬件变化。
-          // 尾部预算分给尚空闲的执行通道，避免不足一批时被首个 Worker 独占。
-          // AI-CORRECTION 2026-10-10：只对已有最优均分，每份至少 5k（不足则取剩余额度）；冷启动仍按 20k 领批。
-          // AI-CORRECTION 2026-10-29：仅派发完整单元剩余额度；不足 X 的尾额保存，续算补足后领取。
-// AI-REMOVED 2026-10-10:
-// Reason: 单次领取统一最多 X 次，不再按首解阶段或剩余通道动态放大。
-// Trigger: 用户要求固定尺寸唯一归属 32 分片、跨领取轮转和验收后统一切换。
-// Evidence: 旧调度每次临时选尺寸，旧任务回写可能覆盖新游标。
-// Replacement: 本文件新尺寸调度
-// Risk: 调度顺序与历史任务恢复语义变化；由分片及 Host 回归覆盖。
-// Human Review: Required
-// Original code:
-//           const freeLanes = Math.max(1, target + Number(!!gpuWorker?.gpuAvailable && !!point.best) - active.size);
-//           const quota = shard.pendingCandidate !== null ? 0 : Math.min(available, point.best
-//             ? Math.min(40_000, Math.max(5_000, Math.ceil(available / freeLanes))) : 20_000);
-          const dimension = shard.dimensions?.[shard.dimensionCursor ?? 0];
-          const key = dimension && plannerDimensionIdentity(dimension);
-          const quota = shard.pendingCandidate !== null ? 0 : plannerUnitQuota(available,
-            parallel.dimensionSchedule!.attemptsPerTask, key ? shard.unitStates?.[key]?.used ?? 0 : 0);
-          if (quota === 0 && shard.pendingCandidate === null) continue;
-          available -= quota;
-          leased.add(index);
-          parallel.nextShard = (index + 1) % parallel.count;
-          return { shard, quota };
+        for (const owner of order) {
+          const job = acquire(owner);
+          if (job) return job;
         }
-        return null;
+        // 尾额不足时保存任务预算。已开跑的选择仍可使用小尾额续算。
+        if (available < parallel.dimensionSchedule!.attemptsPerTask
+          || order.some(owner => scheduler.hasPending(owner, deferredSelections))) return undefined;
+        // 每次同步最多登记一个短轮；小额跳过让出事件循环后继续，不把它当作预算耗尽。
+        const scanLimit = scheduler.checkpoint.roundSize;
+        if (deferredSelections.size > 0 && selectionsWithoutLease >= scanLimit) return undefined;
+        for (let scanned = 0; scanned < scanLimit; scanned++) {
+          const branch = scheduler.select();
+          if (!branch) return undefined;
+          point.branches = scheduler.checkpoint;
+          selectionsWithoutLease++;
+          persist(task);
+          if (branch.quota > 0 && order.includes(branch.owner)) {
+            const job = acquire(branch.owner);
+            if (job) return job;
+            if (branch.quota > available) return undefined;
+          }
+        }
+        dispatchDeferred = deferredSelections.size === 0;
+        return undefined;
       };
       // 同一批预算、分片租约与验证队列由主线程统一管理；缩容只阻止后续领批。
       while (!task.abort.signal.aborted && !terminationReached()) {
@@ -1570,13 +1850,14 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
           if (terminationReached()) break;
         } else startVerifications();
         retire();
+        dispatchDeferred = false;
         let committed = Promise.resolve();
         // 初排构造主要是 CPU 工作；已有可用种子后，GPU 专注不同尺寸上的独立续搜。
         for (const index of [...(gpuWorker?.gpuAvailable && point.best ? [-1] : []), ...Array.from({ length: target }, (_, index) => index)]) {
           if (index >= 0 && cpuActiveCount() + verificationActive.size >= maximum) break;
           if (active.has(index) || unavailableLanes.has(index)) continue;
           const job = claim();
-          if (job === null) break;
+          if (!job) break;
           if (index === -1) gpuShard = job.shard.index;
           else searchStarted.set(index, performance.now());
           const commitAfter = deterministic ? committed : undefined;
@@ -1587,9 +1868,9 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
           // Trigger: GPU 独立通道；Evidence: lane 内 commit 后仍有 await。
           // Replacement: commit 中累计 gpuLaneEvaluations；Risk: Low；Human Review: Required
           // Original code: const initialEvaluations = job.shard.evaluations;
-          const running = lane(job.shard, job.quota, index === -1 ? gpuWorker! : workerFor(index), commitAfter, index).then(used => {
+          const running = lane(job.shard, job.lease, index === -1 ? gpuWorker! : workerFor(index), commitAfter, index).then(used => {
             // 2026-10-02：await 期间其他 Worker 会领取额度；必须在 await 返回后读取最新 available。
-            available += job.quota - used;
+            available += job.lease.quota - used;
           }).catch(error => {
             if (interruption === null) interruption = error;
             task.abort.abort();
@@ -1602,9 +1883,12 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
           });
           active.set(index, running);
         }
+        if (dispatchDeferred) {
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+          continue;
+        }
         if (active.size === 0 && pendingVerifications === 0) {
-          const noBoundaryFrame = boundaryMinimum && !parallel.shards.some(shard => owned.includes(shard.index)
-            && shard.dimensions?.some(boundaryFits));
+          const noBoundaryFrame = boundaryMinimum && !parallel.shards.some(shard => shard.dimensions?.some(boundaryFits));
           if (noBoundaryFrame) {
             lastFailure = "当前候选外框无法容纳已指定同边的存取口完整占地";
             if (point.best) preflightExhausted = true;
@@ -1664,7 +1948,7 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         : areaTargetReached() ? `已找到面积小于 ${task.file.request.options.stopAreaBelow} 的合格布局，计算已停止。`
         : terminationReached() ? "已找到首个合格布局，计算已停止。"
         : preflightExhausted ? "当前候选尺寸无法继续启动搜索；已保留最佳成果和未消费预算，可调整规则或继续尝试。"
-        : available > 0 ? `剩余 ${available} 次预算不足完整搜索批次，已保留，可继续计算。`
+        : available > 0 ? `本轮剩余 ${available} 次尝试预算已保留，可以继续计算。`
           : point.best ? "本轮计算完成，可以预览、保存蓝图或继续计算。" : `本轮计算结束；${lastFailure}。可以继续计算。` });
     } catch (error) {
       // 2026-11-14：已完成请求准备后的共享运行故障按系统暂停处理，不能误报产线不合理。
@@ -1677,9 +1961,19 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       if (active.size > 0 || pendingVerifications > 0) task.abort.abort();
       await Promise.allSettled(active.values());
       await settleVerifications();
+      task.scheduler?.releaseOutstandingLeases();
       // 继续操作仍采用调用方给出的新轮预算；只累计不足 X 而未能派发的尾额，避免暂停后重复追加整轮额度。
-      point.unspentEvaluations = executionUnavailable || available < (parallel.dimensionSchedule?.attemptsPerTask ?? PLANNER_DIMENSION_ATTEMPTS)
-        || !task.abort.signal.aborted && !terminationReached() && interruption === null ? available : 0;
+      // AI-REMOVED 2026-11-29:
+      // Reason: 未完成整轮和已授权切片的预算只扣除实际尝试。
+      // Trigger: ST3-RQ-004 确定性分支统一调度。
+      // Evidence: 同步选中、分支额度和尝试续算由任务级账本唯一登记。
+      // Replacement: 本函数统一的额度结算
+      // Risk: 搜索运行顺序和检查点身份变化。
+      // Human Review: Required
+      // Original code:
+      // point.unspentEvaluations = executionUnavailable || available < (parallel.dimensionSchedule?.attemptsPerTask ?? PLANNER_DIMENSION_ATTEMPTS)
+      //   || !task.abort.signal.aborted && !terminationReached() && interruption === null ? available : 0;
+      point.unspentEvaluations = budgetAtStart - (point.evaluations - task.roundStartedEvaluations);
       point.unspentEvaluationsOwner = parallel.ownedShards[0];
       gpuWorker?.dispose();
       gpuPool?.dispose(); gpuPool = null;
@@ -1810,11 +2104,13 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
     prepareParallel(task, concurrency);
     const budget = evaluations + (task.file.checkpoint.unspentEvaluations ?? 0);
     if (!Number.isSafeInteger(budget)) throw new Error("累计剩余预算超过安全整数范围。");
-    task.file = { ...task.file, request: { ...task.file.request, options: { ...task.file.request.options, evaluationsPerRound: budget, gpu } } };
+    task.file = { ...task.file, request: { ...task.file.request, options: { ...task.file.request.options, evaluationsPerRound: evaluations, gpu } } };
     task.abort = new AbortController();
     task.roundStartedEvaluations = task.file.checkpoint.evaluations;
-    task.remaining = Math.min(evaluations, options.roundLimit?.() ?? evaluations) + (task.file.checkpoint.unspentEvaluations ?? 0);
-    task.file.checkpoint.unspentEvaluations = 0;
+    // AI-CORRECTION 2026-11-29：外部调用上限同时覆盖本轮新增和上轮结转；超出本轮上限的尾额继续保存。
+    task.remaining = Math.min(budget, options.roundLimit?.() ?? budget);
+    task.file.checkpoint.unspentEvaluations = budget;
+    task.file.checkpoint.roundEvaluationBudget = task.remaining;
     if (!Number.isSafeInteger(task.remaining) || task.remaining <= 0) throw new Error("剩余尝试次数无效。");
     task.resumedAt = performance.now();
     workspace.simulation.actions.stop();
@@ -2159,6 +2455,9 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
           blueprintId: best.execution.blueprint.blueprintId } };
       }
       if (currentAlgorithm && point?.pendingCandidate) point.pendingCandidate.execution.blueprint.blueprintId = createUuid();
+      if (currentAlgorithm) for (const shard of point?.parallel?.shards ?? []) {
+        if (shard.pendingCandidate) shard.pendingCandidate.execution.blueprint.blueprintId = createUuid();
+      }
       let requiresMigration = false;
       try {
         requiresMigration = createStableJsonHash(file) !== createStableJsonHash(migrateTaskBlueprintSchemas(file));
@@ -2475,6 +2774,10 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         assertReady();
         const task = blockedTasks.has(id) || deferredTasks.has(id) ? null : recognitionTasks.get(id) ?? requireTask(id);
         if (state.activeTaskId === id || task?.running != null) throw new Error("请先暂停任务并等待计算结束。");
+        if (task && "portfolio" in task) {
+          task.scheduler?.dispose();
+          delete task.scheduler;
+        }
         await writes;
         await storage?.delete(id);
         tasks.delete(id);
@@ -2702,7 +3005,11 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       disposed = true;
       if (notificationTimer !== null) { clearTimeout(notificationTimer); notificationTimer = null; }
       restorationAbort.abort();
-      for (const task of [...tasks.values(), ...recognitionTasks.values()]) { task.abort.abort(); persist(task); }
+      for (const task of [...tasks.values(), ...recognitionTasks.values()]) {
+        task.abort.abort();
+        if ("portfolio" in task) task.scheduler?.dispose();
+        persist(task);
+      }
       for (const current of new Set([worker, ...workers.values()])) current.dispose();
       if (workspace.blueprintPlanner === host) workspace.blueprintPlanner = null;
     },

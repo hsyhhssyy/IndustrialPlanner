@@ -85,6 +85,7 @@ export async function createPlannerCandidate(
   routing?: PlannerRoutingBackend, layoutBackend?: PlannerLayoutBackend, sessions?: PlannerSearchSessions,
 ): Promise<PlannerCandidate> {
   const attemptStrategy = options.attemptStrategy ?? plannerAttemptStrategy(variant);
+  variant = attemptStrategy.preparationVariant ?? variant;
   options = { ...options, attemptStrategy };
   if (request.blueprintSource) return createBlueprintCandidate(registry, request, variant, checkBudget, update, options, reportEvaluations, routing, layoutBackend, sessions);
   request = resolvePlannerAttempt(request, attemptStrategy.outputSeed).request;

@@ -275,6 +275,10 @@ export function migrateTaskBlueprintSchemas(value: BlueprintPlannerTaskFile): Bl
     pendingCandidate: candidate(point.pendingCandidate),
     result: point.result ? { ...point.result, blueprint: upgrade(point.result.blueprint) } : point.result,
     portfolio: pools(point.portfolio),
+    ...(point.branches ? { branches: { ...point.branches, combinations: Object.fromEntries(
+      Object.entries(point.branches.combinations).map(([id, progress]) =>
+        [id, progress.seed ? { ...progress, seed: seed(progress.seed) } : progress])),
+    } } : {}),
     ...(point.parallel ? { parallel: { ...point.parallel, requestKey: upgradeKey(point.parallel.requestKey),
       shards: point.parallel.shards.map(shard => ({ ...shard, portfolio: pools(shard.portfolio), pendingCandidate: candidate(shard.pendingCandidate) })) } } : {}),
   };
@@ -351,9 +355,21 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
   if (unspent !== undefined && (!Number.isSafeInteger(unspent) || unspent < 0)) {
     throw new Error("旧任务剩余预算无效，原始任务已保留。");
   }
+  // v38 已记录原始分片归属和实绩。恢复这些事实，确定性分支从零选中开始。
+  const legacyParallel = value.algorithmVersion === "hierarchical-module-routing-38-reactor-routing" ? previous?.parallel : undefined;
   let checkpoint: PlannerCheckpoint = { ...emptyPlannerCheckpoint(), attempt: file.progress.candidateCount,
     evaluations: file.progress.evaluatedProposals, legacyHistoryLength: history.length,
     ...(unspent === undefined ? {} : { unspentEvaluations: unspent }),
+    ...(legacyParallel ? { randomSeed: previous?.randomSeed, unspentEvaluationsOwner: previous?.unspentEvaluationsOwner,
+      parallel: { count: legacyParallel.count, originTaskId: legacyParallel.originTaskId, baseAttempt: legacyParallel.baseAttempt,
+        baseVariant: legacyParallel.baseVariant, baseEvaluations: legacyParallel.baseEvaluations,
+        baseValidatedCandidates: legacyParallel.baseValidatedCandidates, requestKey: plannerRequestKey(file.request),
+        nextShard: 0, ownedShards: [...legacyParallel.ownedShards],
+        shards: legacyParallel.shards.map(shard => ({ index: shard.index, nextVariant: shard.nextVariant,
+          attempts: shard.attempts, evaluations: shard.evaluations, validatedCandidates: shard.validatedCandidates,
+          shapeVisits: shard.shapeVisits, shapeEvaluations: shard.shapeEvaluations, portfolio: { pools: [] }, pendingCandidate: null })),
+      },
+    } : {}),
     failureSummary: migratePlannerFailureSummary(previous?.failureSummary, value.algorithmVersion,
       PLANNER_ALGORITHM_VERSION, file.progress.candidateCount, file.progress.evaluatedProposals) };
   if (file.request.blueprintSource) {

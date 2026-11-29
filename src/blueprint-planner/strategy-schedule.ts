@@ -20,6 +20,10 @@ export interface PlannerAttemptStrategy {
   readonly matchingSeed: number;
   readonly placementSeed: number;
   readonly packingSeed: number;
+  readonly branchOutput?: string;
+  readonly branchPacking?: string;
+  /** 人工摆位与相容职责分配的随机入口，独立于实际派发编号。 */
+  readonly preparationVariant?: number;
   readonly converterSeed: number;
   readonly boundarySeed: number;
   readonly outlineSeed: number;

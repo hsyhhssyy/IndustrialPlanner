@@ -14,6 +14,7 @@ import type { PlannerSearchSession } from "./search-sessions";
 import { createSha256CanonicalHash } from "@/shared/storage/hash-utils";
 import { isRoutingReactor } from "./reactor-routing";
 import { frozenManualTopology } from "./manual-constraints";
+import { isPlannerOutputBranchDomain, plannerOutputBranchDomain, type PlannerOutputBranchDomain } from "./deterministic-branch-output";
 
 /** 离散候选轴；混合进位按需展开，避免复制尺寸×设备×拓扑的笛卡尔积。 */
 export interface PlannerUnitCatalog {
@@ -22,6 +23,7 @@ export interface PlannerUnitCatalog {
   readonly reactors?: true;
   readonly outputs: readonly number[];
   readonly packings: readonly string[];
+  readonly outputBranches?: PlannerOutputBranchDomain;
   readonly converters: readonly number[];
   readonly conduits: readonly ("shared" | "trunk" | "local")[];
   readonly reductions: readonly string[];
@@ -46,7 +48,8 @@ export function plannerUnitCount(catalog: PlannerUnitCatalog): bigint {
 }
 
 export function assertPlannerUnitCatalog(catalog: PlannerUnitCatalog): void {
-  if (!catalog || catalog.reactors !== undefined && catalog.reactors !== true || !Array.isArray(catalog.outputs) || !Array.isArray(catalog.converters) || !Array.isArray(catalog.conduits)
+  if (!catalog || catalog.outputBranches !== undefined && !isPlannerOutputBranchDomain(catalog.outputBranches)
+    || catalog.reactors !== undefined && catalog.reactors !== true || !Array.isArray(catalog.outputs) || !Array.isArray(catalog.converters) || !Array.isArray(catalog.conduits)
     || catalog.partitionDepths !== undefined && (!Array.isArray(catalog.partitionDepths) || !catalog.partitionDepths.length
       || catalog.partitionDepths.some(depth => !Number.isSafeInteger(depth) || depth < 0 || depth > 2))
     || catalog.reference !== undefined && (!catalog.reference || typeof catalog.reference.id !== "string"
@@ -106,18 +109,50 @@ export async function createPlannerUnitCatalog(registry: RegistryContract, reque
     }
     return count.toString();
   });
-  const hasFluidSupply = request.options.fluidSupply === "conduit" && network.nodes.some(node => node.inputs.some(flow => registry.queries.resolveItemDomain(flow.itemId) !== ItemDomainFlag.Solid));
+  // AI-REMOVED 2026-11-29: 物品级供液选择也可能需要拓扑分支。Trigger: ST3-RQ-004。
+  // Evidence: PlannerItemRules.supply 优先读取物品覆盖。Replacement: 下方检查实际供液规则。Risk: Low。Human Review: Required。
+  // Original code:
+  // const hasFluidSupply = request.options.fluidSupply === "conduit" && network.nodes.some(node => node.inputs.some(flow => registry.queries.resolveItemDomain(flow.itemId) !== ItemDomainFlag.Solid));
+  const itemRules = new PlannerItemRules(registry, request.options);
+  const hasFluidSupply = network.nodes.some(node => node.inputs.some(flow => !itemRules.isSolid(flow.itemId) && itemRules.supply(flow.itemId) === "conduit"));
   const policy = request.options.blueprintOptimizations;
   const reductions = request.blueprintSource ? network.nodes.filter(node => ["environment", "supply", "product"].includes(node.purpose)
     && (!policy || policy.mergeBoundaryFacilities && ["supply", "product"].includes(node.purpose))
     && (request.options.warehousePortPlacement !== "full-side" || !["loader_1", "unloader_1"].includes(node.entity.definitionId)))
     .map(node => node.entity.id).sort() : [];
-  const catalog: PlannerUnitCatalog = { outputs, packings, converters, reductions,
+  const outputBranches = plannerOutputBranchDomain(registry, request, network);
+  const catalog: PlannerUnitCatalog = { outputs, packings, converters, reductions, ...(outputBranches ? { outputBranches } : {}),
     ...(!request.blueprintSource && !frozenManualTopology(network) && network.nodes.some(isRoutingReactor) ? { reactors: true as const } : {}),
     conduits: hasFluidSupply ? ["shared", "trunk", "local"] : ["shared"],
     ...(!request.blueprintSource ? { partitionDepths: [0, 1, 0, 2] } : {}) };
   plannerUnitCount(catalog);
   return catalog;
+}
+
+/** 语义结构决定匹配、装置和边界轨迹，选中身份及重访决定布局初始流。 */
+export function plannerUnitRandomFields(seed: number, structure: string, unit: string, visit: number | bigint): PlannerAttemptStrategy {
+  const fixed = plannerAttemptStrategy(plannerRandomSeed(`${seed}/${structure.split("/").slice(2).join("/")}`));
+  const layout = new PlannerRandom(plannerRandomSeed(`${seed}/${unit}/${visit}`));
+  return { ...fixed, layoutSeed: layout.next() };
+}
+
+/** 以已有语义结构还原原目录的初次准备位置。超出原目录的组合另行取首值。 */
+export function plannerUnitInitialOrdinal(catalog: PlannerUnitCatalog, output: number, packing: bigint,
+  conduit: PlannerUnitCatalog["conduits"][number], converter: number, reduction: bigint, partition: number, reactor: number): bigint | undefined {
+  const outputIndex = catalog.outputs.indexOf(output);
+  const packingCount = catalog.packings[outputIndex];
+  const conduitIndex = catalog.conduits.indexOf(conduit);
+  const converterIndex = catalog.converters.indexOf(converter);
+  const depth = (catalog.partitionDepths ?? [0])[partition];
+  if (packingCount === undefined || packing >= BigInt(packingCount) || conduitIndex < 0 || converterIndex < 0 || depth === undefined) return undefined;
+  const packingOrdinal = catalog.packings.slice(0, outputIndex).reduce((total, count) => total + BigInt(count), packing);
+  const offset = depth > 0 ? depth : partition;
+  const conduitOrdinal = (conduitIndex - offset % catalog.conduits.length + catalog.conduits.length) % catalog.conduits.length;
+  let position = packingOrdinal * BigInt(catalog.conduits.length) + BigInt(conduitOrdinal);
+  position = position * BigInt(catalog.converters.length) + BigInt(converterIndex);
+  position = position * (1n << BigInt(catalog.reductions.length)) + reduction;
+  position = position * BigInt(catalog.partitionDepths?.length ?? 1) + BigInt(partition);
+  return position * BigInt(catalog.reactors ? 2 : 1) + BigInt(reactor) + BigInt(catalog.reference !== undefined);
 }
 
 /** 随机只作用于布局轨迹；设备选型与逻辑拓扑由单元身份确定，不在批次内重抽。 */
@@ -160,10 +195,9 @@ export function plannerUnitStrategy(catalog: PlannerUnitCatalog, dimension: stri
   while (visit % 2n) visit /= 2n;
   const reactorCursor = reactorSlot ? Number(visit / 2n) + 1 : 0;
   const unitKey = structuralKey + (reactorCursor ? `/reactor-${reactorCursor}` : "") + (partitionSlot ? `/partition-${partitionSlot}` : "");
-  const fixed = plannerAttemptStrategy(plannerRandomSeed(`${seed}/${structuralKey.split("/").slice(2).join("/")}`));
-  const layout = new PlannerRandom(plannerRandomSeed(`${seed}/${unitKey}/${round}`));
-  return { ...fixed, unitKey, reactorCursor: reactorCursor || undefined, unitReduction, partitionDepth, outputSeed: output, packingSeed: packing, converterSeed: converter,
-    conduitTopology, restart: true, reduce: unitReduction.length > 0, layoutSeed: layout.next(), boundarySeed: fixed.boundarySeed };
+  const random = plannerUnitRandomFields(seed, structuralKey, unitKey, round);
+  return { ...random, unitKey, reactorCursor: reactorCursor || undefined, unitReduction, partitionDepth, outputSeed: output, packingSeed: packing, converterSeed: converter,
+    conduitTopology, restart: true, reduce: unitReduction.length > 0 };
 }
 
 /** 每次领取完整剩余批次；总预算尾额不会生成比 X 更小的新搜索单元。 */

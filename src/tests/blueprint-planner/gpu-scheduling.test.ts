@@ -4,6 +4,7 @@ import type { BlueprintPlannerRequest } from "@/domain/blueprint-planner";
 import type { PlannerCandidate } from "@/blueprint-planner/candidate";
 import { createBlueprintPlannerHost, type PlannerHostOptions } from "@/blueprint-planner/blueprint-planner-host";
 import { PlannerCandidateError } from "@/blueprint-planner/model";
+import { parsePlannerTaskFile } from "@/blueprint-planner/task-checkpoint";
 import { PlannerBatchSession } from "@/scripts/eda/planner-runner";
 import { saveSuccessfulPlanning } from "@/scripts/eda/artifacts";
 import { coveredPowerCandidate } from "./covered-power-candidate";
@@ -59,6 +60,11 @@ it.each([{ pause: false, concurrency: "auto" }, { pause: true, concurrency: "aut
     // AI-CORRECTION 2026-10-10：首个 CPU 候选最多 5,000 次，加上已报告的 100 次 GPU 提案。
     expect(file.progress.evaluatedProposals).toBeGreaterThanOrEqual(5_100);
     if (!pause) expect(file.progress.evaluatedProposals).toBe(100_000);
+    const { checkpoint } = parsePlannerTaskFile(file, session.workspace.registry);
+    const branches = checkpoint.branches!;
+    expect(branches.sequence).toBe(branches.selections.length);
+    expect(branches.selections.reduce((sum, record) => sum + record.used, 0)).toBe(checkpoint.evaluations);
+    expect(branches.selections.some(record => record.observation.verifications.verified)).toBe(true);
     expect(gpuEnded).toBe(true); expect(disposed).toBe(true);
     expect(host.queries.getResult(id)).not.toBeNull();
     await saveSuccessfulPlanning(session.workspace.registry, `gpu-scheduling-${concurrency}-${pause ? "pause" : "complete"}`,

@@ -86,6 +86,8 @@ import { assertPlannerUnitCatalog, plannerUnitStrategy, type PlannerUnitProgress
 // Original code:
 // export const PLANNER_ALGORITHM_VERSION = "compact-portfolio-2";
 import { PLANNER_ALGORITHM_VERSION } from "./search-policy";
+import { assertPlannerBranchCheckpoint, type PlannerBranchCheckpoint } from "./deterministic-branch-scheduler";
+import type { PlannerBranchVersion } from "./deterministic-branch-rules";
 export { PLANNER_ALGORITHM_VERSION } from "./search-policy";
 
 export interface PlannerShardCheckpoint {
@@ -100,6 +102,8 @@ export interface PlannerShardCheckpoint {
   validatedCandidates: number;
   portfolio: PlannerPortfolioSnapshot;
   pendingCandidate: PlannerCandidate | null;
+  /** 与待验收候选一起提交，跨任务暂停及目标目录变化保留调度归因。 */
+  pendingBranch?: { sequence: number; verificationId: number };
   shapeVisits: Record<string, number>;
   /** 各尺寸已结算的真实提案数；旧记录未采集时缺省，不把派发次数冒充提案数。 */
   shapeEvaluations?: Record<string, number>;
@@ -123,6 +127,17 @@ export interface PlannerParallelCheckpoint {
   requestKey: string;
   nextShard: number;
   dimensionSchedule?: PlannerDimensionSchedule;
+  /** 离线范围拆分前的共同分支账本边界。 */
+  branchFork?: { sequence: number; fingerprint: string };
+}
+
+export interface PlannerBranchOrigin {
+  readonly scope: string;
+  readonly generation: number;
+  readonly sequence: number;
+  readonly cycle: number;
+  readonly round: number;
+  readonly version: number;
 }
 
 export interface PlannerCheckpoint {
@@ -130,7 +145,13 @@ export interface PlannerCheckpoint {
   unspentEvaluations?: number;
   /** 尚未分配的尾额只有一个分片所有者，拆分协作任务时不得复制预算。 */
   unspentEvaluationsOwner?: number;
+  /** 最近一轮实际可用的执行额度，含已结转预算并受当轮执行上限约束。 */
+  roundEvaluationBudget?: number;
   failureSummary?: PlannerFailureSummary;
+  /** 任务级确定性分支账本与离线选中的实际来源。 */
+  branches?: PlannerBranchCheckpoint;
+  branchOrigins?: Record<string, PlannerBranchOrigin>;
+  branchVersions?: Record<string, PlannerBranchVersion[]>;
   /** 首次搜索从任务身份派生并保存；历史任务在下次搜索时初始化。 */
   // AI-CORRECTION 2026-10-16：新任务创建时生成随机种子，复制更换；旧任务缺省仍按原身份初始化，导入保留已有值。
   randomSeed?: number;
@@ -418,7 +439,29 @@ export function parsePlannerTaskFile(value: unknown, registry: RegistryContract)
     validateTaskRequest(registry, request, allowZeroBudget);
     const outputModes = new Set(Array.from({ length: MAX_PLANNER_OUTPUT_MODES }, (_, variant) =>
       plannerOutputModeKey(resolvePlannerOutputAttempt(request, variant).request.options)));
+    const validShapeOutput = (mode: string) => {
+      if (outputModes.has(mode)) return true;
+      if (!point?.branches) return false;
+      try {
+        const separator = mode.indexOf(":");
+        const solidOutput = separator < 0 ? mode : mode.slice(0, separator);
+        if (solidOutput !== "warehouse" && solidOutput !== "stash") return false;
+        const outputs: unknown = separator < 0 ? [] : JSON.parse(decodeURIComponent(mode.slice(separator + 1)));
+        if (!Array.isArray(outputs)) return false;
+        const policies = new Map((request.options.itemPolicies ?? []).map(policy => [policy.itemId, { ...policy }]));
+        for (const row of outputs) {
+          if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== "string"
+            || !["warehouse", "stash", "external", "conduit"].includes(row[1]) || !policies.has(row[0])) return false;
+          policies.set(row[0], { ...policies.get(row[0])!, output: row[1] });
+        }
+        const resolved = restorePlannerOutputRequest(request, { ...request.options, solidOutput,
+          ...(request.options.itemPolicies ? { itemPolicies: [...policies.values()] } : {}) });
+        return plannerOutputModeKey(resolved.options) === mode;
+      } catch { return false; }
+    };
     if (!point || !progress || progress.taskId !== file.taskId) throw new Error("任务缺少检查点或进度。");
+    if (point.branches !== undefined) assertPlannerBranchCheckpoint(point.branches);
+    if ((point.branches || point.branchOrigins || point.branchVersions) && !point.parallel) throw new Error("分支账本缺少分片归属。");
     if (point.failureSummary !== undefined) assertPlannerFailureSummary(point.failureSummary, file.algorithmVersion);
     if (progress.planningStarted !== undefined && typeof progress.planningStarted !== "boolean") throw new Error("规划启动状态无效。");
     if (progress.initialArea !== undefined && (!Number.isSafeInteger(progress.initialArea) || progress.initialArea <= 0)) {
@@ -439,9 +482,11 @@ export function parsePlannerTaskFile(value: unknown, registry: RegistryContract)
     // 旧任务未暴露提案进度；以已持久化检查点恢复累计，旧本轮无记录则归零。
     const evaluatedProposals = progress.evaluatedProposals ?? point.evaluations;
     const roundEvaluatedProposals = progress.roundEvaluatedProposals ?? 0;
-    if (evaluatedProposals !== point.evaluations || !Number.isSafeInteger(roundEvaluatedProposals)
+    const roundEvaluationBudget = point.roundEvaluationBudget ?? request.options.evaluationsPerRound;
+    if (!Number.isSafeInteger(roundEvaluationBudget) || roundEvaluationBudget < 0
+      || evaluatedProposals !== point.evaluations || !Number.isSafeInteger(roundEvaluatedProposals)
       || roundEvaluatedProposals < 0 || roundEvaluatedProposals > evaluatedProposals
-      || roundEvaluatedProposals > request.options.evaluationsPerRound) throw new Error("尝试计数无效。");
+      || roundEvaluatedProposals > roundEvaluationBudget) throw new Error("尝试计数无效。");
     if (!Number.isFinite(progress.elapsedMs) || progress.elapsedMs < 0 || !Number.isFinite(progress.startedAt)
       || point.attempt !== progress.candidateCount || progress.validatedCandidateCount > point.attempt
       || !["running", "waiting", "saving", "completed", "cancelled", "failed", "save-failed"].includes(progress.status)) throw new Error("任务进度无效。");
@@ -554,7 +599,7 @@ export function parsePlannerTaskFile(value: unknown, registry: RegistryContract)
             || shard.searchTarget.length === 0 || shard.searchTarget.length > 1024))
           || Object.entries(shard.shapeVisits).some(([key, visits]) => (request.options.warehousePortPlacement === "full-side"
             ? !/^warehouse\/\d+\/\d+\/[0-3]$/.test(key)
-            : (!/^.+\/\d+\/\d+$/.test(key) || !outputModes.has(key.split("/").slice(0, -2).join("/"))))
+            : (!/^.+\/\d+\/\d+$/.test(key) || !validShapeOutput(key.split("/").slice(0, -2).join("/"))))
             || !Number.isSafeInteger(visits) || visits < 0)
           || Object.values(shard.shapeVisits).reduce((sum, visits) => sum + visits, 0) > shard.attempts
           || (shard.shapeEvaluations !== undefined && (!shard.shapeEvaluations || typeof shard.shapeEvaluations !== "object"
@@ -568,7 +613,58 @@ export function parsePlannerTaskFile(value: unknown, registry: RegistryContract)
         || progress.validatedCandidateCount !== parallel.baseValidatedCandidates
           + parallel.shards.reduce((sum, shard) => sum + shard.validatedCandidates, 0)
         || point.pendingCandidate !== null) throw new Error("分片汇总计数无效。");
+      const branchRecords = new Map(point.branches?.selections.map(record => [record.selection.sequence, record]));
+      if (parallel.branchFork && (!Number.isSafeInteger(parallel.branchFork.sequence) || parallel.branchFork.sequence < 0
+        || parallel.branchFork.sequence > (point.branches?.sequence ?? 0)
+        || typeof parallel.branchFork.fingerprint !== "string" || !parallel.branchFork.fingerprint)) throw new Error("离线分支起点无效。");
+      if (point.branches) {
+        const branchSchedule = parallel.dimensionSchedule;
+        if (!branchSchedule?.units || point.branches.generation !== branchSchedule.generation) {
+          throw new Error("分支账本与当前目标目录不一致。");
+        }
+        const totals = new Map<number, number>();
+        for (const { selection, used } of branchRecords.values()) {
+          if (selection.owner >= parallel.count) throw new Error("分支选择的归属无效。");
+          totals.set(selection.owner, (totals.get(selection.owner) ?? 0) + used);
+        }
+        for (const [index, used] of totals) {
+          if (used > parallel.shards[index]!.evaluations) throw new Error("分支实绩超过分片已结算次数。");
+        }
+        for (const [id, cursor] of Object.entries(point.branches.combinations)) {
+          if (!cursor.seed) continue;
+          if (cursor.seed.unitKey !== id && !cursor.seed.unitKey?.startsWith(id + "/reactor-")) {
+            throw new Error("分支游标混入另一组合的种子。");
+          }
+          restorePlannerSeed(registry, restorePlannerOutputRequest(request, cursor.seed.network.request.options), cursor.seed);
+        }
+      }
+      for (const [key, origin] of Object.entries(point.branchOrigins ?? {})) {
+        if (!branchRecords.has(Number(key)) || String(Number(key)) !== key || !origin || typeof origin.scope !== "string" || !origin.scope
+          || ![origin.generation, origin.sequence, origin.cycle, origin.round, origin.version].every(Number.isSafeInteger)
+          || origin.generation < 0 || origin.sequence <= 0 || origin.cycle <= 0 || origin.round <= 0 || origin.version < 0) {
+          throw new Error("离线分支选择来源无效。");
+        }
+      }
+      for (const [scope, versions] of Object.entries(point.branchVersions ?? {})) {
+        if (!scope || !Array.isArray(versions) || !versions.length || versions.some(version => !version
+          || !Number.isSafeInteger(version.round) || version.round < 0 || !Number.isSafeInteger(version.firstSequence)
+          || version.firstSequence < 1 || !version.weights || !Array.isArray(version.adjustments))) {
+          throw new Error("离线分支反馈版本无效。");
+        }
+      }
+      for (const origin of Object.values(point.branchOrigins ?? {})) {
+        if (!point.branchVersions?.[origin.scope]?.some(version => version.round === origin.version)) {
+          throw new Error("离线分支选择缺少实际使用的反馈版本。");
+        }
+      }
       for (const shard of parallel.shards) {
+        if (shard.pendingBranch) {
+          const { sequence, verificationId } = shard.pendingBranch;
+          const first = (parallel.baseVariant ?? parallel.baseAttempt) + shard.index;
+          if (!shard.pendingCandidate || branchRecords.get(sequence)?.selection.owner !== shard.index
+            || !Number.isSafeInteger(verificationId) || verificationId < first || verificationId >= shard.nextVariant
+            || (verificationId - first) % parallel.count !== 0) throw new Error("待验收候选与分支领取不匹配。");
+        }
         if (shard.index === 0 && parallel.dimensionSchedule?.units) {
           assertPlannerUnitCatalog(parallel.dimensionSchedule.units);
           const reference = parallel.dimensionSchedule.units.reference;

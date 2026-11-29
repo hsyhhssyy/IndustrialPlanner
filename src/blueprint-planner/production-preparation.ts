@@ -47,8 +47,15 @@ export async function prepareProductionDevices(registry: RegistryContract, netwo
   }
   const startups = prepareMaterialCycleStartups(registry, network, placement);
   prepareConverterStartups(registry, network, placement, planConverterSupply(registry, network, strategy.converterSeed));
+  // AI-REMOVED 2026-11-29: 装箱序号保留完整混合进位。Trigger: ST3-RQ-004。
+  // Evidence: 装箱数乘积可超过安全整数。Replacement: 下方优先取十进制装箱分支。Risk: Low。Human Review: Required。
+  // Original code:
+  // addTerminals(registry, network, placement, profile.separateOperatingSupply === 1, profile.fluidGroupSize,
+  //   options.strategy !== "baseline", options.stashPackingVariant ?? (strategy.unitKey ? strategy.packingSeed : new PlannerRandom(strategy.packingSeed)), options.conduitTopology ?? strategy.conduitTopology);
+  const packing = strategy.branchPacking === undefined ? (strategy.unitKey ? strategy.packingSeed : new PlannerRandom(strategy.packingSeed))
+    : BigInt(strategy.branchPacking);
   addTerminals(registry, network, placement, profile.separateOperatingSupply === 1, profile.fluidGroupSize,
-    options.strategy !== "baseline", options.stashPackingVariant ?? (strategy.unitKey ? strategy.packingSeed : new PlannerRandom(strategy.packingSeed)), options.conduitTopology ?? strategy.conduitTopology);
+    options.strategy !== "baseline", options.stashPackingVariant ?? packing, options.conduitTopology ?? strategy.conduitTopology);
   return startups;
 }
 
