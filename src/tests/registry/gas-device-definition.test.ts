@@ -5,6 +5,7 @@ import {
   FluidDomain,
   ItemDomainFlag,
 } from "@/domain/shared/item-domain-flags";
+import { createNetworkRegistryContract, createRegistryContract } from "@/registry";
 import { ENTITY_DEFINITIONS } from "@/registry/entity-definition";
 import { ITEM_DEFINITIONS } from "@/registry/item-definition";
 import { RECIPE_DEFINITIONS } from "@/registry/recipe-definition";
@@ -325,6 +326,65 @@ describe("gas item and device definitions", () => {
         { capacity: 50, itemFilterType: FluidDomain },
       ],
     });
+  });
+
+  it("registers turbid lucidolite gas disposal through the liquid cleaner fluid input", () => {
+    const registry = createRegistryContract();
+    const definition = registry.queries.findEntityDefinition("liquid_cleaner_1");
+    const recipe = registry.queries.findRecipeDefinition(
+      "r_chrono_wastewater_treatment_void_turbid_lucidolite_gas_basic",
+    );
+    const fluidInput = definition?.portGroups
+      .find((group) => group.id === "fluid_input")
+      ?.ports.find((port) => port.id === "in_w_1");
+    const fluidInputBuffer = definition?.storageSlotGroups.find(
+      (group) => group.id === "fluid_input_buffer",
+    );
+
+    expect(recipe).toMatchObject({
+      machineId: "liquid_cleaner_1",
+      durationSeconds: 2,
+      inputs: [{ itemId: "item_gas_copper_bright_turbid", amount: 1 }],
+      outputs: [],
+      tags: ["introduced:1.7"],
+    });
+    expect(fluidInput?.acceptRule).toMatchObject({
+      base: { kind: "domain", flags: FluidDomain },
+    });
+    expect(fluidInput?.acceptRule.exclude).not.toContain("item_gas_copper_bright_turbid");
+    expect(fluidInput?.acceptRule.exclude).toContain("item_gas_inert");
+    expect(fluidInputBuffer).toMatchObject({
+      kind: FluidDomain,
+      slots: [{ itemFilterType: FluidDomain }],
+    });
+    expect(registry.queries.findRecipeDefinitionsByMachine("liquid_cleaner_1")
+      .map((candidate) => candidate.id)).toEqual(expect.arrayContaining([
+      "r_chrono_wastewater_treatment_void_wastewater_basic",
+      "r_chrono_wastewater_treatment_void_xiranite_waste_liquid_basic",
+      "r_chrono_wastewater_treatment_void_inert_xiranite_waste_liquid_basic",
+      "r_chrono_wastewater_treatment_void_turbid_lucidolite_gas_basic",
+    ]));
+  });
+
+  it("filters network gas from the inherited cleaner input while allowing turbid gas", () => {
+    const customGasUuid = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const customGasId = `custom:item:${customGasUuid}`;
+    const registry = createNetworkRegistryContract({
+      formatVersion: 1,
+      items: [{ uuid: customGasUuid, name: "虚构气体", phase: "gas" }],
+      entities: [],
+      recipes: [],
+      periodicRangeConversionPrograms: [],
+    });
+    const gas = registry.queries.findItemDefinition(customGasId);
+    const port = registry.queries.findEntityDefinition("liquid_cleaner_1")
+      ?.portGroups.find((group) => group.id === "fluid_input")
+      ?.ports.find((candidate) => candidate.id === "in_w_1");
+
+    expect(gas).not.toBeNull();
+    expect(registry.queries.resolveItemDomain(customGasId)).toBe(ItemDomainFlag.Gas);
+    expect(port?.acceptRule.exclude).toContain(customGasId);
+    expect(port?.acceptRule.exclude).not.toContain("item_gas_copper_bright_turbid");
   });
 
   it("makes liquid filling machine pipe input and buffer accept fluid", () => {

@@ -102,7 +102,12 @@ describe("只读蓝图真实连线的供料分析", () => {
     const { fluid } = analyze(flow);
     expect(fluid).toHaveLength(1);
     expect(fluid[0]).toMatchObject({ entityId: "outlet", status: "ambiguous", edge: "EAST" });
-    expect(fluid[0]?.itemIds).toHaveLength(3);
+    expect([...fluid[0]!.itemIds].sort()).toEqual([
+      "item_gas_copper_bright_turbid",
+      "item_liquid_sewage",
+      "item_liquid_xiranite_lowpoly",
+      "item_liquid_xiranite_poly",
+    ].sort());
     const link = createDarkPipeSlotLink({ inletEntityId: "inlet", outletEntityId: "outlet" });
     expect(analyze(flow, [link]).fluid).toEqual([]);
   });

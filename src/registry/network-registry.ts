@@ -21,6 +21,7 @@ import {
 } from "@/shared/consumption-channel";
 import { CUSTOM_PERIODIC_PHASE_CHANNEL_ID } from "@/shared/registry/recipe-channel-eligibility";
 import { TOOLBOX_HIDDEN_RECIPE_TAG } from "@/shared/registry/recipe-visibility";
+import { createWasteTreatmentInputAcceptRule } from "./entity-definition";
 import { invalid, readNetworkRegistryLibrary } from "./network-registry-input";
 
 const CONSUMPTION_SECONDS = 10;
@@ -307,6 +308,15 @@ export function compileNetworkRegistry(input: unknown, base: RegistryContract): 
     domains.set(id, PHASE_ITEM_DOMAIN[item.phase]);
     itemUuids[id] = item.uuid;
   });
+  const itemDefinitions = [...itemsById.values()];
+  const wasteTreatmentUnit = requireEntry(entitiesById, "liquid_cleaner_1", "$.entities");
+  const wasteTreatmentInputRule = createWasteTreatmentInputAcceptRule(itemDefinitions);
+  entitiesById.set(wasteTreatmentUnit.id, {
+    ...wasteTreatmentUnit,
+    portGroups: wasteTreatmentUnit.portGroups.map(group => group.id === "fluid_input"
+      ? { ...group, ports: group.ports.map(port => ({ ...port, acceptRule: wasteTreatmentInputRule })) }
+      : group),
+  });
   const programs: Map<string, PeriodicRangeConversionProgram> = declaredById(library.periodicRangeConversionPrograms ?? [], "$.periodicRangeConversionPrograms");
   const formations = declaredById(base.formationDefinitions, "$.formationDefinitions");
   const routeIds = new Map(base.recipeDefinitions.filter(recipe => base.queries.findFormationRecipeEffect(recipe))
@@ -498,7 +508,7 @@ export function compileNetworkRegistry(input: unknown, base: RegistryContract): 
     baseDefinitions: base.baseDefinitions,
     entityVariantDefinitions: base.entityVariantDefinitions,
     entityDefinitions: [...entitiesById.values()],
-    itemDefinitions: [...itemsById.values()],
+    itemDefinitions,
     recipeDefinitions: [...recipesById.values()].filter(recipe =>
       !removedConsumptionMachines.has(recipe.machineId)
       || !recipe.tags.includes(CONSUMPTION_RECIPE_TAG)

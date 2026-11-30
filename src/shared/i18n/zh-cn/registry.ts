@@ -30,7 +30,7 @@ const REGISTRY: Record<string, string> = {
   "registry.entity.cheat_infinite_solid.name": "无限固体",
   "registry.entity.cheat_infinite_liquid.name": "无限液体",
   "registry.entity.cheat_infinite_gas.name": "无限气体",
-  "registry.entity.liquid_cleaner_1.name": "废水处理机",
+  "registry.entity.liquid_cleaner_1.name": "废料处理机",
   "registry.entity.log_admission.name": "物品准入口",
   "registry.entity.log_connector.name": "桥接器",
   "registry.entity.log_converger.name": "汇流器",

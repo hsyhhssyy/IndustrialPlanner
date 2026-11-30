@@ -27,6 +27,8 @@ import {
   WATER_PURIFIER_OUTPUT_ITEM_ID,
 } from "@/shared/water-purifier-node";
 
+export const WASTE_TREATMENT_GAS_ITEM_ID = "item_gas_copper_bright_turbid";
+
 // AI-CORRECTION 2026-07-19: 历史注释中的 item_/item_port_ 设备 ID 保留作来源审计；
 // 当前 RecipeDefinition.machineId 必须引用已移除前缀的 EntityDefinition.id。
 /**
@@ -112,6 +114,16 @@ export const RECIPE_DEFINITIONS: RecipeDefinition[] = [
     machineId: "liquid_cleaner_1",
     recipeType: "immediate-consume",
     tags: [],
+  },
+  {
+    id: "r_chrono_wastewater_treatment_void_turbid_lucidolite_gas_basic",
+    nameKey: "registry.item.item_gas_copper_bright_turbid.name",
+    durationSeconds: 2,
+    inputs: [{ itemId: WASTE_TREATMENT_GAS_ITEM_ID, amount: 1 }],
+    outputs: [],
+    machineId: "liquid_cleaner_1",
+    recipeType: "immediate-consume",
+    tags: ["introduced:1.7"],
   },
   {
     id: WATER_PURIFIER_COLLECT_RECIPE_ID,

@@ -39,7 +39,7 @@ const REGISTRY: Record<string, string> = {
   "registry.entity.cheat_infinite_solid.name": "Infinite Solid",
   "registry.entity.cheat_infinite_liquid.name": "Infinite Liquid",
   "registry.entity.cheat_infinite_gas.name": "Infinite Gas",
-  "registry.entity.liquid_cleaner_1.name": "Water Treatment Unit",
+  "registry.entity.liquid_cleaner_1.name": "Waste Treatment Unit",
   "registry.entity.log_admission.name": "Item Admission",
   "registry.entity.log_connector.name": "Connector",
   "registry.entity.log_converger.name": "Converger",

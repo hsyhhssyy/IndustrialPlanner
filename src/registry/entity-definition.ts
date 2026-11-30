@@ -40,6 +40,7 @@ import type {
   ItemFilterType,
   EntityPlacementDefaults,
 } from "@/domain/registry/types/entity-definition";
+import type { ItemDefinition } from "@/domain/registry/types/item-definition";
 import {
   INSPECTOR_TYPE,
   type EntityInspectorDeclaration,
@@ -103,7 +104,7 @@ import {
   LOGISTICS_DEFINITION_ID_BY_KIND_AND_ROLE,
   LOGISTICS_DEFINITION_ID_BY_KIND_AND_SHAPE,
 } from "./logistics-definition-ids";
-import { RECIPE_DEFINITIONS } from "./recipe-definition";
+import { RECIPE_DEFINITIONS, WASTE_TREATMENT_GAS_ITEM_ID } from "./recipe-definition";
 
 // ---------------------------------------------------------------------------
 // 类型别名 — 从 EntityDefinition 中提取子类型
@@ -212,6 +213,18 @@ function createGasItemWhitelistAcceptRule(
     base: { kind: "domain", flags: ItemDomainFlag.Gas },
     exclude: ITEM_DEFINITIONS
       .filter((item) => item.tags.includes("gas") && !allowedItemIds.has(item.id))
+      .map((item) => item.id)
+      .sort(),
+  };
+}
+
+export function createWasteTreatmentInputAcceptRule(
+  items: readonly ItemDefinition[],
+): PortDefinition["acceptRule"] {
+  return {
+    base: { kind: "domain", flags: FluidDomain },
+    exclude: items
+      .filter((item) => item.tags.includes("gas") && item.id !== WASTE_TREATMENT_GAS_ITEM_ID)
       .map((item) => item.id)
       .sort(),
   };
@@ -4748,12 +4761,12 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
         FLUID_PIPE_PORT,
         "input",
         [createPort("in_w_1", 0, 1, "W", {
-          acceptRule: { base: { kind: "domain", flags: ItemDomainFlag.Liquid }, exclude: [] },
+          acceptRule: createWasteTreatmentInputAcceptRule(ITEM_DEFINITIONS),
         })],
       ),
     ],
     storageSlotGroups: [
-      createStorageSlotGroup("fluid_input_buffer", FluidDomain, createSlots("input_fluid_slot", [50], ItemDomainFlag.Liquid)),
+      createStorageSlotGroup("fluid_input_buffer", FluidDomain, createSlots("input_fluid_slot", [50], FluidDomain)),
     ],
     recipeChannels: [
       createRecipeChannel("default", ["fluid_input_buffer"], []),

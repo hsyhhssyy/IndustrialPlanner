@@ -231,8 +231,12 @@ describe("只读供料经过真实 Dense 拓扑", () => {
         position: { x: 10, y: 28 }, edge: "WEST", sourcePosition: { x: 9, y: 28 }, sourceEdge: "EAST",
         status: "ambiguous", automaticItemId: null, itemIds: [water, gas],
       } as const;
-      await openSession(async ({ simulation, controller, input }) => {
-        expect(Object.values(input.entities).filter(entity => entity.definitionId === "cheat_infinite_gas")).toHaveLength(1);
+      await openSession(async ({ simulation, controller, input, analysis }) => {
+        expect(analysis.fluid.find(value => value.entityId === "uncertain")?.itemIds)
+          .toContain("item_gas_copper_bright_turbid");
+        const gasSources = Object.values(input.entities).filter(entity => entity.definitionId === "cheat_infinite_gas");
+        expect(gasSources).toHaveLength(2);
+        expect(new Set(gasSources.map(entity => `${entity.position.x},${entity.position.y}`)).size).toBe(2);
         expect(Object.values(input.entities).find(entity => entity.position.x === target.sourcePosition.x
           && entity.position.y === target.sourcePosition.y)?.definitionId)
           .toBe(layout === "侧格占用" ? "pipe_admission" : "pipe_converger");
