@@ -337,5 +337,11 @@
     "title": "增量更新-v1.7.0.5",
     "version": "1.7.0.5",
     "kind": "incremental"
+  },
+  {
+    "file": "incremental/1.7.0/1.7.0.6.md",
+    "title": "增量更新-v1.7.0.6",
+    "version": "1.7.0.6",
+    "kind": "incremental"
   }
 ]

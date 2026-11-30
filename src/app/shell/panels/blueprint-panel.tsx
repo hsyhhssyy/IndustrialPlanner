@@ -274,7 +274,7 @@ export const BlueprintPanel = observer(function BlueprintPanel({ appHost }: { ap
     : operationButtons;
 
   const handleImportBlueprintText = async (text: string) => {
-    const parsedBlueprint = parseBlueprintTransferText(text);
+    const parsedBlueprint = parseBlueprintTransferText(text, appHost.workspace.registry);
 
     if (parsedBlueprint === null) {
       setErrorMessage(t("workbench.blueprint.importInvalid"));

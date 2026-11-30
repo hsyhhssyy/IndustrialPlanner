@@ -4,7 +4,9 @@ import {
   type BlueprintDocument,
 } from "@/domain/document/blueprint-document";
 import type { SlotLinkDefinition, WorldEntity } from "@/domain/document/world-document";
+import type { RegistryContract } from "@/domain/registry/registry-contract";
 import { normalizeBlueprintDocument } from "@/shared/blueprints/blueprint-document-codec";
+import { convertGameBlueprint, isGameBlueprint } from "@/shared/game-blueprint";
 import { convertLegacyBlueprintJson } from "@/shared/storage";
 
 const legacyImports = new WeakSet<BlueprintDocument>();
@@ -14,13 +16,13 @@ export function serializeBlueprintDocumentForTransfer(blueprint: BlueprintDocume
   return JSON.stringify(toPortableBlueprintDocument(blueprint), null, 2);
 }
 
-export function parseBlueprintTransferText(text: string): BlueprintDocument | null {
+export function parseBlueprintTransferText(text: string, registry: RegistryContract): BlueprintDocument | null {
   try {
     const parsed = JSON.parse(text.trim()) as unknown;
 
     const document = normalizeBlueprintDocument(parsed) ?? convertLegacyBlueprintJson(parsed);
     if (document !== null && (parsed as { schemaVersion?: number })?.schemaVersion !== BLUEPRINT_SCHEMA_VERSION) legacyImports.add(document);
-    return document;
+    return document ?? (isGameBlueprint(parsed) ? convertGameBlueprint(parsed, registry) : null);
   } catch {
     return null;
   }

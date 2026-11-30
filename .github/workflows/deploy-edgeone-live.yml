@@ -124,9 +124,20 @@ jobs:
           const projectId = process.env.EDGEONE_LIVE_PROJECT_ID;
           const makers = new Makers({ token: process.env.EDGEONE_API_TOKEN, region: 'china' });
           const project = await makers.projects.get({ projectId });
-          if (project.area !== 'mainland') {
-            throw new Error(`Project ${project.name} must use the China mainland acceleration area.`);
-          }
+          console.log(`Project ${project.name} acceleration area: ${project.area ?? 'unspecified'}.`);
+
+          // AI-REMOVED 2026-11-29:
+          // Reason: China Live may deploy using the EdgeOne project's configured acceleration area.
+          // Trigger: User confirmed that deployment should proceed with the current project area.
+          // Evidence: The v1.7.0.5 deployment stopped at this check; SDK Project.area is optional.
+          // Replacement: Log the configured area and continue to deployments.deploy below.
+          // Risk: Non-mainland acceleration may reduce performance for users in mainland China.
+          // Human Review: Required
+          //
+          // Original code:
+          // if (project.area !== 'mainland') {
+          //   throw new Error(`Project ${project.name} must use the China mainland acceleration area.`);
+          // }
 
           const deployment = await makers.deployments.deploy({
             projectId,

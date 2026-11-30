@@ -21,6 +21,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BlueprintEmbedStatus } from "@/app/shell/blueprint-embed";
 import { observable } from "mobx";
+import akeSitePreview from "../fixtures/blueprints/ake-site-preview.json";
 
 const source = readFileSync("public/blueprints/getting-started-tutorial.json", "utf8");
 const cleanups: Array<() => void> = [];
@@ -372,6 +373,7 @@ describe("蓝图嵌入输入", () => {
     serveBlueprints({
       "native.json": native, "alternative.json": { ...native, baseId: alternativeBase },
       "game.json": game, "exchange.json": { format: "akeblueprint/1", blue_print_data: game },
+      "ake-site.json": akeSitePreview,
     });
     const signal = new AbortController().signal;
     const loadSingle = (name: string) => loadEmbedBlueprintLayout(
@@ -395,6 +397,18 @@ describe("蓝图嵌入输入", () => {
       .resolves.toMatchObject({ baseId: alternativeBase });
     await expect(loadEmbedBlueprintLayout(layoutOptions(entries, "no-such-base"), registry, signal))
       .rejects.toMatchObject({ code: "INVALID_PARAMETER" });
+
+    const fromAkeSite = await loadSingle("ake-site.json");
+    expect(fromAkeSite).toMatchObject({
+      baseId: "draft_box",
+      name: akeSitePreview.blueprint.name,
+      entityOrder: ["game-node:1"],
+    });
+    const mixed = await loadEmbedBlueprintLayout(
+      layoutOptions([...entries, { f: "ake-site.json", p: "30x10" }]), registry, signal,
+    );
+    expect(mixed.baseId).toBe(native.baseId);
+    expect(resolveEmbedBlueprintBounds(instance(mixed, 4), registry)).toMatchObject({ x: 30, y: 10 });
   });
 
   it("限制清单实例的总实体数与平移后的占地和区域范围", async () => {

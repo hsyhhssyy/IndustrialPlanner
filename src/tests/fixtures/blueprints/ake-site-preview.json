@@ -1,0 +1,23 @@
+{
+  "id": "preview-fixture",
+  "source": "cn",
+  "target": "asia",
+  "status": "preview_ready",
+  "progress": "preview_ready",
+  "error": null,
+  "error_code": null,
+  "blueprint": {
+    "name": "AKE蓝图站样例",
+    "bp_size": { "x_len": 21, "z_len": 18 },
+    "nodes": [
+      {
+        "node_id": 1,
+        "template_id": "unloader_1",
+        "transform": {
+          "interactive_param": { "position": { "x": 1.5, "z": 2.5 }, "rotation": { "y": 90 } }
+        },
+        "coms": [{ "selector": { "selected_item_id": "item_copper_ore" } }]
+      }
+    ]
+  }
+}

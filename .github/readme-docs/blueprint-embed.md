@@ -22,6 +22,12 @@
 
 蓝图地址可指向规划器原生蓝图、带有 `format: "akeblueprint/1"` 的完整游戏交换文件，或直接以 `name`、`bp_size`、`nodes` 等字段为根的游戏蓝图正文。
 
+使用 AKE蓝图站格式时，将 `https://blueprint-api.akedata.wiki/v1/previews/<id>` 或 `https://blueprint-api.akedata.wiki/v1/conversions/<id>/preview` 的原地址传给 `blueprintUrl`，也可填入多图清单条目的 `f`。`/v1/conversions/<id>` 用于查询转换任务详情。
+
+规划器从 `status` 为 `preview_ready` 或根对象仅含 `blueprint` 的单图预览响应中读取 `blueprint`，沿用游戏蓝图转换器的设备和组件支持范围。
+
+导入游戏蓝图时，无法识别的设备或无法还原的线路会被跳过。设备上的未知选料或无法确定的配方只影响对应设置，其余内容仍可导入。如果文件列出了节点，却没有一个节点可以导入，转换器会返回错误。
+
 | 参数 | 取值 | 默认值 |
 | --- | --- | --- |
 | `embed` | 单图传 `blueprint`，多图传由 `{ f, p }` 条目组成的 JSON 数组文本 | 必填 |
@@ -70,7 +76,7 @@ const blueprint = convertGameBlueprint(input, {
 });
 ```
 
-转换器可直接接收完整游戏交换文件或游戏裸正文的解析结果，同步返回规划器 `BlueprintDocument`。省略第二个参数时使用草稿箱 `draft_box`。注册表由模块初始化，调用方可以在挂载规划器界面前转换。
+转换器可直接接收完整游戏交换文件、游戏裸正文或已就绪的 AKE蓝图站格式响应的解析结果，同步返回规划器 `BlueprintDocument`。省略第二个参数时使用草稿箱 `draft_box`。注册表由模块初始化，调用方可以在挂载规划器界面前转换。
 
 维护者可在已备齐四份原件的工作区执行 `npm run dev -- --port 4187`，打开 [旧水坝四图开发验收入口](http://localhost:4187/fixtures/old-dam/)。
 

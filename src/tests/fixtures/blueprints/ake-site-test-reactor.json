@@ -1,0 +1,72 @@
+{
+  "blueprint": {
+    "name": "TestReactor",
+    "bp_size": { "x_len": 18, "z_len": 5 },
+    "nodes": [
+      {
+        "template_id": "mix_pool_2",
+        "node_id": 1,
+        "transform": { "interactive_param": { "position": { "x": 13, "z": 2.5 }, "rotation": {} } },
+        "coms": [
+          { "com_type": 6, "com_pos": 64, "selector": {} },
+          { "com_type": 6, "com_pos": 63, "selector": { "selected_item_id": "item_liquid_water" } },
+          { "com_type": 6, "com_pos": 62, "selector": {} },
+          { "com_type": 6, "com_pos": 61, "selector": {} },
+          { "com_type": 35, "com_pos": 37, "fluid_reaction": { "auto_clear_cache_when_all_block": true } },
+          { "com_type": 9, "com_pos": 18, "formula_man": { "cur_mode": "liquid" } },
+          { "com_type": 6, "com_pos": 66, "selector": {} },
+          { "com_type": 6, "com_pos": 65, "selector": {} }
+        ]
+      },
+      {
+        "template_id": "mix_pool_1",
+        "node_id": 2,
+        "transform": { "interactive_param": { "position": { "x": 6.5, "z": 2.5 }, "rotation": {} } },
+        "coms": [
+          { "com_type": 6, "com_pos": 64, "selector": {} },
+          { "com_type": 6, "com_pos": 63, "selector": { "selected_item_id": "item_liquid_water" } },
+          { "com_type": 6, "com_pos": 62, "selector": {} },
+          { "com_type": 6, "com_pos": 61, "selector": {} },
+          { "com_type": 35, "com_pos": 37, "fluid_reaction": {} },
+          { "com_type": 9, "com_pos": 18, "formula_man": { "cur_mode": "liquid" } }
+        ]
+      },
+      {
+        "template_id": "liquid_storager_1",
+        "node_id": 3,
+        "transform": {
+          "position": { "z": 2 },
+          "direction": {},
+          "interactive_param": { "position": { "x": 1.5, "z": 3.5 }, "rotation": {} }
+        }
+      },
+      {
+        "template_id": "log_pipe_01",
+        "node_id": 4,
+        "transform": {
+          "direction_in": { "y": 90 },
+          "direction_out": { "y": 90 },
+          "points": [{ "x": 9, "y": 3, "z": 3 }, { "x": 9, "y": 3, "z": 3 }]
+        }
+      },
+      {
+        "template_id": "log_pipe_01",
+        "node_id": 5,
+        "transform": {
+          "direction_in": { "y": 90 },
+          "direction_out": { "y": 90 },
+          "points": [{ "x": 3, "y": 3, "z": 3 }, { "x": 3, "y": 3, "z": 3 }]
+        }
+      },
+      {
+        "template_id": "log_pipe_01",
+        "node_id": 6,
+        "transform": {
+          "direction_in": { "y": 90 },
+          "direction_out": { "y": 90 },
+          "points": [{ "x": 16, "y": 3, "z": 3 }, { "x": 17, "y": 3, "z": 3 }]
+        }
+      }
+    ]
+  }
+}
