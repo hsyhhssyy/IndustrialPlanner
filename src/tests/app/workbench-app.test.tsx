@@ -1408,6 +1408,7 @@ describe("WorkbenchApp", () => {
         isPipeDeviceSlotOccupied: () => false,
         getActiveEnvironmentRanges: () => [],
         getPeriodicRegionRuntime: () => null,
+        getRegionalRebuildingDepotInventory: () => null,
         getDeviceActiveGasItemIds: () => null,
         getWarehouseStats: () => null,
       },

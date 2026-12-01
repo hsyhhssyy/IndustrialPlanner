@@ -2,6 +2,7 @@ import { resolveCompiledDeviceId, resolveRuntimeSlotPatch } from "../topology/ru
 import { RecipeRandom, type RecipeRandomSource } from "../recipe-selection";
 import { validateRecipeProbability } from "@/shared/registry/recipe-probability";
 import { processDeviceStates } from "./stage-6-process-device-states";
+import { settleRegionalRebuildingDepot } from "../environment";
 import type {
   CompiledSimulationSlot,
   CompiledSimulationTopology,
@@ -45,10 +46,12 @@ import { settleRecipes } from "./stage-5-settle-recipes";
 import { startRecipes } from "./stage-7-start-recipes";
 import { applyBlockageAutoClearance } from "./blockage-auto-clearance";
 import {
+  consumeSelections,
   maintainTransportComponentDomains,
   rebuildExcludedItemTypesForTick,
   requireActiveItemDomain,
   getRemainingCapacity,
+  getReservedAmount,
   resolveStorageSlotId,
 } from "./runtime-slot-access";
 import { computeActiveGasDiffusions } from "./gas-diffusion";
@@ -831,18 +834,13 @@ export class SimulationWorkerRuntime {
     // Original code:
     // const snapshot = this.createSnapshotFromRuntimeState(this.runtimeState);
     this.tickSnapshots.set(tickNumber, snapshot);
-    // 后台 tick 只需缓存可迁移的持久状态；完整 transient 仅在 debugData 模式保留。
-    this.tickRuntimeStates.set(
-      tickNumber,
-      cloneSimulationMutableRuntimeState(this.runtimeState, this.debugDataEnabled),
-    );
     this.retainedFromTick = tickNumber;
     this.latestTickNumber = tickNumber;
     this.lastRequestedTickNumber = tickNumber;
     this.migrationAnchorTickNumber = tickNumber;
     this.presentationGeneration = null;
-    this.dynamicTickRate = this.topology.standardTickRate;
-    this.standardStepTicks = 1;
+    const savedExecutionTickRate = this.runtimeState.executionTickRate;
+    this.setDynamicTickRate(this.topology.standardTickRate);
     this.fixedDynamicTickRate = null;
     this.lastDynamicRateAdjustmentTick = null;
     // AI-REMOVED 2026-07-15:
@@ -855,7 +853,17 @@ export class SimulationWorkerRuntime {
     //
     // Original code:
     // this.forceHighestDynamicTickRateAtNextLegalPoint = false;
-    this.adjustDynamicTickRateAtLegalPoint(tickNumber);
+    if (savedExecutionTickRate !== undefined
+      && resolveStandardStepTicks(savedExecutionTickRate, this.topology.standardTickRate) !== null) {
+      this.setDynamicTickRate(savedExecutionTickRate);
+    } else {
+      this.adjustDynamicTickRateAtLegalPoint(tickNumber);
+    }
+    // 后台 tick 只需缓存可迁移的持久状态；完整 transient 仅在 debugData 模式保留。
+    this.tickRuntimeStates.set(
+      tickNumber,
+      cloneSimulationMutableRuntimeState(this.runtimeState, this.debugDataEnabled),
+    );
     this.nextTickNumber = this.resolveNextTickNumber(tickNumber);
     this.mode = "running";
     this.error = null;
@@ -888,10 +896,12 @@ export class SimulationWorkerRuntime {
     }
     if (
       this.runtimeState !== null
+      // 固定已恢复的频率不改变步长，只有真实的频率变化才受运行相位约束。
+      && dynamicTickRate !== this.dynamicTickRate
       && !canAdjustDynamicTickRateAtTick({
         registry: this.registry,
         topology: this.topology,
-        standardTick: this.runtimeState.tickNumber,
+        standardTick: this.runtimeState.lastAdvancedTickNumber,
       })
     ) {
       return;
@@ -909,24 +919,35 @@ export class SimulationWorkerRuntime {
 
     const targetTickNumber = Math.max(this.runtimeState.tickNumber, Math.trunc(tickNumber));
     try {
-      if (this.periodicEnvironment !== null) {
+      const followsRuntimeSchedule = this.periodicEnvironment !== null || this.topology.regionalRebuildingDepot !== undefined;
+      if (followsRuntimeSchedule) {
         while (this.nextTickNumber < targetTickNumber) {
           this.createNextTickSnapshot(this.nextTickNumber);
           this.nextTickNumber = this.resolveNextTickNumber(this.nextTickNumber);
         }
       }
-      const snapshot = this.createNextTickSnapshot(targetTickNumber);
+
+      const isPresentationOnlyTick = followsRuntimeSchedule && targetTickNumber < this.nextTickNumber
+        && targetTickNumber > this.runtimeState.lastAdvancedTickNumber;
+      if (isPresentationOnlyTick) {
+        // 时间轴保留请求刻用于展示和导出，下一真实运行刻继续使用上次物理结算的时间。
+        this.runtimeState.tickNumber = targetTickNumber;
+        this.periodicEnvironment?.restore(this.runtimeState);
+      }
+      const snapshot = isPresentationOnlyTick
+        ? { ...this.createSnapshotFromRuntimeState(this.runtimeState), tickRate: this.resolveSnapshotTickRate(targetTickNumber) }
+        : this.createNextTickSnapshot(targetTickNumber);
       this.tickSnapshots.set(targetTickNumber, snapshot);
       this.tickRuntimeStates.set(
         targetTickNumber,
-        cloneSimulationMutableRuntimeState(this.runtimeState, this.debugDataEnabled),
+        cloneSimulationMutableRuntimeState(this.runtimeState, this.debugDataEnabled && !isPresentationOnlyTick),
       );
       this.latestTickNumber = targetTickNumber;
       this.retainedFromTick = Math.min(
         this.retainedFromTick ?? targetTickNumber,
         targetTickNumber,
       );
-      this.nextTickNumber = this.resolveNextTickNumber(targetTickNumber);
+      if (!isPresentationOnlyTick) this.nextTickNumber = this.resolveNextTickNumber(targetTickNumber);
       return snapshot;
     } catch (error) {
       this.mode = "error";
@@ -1017,7 +1038,8 @@ export class SimulationWorkerRuntime {
 
     resetRuntimeRecipesAffectedByPatch(nextState, compiledDeviceId, patchedStorageSlotIds);
     nextState.tickNumber = patchTickNumber;
-    nextState.lastAdvancedTickNumber = patchTickNumber;
+    nextState.lastAdvancedTickNumber = baseState.lastAdvancedTickNumber;
+    nextState.executionTickRate = this.dynamicTickRate;
     nextState.transient = createEmptyTransientState();
     maintainTransportComponentDomains(effectiveTopology, nextState);
 
@@ -1060,7 +1082,8 @@ export class SimulationWorkerRuntime {
     const baseState = this.tickRuntimeStates.get(patchTickNumber) ?? this.runtimeState;
     const nextState = cloneSimulationMutableRuntimeState(baseState);
     nextState.tickNumber = patchTickNumber;
-    nextState.lastAdvancedTickNumber = patchTickNumber;
+    nextState.lastAdvancedTickNumber = baseState.lastAdvancedTickNumber;
+    nextState.executionTickRate = this.dynamicTickRate;
     if (reset.scope === "rate-window") {
       resetFixedWindowCounterForCurrentWindow(this.topology, nextState, compiledPortId);
     } else {
@@ -1201,8 +1224,7 @@ export class SimulationWorkerRuntime {
     this.tickSnapshots.clear();
     this.tickRuntimeStates.clear();
     const baseTickNumber = this.runtimeState.tickNumber;
-    this.dynamicTickRate = topology.standardTickRate;
-    this.standardStepTicks = 1;
+    this.setDynamicTickRate(topology.standardTickRate);
     this.lastDynamicRateAdjustmentTick = null;
     this.adjustDynamicTickRateAtLegalPoint(baseTickNumber);
     const baseSnapshot = this.createSnapshotFromRuntimeState(this.runtimeState);
@@ -1636,16 +1658,37 @@ export class SimulationWorkerRuntime {
     return LegacyPeriodicEnvironment.create(topology, this.registry, this.recipeRandom, state, () => this.runtimeState!);
   }
 
+  private settleRebuildingDepot(): void {
+    const topology = this.topology!;
+    const recipe = topology.regionalRebuildingDepot;
+    if (recipe === undefined) return;
+    const state = this.runtimeState!;
+    const { slots } = state.persistent;
+    const { consumed } = state.transient.recipeStatsDelta;
+    settleRegionalRebuildingDepot(recipe, state.tickNumber, topology.standardTickRate,
+      ({ slotId, itemId }) => {
+        const slot = slots[slotId];
+        return slot?.itemType === itemId ? slot.count - getReservedAmount(state, slotId) : 0;
+      },
+      ({ slotId, itemId, count }) => {
+        consumeSelections(slots, [{ slotId, itemType: itemId, amount: count, ignoreStock: false }]);
+        consumed[itemId] = (consumed[itemId] ?? 0) + count;
+      });
+  }
+
   private resolveNextTickNumber(tickNumber: number): number {
     if (tickNumber === 0) return 1;
-    if (this.periodicEnvironment === null) return tickNumber + this.standardStepTicks;
+    if (this.periodicEnvironment === null && this.topology?.regionalRebuildingDepot === undefined) {
+      return tickNumber + this.standardStepTicks;
+    }
+    // 十秒边界始终落在以 tick 1 为原点的标准步长网格上；稀疏回放到网格间隙后要回到同一相位。
     const phaseAlignedTick = tickNumber + this.standardStepTicks - (tickNumber - 1) % this.standardStepTicks;
-    const dueTick = this.periodicEnvironment.nextDueTick();
+    const dueTick = this.periodicEnvironment?.nextDueTick() ?? Infinity;
     return dueTick > tickNumber ? Math.min(phaseAlignedTick, dueTick) : phaseAlignedTick;
   }
 
   private resolveSnapshotTickRate(tickNumber: number): number {
-    return this.periodicEnvironment === null || tickNumber === 0
+    return tickNumber === 0 || (this.periodicEnvironment === null && this.topology?.regionalRebuildingDepot === undefined)
       ? this.dynamicTickRate
       : this.topology!.standardTickRate / (this.resolveNextTickNumber(tickNumber) - tickNumber);
   }
@@ -1828,6 +1871,7 @@ export class SimulationWorkerRuntime {
     processDeviceStates(this.registry, this.topology, this.runtimeState);
     startRecipes(this.registry, this.topology, this.runtimeState, this.recipeRandom, this.powerMode, this.regionalGateCurrentPowerGeneration, this.effectiveTotalPowerDemand);
     this.periodicEnvironment?.advance(this.runtimeState);
+    this.settleRebuildingDepot();
     applyBlockageAutoClearance(this.topology, this.runtimeState);
     maintainTransportComponentDomains(this.topology, this.runtimeState);
     this.runtimeState.lastAdvancedTickNumber = tickNumber;
@@ -2391,6 +2435,7 @@ export class SimulationWorkerRuntime {
       processDeviceStates(this.registry, this.topology, this.runtimeState);
       startRecipes(this.registry, this.topology, this.runtimeState, this.recipeRandom, this.powerMode, effectiveGeneration, this.effectiveTotalPowerDemand);
       this.periodicEnvironment?.advance(this.runtimeState);
+      this.settleRebuildingDepot();
       applyBlockageAutoClearance(this.topology, this.runtimeState);
       if (this.perfEnabled) {
         perfTiming!.stages["settleRecipes"] = performance.now() - t4;
@@ -2523,6 +2568,10 @@ export class SimulationWorkerRuntime {
       return;
     }
     const currentTickNumber = this.runtimeState.tickNumber;
+    const cachedRuntimeState = this.tickRuntimeStates.get(currentTickNumber);
+    if (cachedRuntimeState !== undefined) {
+      cachedRuntimeState.executionTickRate = this.dynamicTickRate;
+    }
     const currentSnapshot = this.tickSnapshots.get(currentTickNumber);
     if (currentSnapshot !== undefined) {
       this.tickSnapshots.set(currentTickNumber, {
@@ -2613,6 +2662,7 @@ export class SimulationWorkerRuntime {
 
     this.dynamicTickRate = dynamicTickRate;
     this.standardStepTicks = standardStepTicks;
+    if (this.runtimeState !== null) this.runtimeState.executionTickRate = dynamicTickRate;
   }
 
   private flushPerfReport(): SimulationPerfReport | null {

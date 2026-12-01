@@ -1,4 +1,5 @@
 import type { SimulationRuntimeSlotPatch } from "@/domain/simulation/types/simulation-types";
+import { REBUILDING_SUPPLY_PORT_DEFINITION_ID } from "@/shared/regional-rebuilding-depot";
 import type { CompiledSimulationTopology } from "../contracts";
 
 export function resolveCompiledDeviceId(
@@ -26,8 +27,17 @@ export function resolveRuntimeSlotPatch(
   patch: Pick<SimulationRuntimeSlotPatch, "storageGroupId" | "slotId">,
   occupied: (slot: string) => boolean,
 ): { views: string[]; stockView: string } | null {
+  const device = topology.devices[deviceId];
+  // 重建仓只接受正式物流入库。端口的物流视图也不能作为可编辑的本地槽。
+  if (
+    device === undefined
+    || device.definitionId === REBUILDING_SUPPLY_PORT_DEFINITION_ID
+    || topology.regionalRebuildingDepot?.deviceId === deviceId
+  ) {
+    return null;
+  }
   const views: string[] = [];
-  for (const nodeId of topology.devices[deviceId]!.nodeIds) {
+  for (const nodeId of device.nodeIds) {
     const node = topology.nodes[nodeId]!;
     if (node.sourceStorageSlotGroupId !== patch.storageGroupId) continue;
     const slot = node.slotIds.find(id => topology.slots[id]?.sourceSlotId === patch.slotId);

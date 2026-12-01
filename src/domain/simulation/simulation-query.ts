@@ -27,6 +27,12 @@ export interface SimulationQuery {
   getActiveEnvironmentRanges(): readonly SimulationEnvironmentRangeReadModel[];
   /** 按区域引用读取周期转化运行态；只采样当前查看的区域。 */
   getPeriodicRegionRuntime(regionId: string): SimulationPeriodicRegionRuntimeReadModel | null;
+  /** 读取当前地区重建仓的公开帧库存；地区无重建仓或帧尚未就绪时返回 null。 */
+  getRegionalRebuildingDepotInventory(): readonly {
+    readonly itemId: string;
+    readonly count: number;
+    readonly capacity: number;
+  }[] | null;
   /** 获取指定设备当前完全处于的气体 itemId 集合，无覆盖时返回 null。 */
   getDeviceActiveGasItemIds(deviceId: string): readonly string[] | null;
   /** 获取仓库统计数据（配方产出/消耗 + 仓库库存），仿真未启动时返回 null */

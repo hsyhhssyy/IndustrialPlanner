@@ -1,0 +1,376 @@
+{
+  "schemaVersion": 7,
+  "blueprintId": "req-008-lifecycle",
+  "version": "fixture-v1",
+  "name": "重建仓两批并行供料",
+  "description": "",
+  "baseId": "wuling_protocol_core",
+  "initialGridPoint": {
+    "x": 20,
+    "y": 24
+  },
+  "entities": {
+    "source-0": {
+      "id": "source-0",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 19,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
+        "storageSlotGroups[1].slots[0].initialCount": 3,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "belt-0": {
+      "id": "belt-0",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 19,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "source-1": {
+      "id": "source-1",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 20,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_hui",
+        "storageSlotGroups[1].slots[0].initialCount": 3,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "belt-1": {
+      "id": "belt-1",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 20,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "source-2": {
+      "id": "source-2",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 21,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_bright_cube",
+        "storageSlotGroups[1].slots[0].initialCount": 4,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "belt-2": {
+      "id": "belt-2",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 21,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "source-3": {
+      "id": "source-3",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 25,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
+        "storageSlotGroups[1].slots[0].initialCount": 3,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "belt-3": {
+      "id": "belt-3",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 25,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "source-4": {
+      "id": "source-4",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 26,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_hui",
+        "storageSlotGroups[1].slots[0].initialCount": 3,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "belt-4": {
+      "id": "belt-4",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 26,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "source-5": {
+      "id": "source-5",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 27,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_bright_cube",
+        "storageSlotGroups[1].slots[0].initialCount": 4,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "belt-5": {
+      "id": "belt-5",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 27,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "source-6": {
+      "id": "source-6",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 31,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
+        "storageSlotGroups[1].slots[0].initialCount": 4,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "belt-6": {
+      "id": "belt-6",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 31,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "source-7": {
+      "id": "source-7",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 32,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_hui",
+        "storageSlotGroups[1].slots[0].initialCount": 4,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "belt-7": {
+      "id": "belt-7",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 32,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "source-8": {
+      "id": "source-8",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 33,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_bright_cube",
+        "storageSlotGroups[1].slots[0].initialCount": 4,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "belt-8": {
+      "id": "belt-8",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 33,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "source-9": {
+      "id": "source-9",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 37,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_bright_cube",
+        "storageSlotGroups[1].slots[0].initialCount": 4,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "belt-9": {
+      "id": "belt-9",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 37,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "source-10": {
+      "id": "source-10",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 38,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_bright_cube",
+        "storageSlotGroups[1].slots[0].initialCount": 4,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "belt-10": {
+      "id": "belt-10",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 38,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "port-0": {
+      "id": "port-0",
+      "definitionId": "wonder_supply_port_1",
+      "position": {
+        "x": 19,
+        "y": 25
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "port-1": {
+      "id": "port-1",
+      "definitionId": "wonder_supply_port_1",
+      "position": {
+        "x": 25,
+        "y": 25
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "port-2": {
+      "id": "port-2",
+      "definitionId": "wonder_supply_port_1",
+      "position": {
+        "x": 31,
+        "y": 25
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "port-3": {
+      "id": "port-3",
+      "definitionId": "wonder_supply_port_1",
+      "position": {
+        "x": 37,
+        "y": 25
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    }
+  },
+  "entityOrder": [
+    "source-0",
+    "belt-0",
+    "source-1",
+    "belt-1",
+    "source-2",
+    "belt-2",
+    "source-3",
+    "belt-3",
+    "source-4",
+    "belt-4",
+    "source-5",
+    "belt-5",
+    "source-6",
+    "belt-6",
+    "source-7",
+    "belt-7",
+    "source-8",
+    "belt-8",
+    "source-9",
+    "belt-9",
+    "source-10",
+    "belt-10",
+    "port-0",
+    "port-1",
+    "port-2",
+    "port-3"
+  ],
+  "slotLinks": [],
+  "regions": [],
+  "createdAt": "1970-01-01T00:00:00.000Z",
+  "updatedAt": "1970-01-01T00:00:00.000Z"
+}

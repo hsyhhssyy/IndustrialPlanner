@@ -13,6 +13,7 @@ import { compileDeviceStates, DeviceStateRuntime, type DeviceStateCheckpoint } f
 // import { resolveLocalRangeGridRect } from "@/shared/geometry/entity-range";
 
 import { ADMISSION_RATE_WINDOWS_PER_MINUTE } from "@/domain/registry";
+import { REBUILDING_SUPPLY_PORT_DEFINITION_ID } from "@/shared/regional-rebuilding-depot";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import type {
   SimulationAdmissionCounterReset,
@@ -62,7 +63,7 @@ import {
 import type { RegionWarehouseDeposit, RegionalWarehouseOutletTable } from "../regional";
 import { DenseIndexSet } from "./dense-index-set";
 import { RecipeRandom, selectProbabilisticRecipe, type RecipeRandomSource } from "../recipe-selection";
-import { compilePeriodicEnvironment, periodicEnvironmentTimeUnits,
+import { compilePeriodicEnvironment, periodicEnvironmentTimeUnits, settleRegionalRebuildingDepot,
   type PeriodicEnvironmentTransformation } from "../environment";
 import { DenseRuntimeState } from "./dense-runtime-state";
 import {
@@ -176,6 +177,11 @@ interface DenseRecipeInputItem {
   readonly amount: number;
 }
 
+interface DenseRebuildingDepotRecipe {
+  readonly periodSeconds: number;
+  readonly inputs: readonly { readonly slotIndex: number; readonly itemIndex: number; readonly count: number }[];
+}
+
 interface DenseRecipeOutputPlacement {
   readonly slotIndex: number;
   readonly itemIndex: number;
@@ -194,6 +200,7 @@ interface DenseAdmissionRuntime {
   readonly portIds: readonly string[];
   readonly portIndexesById: ReadonlyMap<string, number>;
   readonly deviceIndexes: Uint32Array;
+  readonly directDepositFlags: Uint8Array;
   readonly itemIndexes: Int32Array;
   readonly limits: Float64Array;
   readonly perWindowLimits: Float64Array;
@@ -218,6 +225,7 @@ export class DenseSimulationKernel {
   private readonly deviceStates: DeviceStateRuntime;
   private readonly cultivation: CropCultivationRuntime;
   private readonly periodicEnvironment: PeriodicEnvironmentTransformation | null;
+  private readonly rebuildingDepotRecipe: DenseRebuildingDepotRecipe | undefined;
   private readonly stateMachineByChannel: Int32Array;
   private readonly stateMachineByDevice: Int32Array | null;
   private readonly stateChannelIndexes: Uint32Array;
@@ -285,6 +293,17 @@ export class DenseSimulationKernel {
     this.regionalOptions = regionalOptions ?? null;
     this.lookup = createDenseTopologyLookup(layout.dictionary);
     this.state = new DenseRuntimeState(layout);
+    const rebuildingDepot = topology.regionalRebuildingDepot;
+    if (rebuildingDepot !== undefined) {
+      this.rebuildingDepotRecipe = {
+        periodSeconds: rebuildingDepot.periodSeconds,
+        inputs: rebuildingDepot.inputs.map(input => ({
+          count: input.count,
+          itemIndex: this.lookup.itemIndexById.get(input.itemId)!,
+          slotIndex: this.lookup.slotIndexById.get(input.slotId)!,
+        })),
+      };
+    }
     this.recipePrograms = compileDenseRecipePrograms(topology, layout, registry);
     const periodic = compilePeriodicEnvironment(topology, registry, slotId =>
       layout.dictionary.slotIds[layout.slotStorageIndexes[this.lookup.slotIndexById.get(slotId)!]!]!);
@@ -1069,6 +1088,17 @@ export class DenseSimulationKernel {
     this.activeEnvironments = this.recipePrograms.environment.snapshots();
     this.startIdleRecipes();
     if (this.periodicEnvironment) this.periodicEnvironment.settle(this.periodicTime());
+    const rebuildingDepotRecipe = this.rebuildingDepotRecipe;
+    if (rebuildingDepotRecipe !== undefined) {
+      settleRegionalRebuildingDepot(rebuildingDepotRecipe, this.currentTickNumber, this.topology.standardTickRate,
+        ({ slotIndex, itemIndex }) => this.state.slotItemIndexes[slotIndex] === itemIndex
+          ? this.state.slotCounts[slotIndex]! - this.state.slotReserved[slotIndex]!
+          : 0,
+        ({ slotIndex, itemIndex, count }) => {
+          this.state.consume(slotIndex, itemIndex, count, false);
+          this.recordWarehouseStat(this.currentTickConsumed, itemIndex, count);
+        });
+    }
     this.applyBlockageAutoClearance();
     this.updateDeviceBlockStates();
     this.refreshEnvironmentChannels();
@@ -2878,6 +2908,7 @@ export class DenseSimulationKernel {
     );
     const portIndexesById = new Map(portIds.map((portId, index) => [portId, index]));
     const deviceIndexes = new Uint32Array(portIds.length);
+    const directDepositFlags = new Uint8Array(portIds.length);
     const itemIndexes = new Int32Array(portIds.length);
     const limits = new Float64Array(portIds.length);
     const perWindowLimits = new Float64Array(portIds.length);
@@ -2891,6 +2922,10 @@ export class DenseSimulationKernel {
         throw new Error(`Dense admission port "${port.id}" references an unknown device.`);
       }
       deviceIndexes[index] = deviceIndex;
+      if (this.topology.regionalRebuildingDepot !== undefined
+        && this.topology.devices[port.deviceId]?.definitionId === REBUILDING_SUPPLY_PORT_DEFINITION_ID) {
+        directDepositFlags[index] = 1;
+      }
       itemIndexes[index] = rule.itemId === null
         ? DENSE_INDEX_NONE
         : (this.lookup.itemIndexById.get(rule.itemId) ?? DENSE_INDEX_NONE);
@@ -2923,6 +2958,7 @@ export class DenseSimulationKernel {
       portIds,
       portIndexesById,
       deviceIndexes,
+      directDepositFlags,
       itemIndexes,
       limits,
       perWindowLimits,
@@ -2963,7 +2999,9 @@ export class DenseSimulationKernel {
     const ruleItemIndex = this.admission.itemIndexes[admissionIndex]!;
     if (ruleItemIndex === DENSE_INDEX_NONE) return true;
     if (ruleItemIndex !== itemIndex) return false;
-    const bufferedCount = this.countBufferedAdmissionItems(admissionIndex, itemIndex);
+    const bufferedCount = this.admission.directDepositFlags[admissionIndex] === 0
+      ? this.countBufferedAdmissionItems(admissionIndex, itemIndex)
+      : 0;
     const limit = this.admission.limits[admissionIndex]!;
     if (
       limit >= 0
@@ -3017,8 +3055,18 @@ export class DenseSimulationKernel {
   }
 
   private recordAdmissionMove(edgeIndex: number): void {
+    const targetIndex = this.admission.edgeTargetIndexes[edgeIndex]!;
+    if (targetIndex !== DENSE_INDEX_NONE && this.admission.directDepositFlags[targetIndex] === 1
+      && this.admission.itemIndexes[targetIndex] !== DENSE_INDEX_NONE) {
+      this.incrementAdmissionCounter(targetIndex);
+    }
+
     const admissionIndex = this.admission.edgeSourceIndexes[edgeIndex]!;
     if (admissionIndex === DENSE_INDEX_NONE) return;
+    this.incrementAdmissionCounter(admissionIndex);
+  }
+
+  private incrementAdmissionCounter(admissionIndex: number): void {
     this.admission.counts[admissionIndex] = this.admission.counts[admissionIndex]! + 1;
     this.admission.windowCounts[admissionIndex] =
       this.admission.windowCounts[admissionIndex]! + 1;

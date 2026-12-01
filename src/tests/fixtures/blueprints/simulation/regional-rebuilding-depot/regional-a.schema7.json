@@ -1,0 +1,252 @@
+{
+  "schemaVersion": 7,
+  "blueprintId": "req-008-regional-a",
+  "version": "fixture-v1",
+  "name": "重建仓合图·协议核心区",
+  "description": "",
+  "baseId": "wuling_protocol_core",
+  "initialGridPoint": {
+    "x": 20,
+    "y": 24
+  },
+  "entities": {
+    "ming-source": {
+      "id": "ming-source",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 19,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
+        "storageSlotGroups[1].slots[0].initialCount": 3,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "ming-belt": {
+      "id": "ming-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 19,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "hui-source": {
+      "id": "hui-source",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 20,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_hui",
+        "storageSlotGroups[1].slots[0].initialCount": 3,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "hui-belt": {
+      "id": "hui-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 20,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "cube-source": {
+      "id": "cube-source",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 21,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_bright_cube",
+        "storageSlotGroups[1].slots[0].initialCount": 3,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "cube-belt": {
+      "id": "cube-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 21,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "port": {
+      "id": "port",
+      "definitionId": "wonder_supply_port_1",
+      "position": {
+        "x": 19,
+        "y": 25
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "supplemental-ming-source": {
+      "id": "supplemental-ming-source",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 25,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
+        "storageSlotGroups[1].slots[0].initialCount": 2,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "supplemental-ming-belt": {
+      "id": "supplemental-ming-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 25,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "supplemental-hui-source": {
+      "id": "supplemental-hui-source",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 26,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_hui",
+        "storageSlotGroups[1].slots[0].initialCount": 2,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "supplemental-hui-belt": {
+      "id": "supplemental-hui-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 26,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "supplemental-cube-source": {
+      "id": "supplemental-cube-source",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 27,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_bright_cube",
+        "storageSlotGroups[1].slots[0].initialCount": 3,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "supplemental-cube-belt": {
+      "id": "supplemental-cube-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 27,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "supplemental-port": {
+      "id": "supplemental-port",
+      "definitionId": "wonder_supply_port_1",
+      "position": {
+        "x": 25,
+        "y": 25
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "third-cube-source": {
+      "id": "third-cube-source",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 31,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_bright_cube",
+        "storageSlotGroups[1].slots[0].initialCount": 4,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "third-cube-belt": {
+      "id": "third-cube-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 31,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "extra-port": {
+      "id": "extra-port",
+      "definitionId": "wonder_supply_port_1",
+      "position": {
+        "x": 31,
+        "y": 25
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    }
+  },
+  "entityOrder": [
+    "ming-source",
+    "ming-belt",
+    "hui-source",
+    "hui-belt",
+    "cube-source",
+    "cube-belt",
+    "port",
+    "supplemental-ming-source",
+    "supplemental-ming-belt",
+    "supplemental-hui-source",
+    "supplemental-hui-belt",
+    "supplemental-cube-source",
+    "supplemental-cube-belt",
+    "supplemental-port",
+    "third-cube-source",
+    "third-cube-belt",
+    "extra-port"
+  ],
+  "slotLinks": [],
+  "regions": [],
+  "createdAt": "1970-01-01T00:00:00.000Z",
+  "updatedAt": "1970-01-01T00:00:00.000Z"
+}

@@ -19,8 +19,12 @@ export const BASE_BATTERY_CAPACITY_J = 100_000_000;
 export type RuntimeShadowState = "uncertain" | "accept" | "moved";
 
 export interface SimulationMutableRuntimeState {
+  /** 当前展示或已运行刻。粗步长时间轴可展示两个真实运行刻之间的状态。 */
   tickNumber: number;
+  /** 上一次实际执行物流、设备与统计结算的标准刻。 */
   lastAdvancedTickNumber: number;
+  /** 检查点继续使用的执行频率。展示帧的 tickRate 可仅表示到下一真实刻的间隔。 */
+  executionTickRate?: number;
   persistent: SimulationPersistentRuntimeState;
   transient: SimulationTickTransientState;
 }
@@ -331,10 +335,13 @@ export function createMigratedSimulationMutableRuntimeState(
   const resetDeviceIds = new Set(options.resetDeviceIds);
 
   state.tickNumber = options.previousState.tickNumber;
-  state.lastAdvancedTickNumber = options.previousState.tickNumber;
+  state.lastAdvancedTickNumber = options.previousState.lastAdvancedTickNumber;
   state.persistent.nextRecipeRunIndex = options.previousState.persistent.nextRecipeRunIndex;
   state.persistent.cultivationSeconds = options.previousState.persistent.cultivationSeconds;
   state.persistent.baseBatteryJoules = options.previousState.persistent.baseBatteryJoules;
+  if (options.previousTopology.standardTickRate === options.topology.standardTickRate) {
+    state.persistent.recipeStats = cloneRecipeStatsState(options.previousState.persistent.recipeStats);
+  }
   for (const [itemId, perMinute] of Object.entries(
     options.topology.regionalResourceSupply?.finitePerMinuteByItemId ?? {},
   )) {
@@ -438,6 +445,7 @@ export function cloneSimulationMutableRuntimeState(
   return {
     tickNumber: state.tickNumber,
     lastAdvancedTickNumber: state.lastAdvancedTickNumber,
+    executionTickRate: state.executionTickRate,
     persistent: {
       cultivationSeconds: state.persistent.cultivationSeconds,
       slots: Object.fromEntries(Object.entries(state.persistent.slots).map(([slotId, slot]) => [

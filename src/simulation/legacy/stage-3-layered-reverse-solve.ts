@@ -22,6 +22,7 @@ import {
 import { canDeviceTransferAtCurrentPhase } from "./phase-gating";
 import { collectNodeRoutingCursorGroups } from "./routing-cursor-groups";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
+import { REBUILDING_SUPPLY_PORT_DEFINITION_ID } from "@/shared/regional-rebuilding-depot";
 
 // AI-REMOVED 2026-05-17:
 // Reason: TickPerfStage3Details 未在本文件使用，保留 import 会阻断 lint。
@@ -498,7 +499,7 @@ function solveOutputNode(
       }
       edgeState.shadowPush = "accept";
       edgeState.amount += 1;
-      recordAdmissionMove(topology, state, edge.sourcePortId, edgeState.itemType);
+      recordAdmissionMove(topology, state, edge.sourcePortId, edgeState.itemType, edge.targetPortId);
       edgeState.shadowPull = "moved";
       edgeState.shadowPush = "moved";
       pushUnique(state.transient.nodes[node.id]?.acceptedOutputEdgeIds, edgeId);
@@ -716,6 +717,9 @@ export function canAdmitItemThroughTargetPort(
   if (rule.itemId !== itemType) {
     return false;
   }
+  if (isRebuildingDepotInlet(topology, topology.ports[targetPortId])) {
+    return readAdmissionOutputRemainingAllowance(topology, state, targetPortId) > 0;
+  }
   // AI-CORRECTION 2026-07-24: 输入端只预留尚未输出的准入额度，不再把进入设备缓存视为已经准入。
   // 已输出计数与设备内同物品占用之和达到任一上限时停止预取，避免管道多拿一份后锁住其他流体。
   const bufferedCount = countBufferedAdmissionItems(
@@ -753,12 +757,19 @@ export function canReleaseItemThroughSourcePort(
 
 // AI-CORRECTION 2026-07-24: admission move 现在只表示物品从准入口输出口真实离开；
 // target input 缓存写入不再提交总计数或速率窗口计数。
+// AI-CORRECTION 2026-12-01: 重建仓入口是最终转运点，直接入仓时计入对应输入端口的总量和窗口用量。
 export function recordAdmissionMove(
   topology: CompiledSimulationTopology,
   state: SimulationMutableRuntimeState,
   sourcePortId: string,
   itemType: string,
+  targetPortId?: string,
 ): void {
+  const target = targetPortId === undefined ? undefined : topology.ports[targetPortId];
+  if (target?.admissionRule?.itemId === itemType && isRebuildingDepotInlet(topology, target)) {
+    incrementAdmissionMoveCounter(topology, state, target.id);
+  }
+
   const admissionPort = resolveAdmissionInputPortForSourcePort(topology, sourcePortId);
   const rule = admissionPort?.admissionRule;
   if (
@@ -769,9 +780,24 @@ export function recordAdmissionMove(
   ) {
     return;
   }
-  state.persistent.admissionCounters[admissionPort.id] =
-    (state.persistent.admissionCounters[admissionPort.id] ?? 0) + 1;
-  incrementFixedWindowCounterForCurrentWindow(topology, state, admissionPort.id);
+  incrementAdmissionMoveCounter(topology, state, admissionPort.id);
+}
+
+function incrementAdmissionMoveCounter(
+  topology: CompiledSimulationTopology,
+  state: SimulationMutableRuntimeState,
+  portId: string,
+): void {
+  state.persistent.admissionCounters[portId] = (state.persistent.admissionCounters[portId] ?? 0) + 1;
+  incrementFixedWindowCounterForCurrentWindow(topology, state, portId);
+}
+
+function isRebuildingDepotInlet(
+  topology: CompiledSimulationTopology,
+  port: CompiledSimulationPort | undefined,
+): boolean {
+  return topology.regionalRebuildingDepot !== undefined && port !== undefined
+    && topology.devices[port.deviceId]?.definitionId === REBUILDING_SUPPLY_PORT_DEFINITION_ID;
 }
 
 function resolveAdmissionInputPortForSourcePort(

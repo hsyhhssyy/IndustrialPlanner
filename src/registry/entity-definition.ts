@@ -98,6 +98,10 @@ import {
   WATER_PURIFIER_SEWAGE_BUFFER_STORAGE_GROUP_ID,
 } from "@/shared/water-purifier-node";
 import { MAGIC_SPAWNER_DEVICE_IDS, MAGIC_SPAWNER_RANGE_DEVICE_IDS } from "@/shared/magic-spawner-range";
+import {
+  REBUILDING_SUPPLY_PORT_DEFINITION_ID,
+  REBUILDING_SUPPLY_PORT_STORAGE_GROUP_ID,
+} from "@/shared/regional-rebuilding-depot";
 
 import { ITEM_DEFINITIONS } from "./item-definition";
 import {
@@ -6347,9 +6351,10 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
    * 解包：3 个北向物品输入、无输出、不耗电、占地 3×3、quickBarType 为 storage。
    * 私有注册表漏收该建筑；此处按解包端口结构仿照协议储存箱建模，并为每个输入端口
    * 声明物品准入规则（准入口语义），默认不限定具体物品。
+   * AI-CORRECTION 2026-12-01: 三个端口都将物料送入同一地区重建仓，本机无预装槽；按口配置继续收紧准入。
    */
   createEntityDefinition({
-    id: "wonder_supply_port_1",
+    id: REBUILDING_SUPPLY_PORT_DEFINITION_ID,
     nameKey: "registry.entity.wonder_supply_port_1.name",
     // AI-CORRECTION 2026-11-25: 设备图标已从 AKEData itemiconbig 发布，改用真实 device icon；
     // 俯视/蓝图渲染精灵仍等待美术网站发布 1.7 批次，继续使用占位图。
@@ -6375,19 +6380,37 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
     ],
     storageSlotGroups: [
       createStorageSlotGroup(
-        "item_storage",
+        REBUILDING_SUPPLY_PORT_STORAGE_GROUP_ID,
         ItemDomainFlag.Solid,
-        createSlots("slot", [50, 50, 50], ItemDomainFlag.Solid),
+        [],
+        // AI-REMOVED 2026-12-01:
+        // Reason: 重建供应端口无独立库存，槽组仅保留物流输入绑定。
+        // Trigger: ST3-RQ-008 按地区共享仓库存，旧端口预装留在蓝图资产中。
+        // Evidence: 仿真编译器将输入视图槽共享到当前地区的真实仓槽。
+        // Replacement: simulation/topology/compiler.ts 的 linkRebuildingSupplyPortToDepot。
+        // Risk: Low
+        // Human Review: Required
+        // Original code:
+        // createSlots("slot", [50, 50, 50], ItemDomainFlag.Solid),
       ),
     ],
     portStorageBindings: [
-      createBinding("bind_item_input", "item_input", "item_storage"),
+      createBinding("bind_item_input", "item_input", REBUILDING_SUPPLY_PORT_STORAGE_GROUP_ID),
     ],
     inspectors: [
-      {
-        type: INSPECTOR_TYPE.slotConfig,
-        slotGroupIds: ["item_storage"],
-      },
+      { type: INSPECTOR_TYPE.regionalRebuildingDepot },
+      // AI-REMOVED 2026-12-01:
+      // Reason: 共享仓库存只读展示，无端口本地库存供预装。
+      // Trigger: ST3-RQ-008 改为地区重建仓。
+      // Evidence: 拓扑编译忽略端口旧本地槽位配置。
+      // Replacement: regionalRebuildingDepot Inspector。
+      // Risk: Low
+      // Human Review: Required
+      // Original code:
+      // {
+      //   type: INSPECTOR_TYPE.slotConfig,
+      //   slotGroupIds: ["item_storage"],
+      // },
       ...["in_n_0", "in_n_1", "in_n_2"].map((portId) => ({
         type: INSPECTOR_TYPE.admissionRule,
         portGroupId: "item_input",

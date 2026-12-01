@@ -365,6 +365,9 @@ export const INSPECTOR_TYPE = {
    */
   warehouseItemLink: "warehouse-item-link",
 
+  /** 只读显示当前地区重建仓的库存和容量。 */
+  regionalRebuildingDepot: "regional-rebuilding-depot",
+
   /**
    * ## 无限存储面板
    *
@@ -540,4 +543,5 @@ export type EntityInspectorDeclaration =
   | { readonly type: typeof INSPECTOR_TYPE.structure }
   | { readonly type: typeof INSPECTOR_TYPE.behaviorToggle }
   | { readonly type: typeof INSPECTOR_TYPE.waterPurifierNode }
-  | { readonly type: typeof INSPECTOR_TYPE.blockageAutoClearance };
+  | { readonly type: typeof INSPECTOR_TYPE.blockageAutoClearance }
+  | { readonly type: typeof INSPECTOR_TYPE.regionalRebuildingDepot };

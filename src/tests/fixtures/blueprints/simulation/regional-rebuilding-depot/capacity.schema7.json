@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 7,
+  "blueprintId": "req-008-capacity",
+  "version": "fixture-v1",
+  "name": "重建仓容量竞争",
+  "description": "",
+  "baseId": "wuling_protocol_core",
+  "initialGridPoint": {
+    "x": 20,
+    "y": 24
+  },
+  "entities": {
+    "first-ming-source": {
+      "id": "first-ming-source",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 19,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
+        "storageSlotGroups[1].slots[0].initialCount": 0,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "first-ming-belt": {
+      "id": "first-ming-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 19,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "second-ming-source": {
+      "id": "second-ming-source",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 20,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
+        "storageSlotGroups[1].slots[0].initialCount": 0,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "second-ming-belt": {
+      "id": "second-ming-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 20,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "hui-source": {
+      "id": "hui-source",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 21,
+        "y": 23
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_hui",
+        "storageSlotGroups[1].slots[0].initialCount": 0,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "hui-belt": {
+      "id": "hui-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 21,
+        "y": 24
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "port": {
+      "id": "port",
+      "definitionId": "wonder_supply_port_1",
+      "position": {
+        "x": 19,
+        "y": 25
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    }
+  },
+  "entityOrder": [
+    "first-ming-source",
+    "first-ming-belt",
+    "second-ming-source",
+    "second-ming-belt",
+    "hui-source",
+    "hui-belt",
+    "port"
+  ],
+  "slotLinks": [],
+  "regions": [],
+  "createdAt": "1970-01-01T00:00:00.000Z",
+  "updatedAt": "1970-01-01T00:00:00.000Z"
+}

@@ -800,6 +800,8 @@ const UI: Record<string, string> = {
     "inspector.warehouseItemLink.ignoreStock": "Ignore Stock",
     "inspector.warehouseItemLink.naturalResourceControlled": "Natural resources are now controlled by the Regional Resources card in the Base panel.",
     "inspector.warehouseItemLink.selectItem": "Select Warehouse Item",
+    "inspector.regionalRebuildingDepot.title": "Wuling Rebuilding Depot",
+    "inspector.regionalRebuildingDepot.submissionInterval": "Submission Interval",
     "label.currentTickInternalData": "Current Tick Internal Data",
     "label.currentTickSnapshot": "Current Tick Read Model",
     "label.definition": "Definition",

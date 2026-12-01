@@ -18,6 +18,13 @@ import { createEditorTestHost } from "@/tests/helpers/app-test-workspace";
 import { createRegistryContract } from "@/registry";
 import { createSnapshotStore } from "@/shared/snapshot/snapshot-store";
 import { createInitialSimulationTimelineState } from "@/simulation/contracts";
+import { createSimulationHost } from "@/simulation/simulation-host";
+import { lookupText } from "@/shared/i18n";
+import {
+  createWorldDocumentFromBlueprint,
+  loadBlueprintFromFile,
+  resolveFirstTickNumberAtSimulationMilliseconds,
+} from "@/tests/simulation/blueprint-test-helpers";
 
 import { SIMULATION_RECIPE_STATUS_RUNTIME_INSPECTOR_KEY } from "@/app/shell/inspector/simulation-recipe-status-runtime-inspector";
 
@@ -187,6 +194,7 @@ function attachSimulationStub(
       isPipeDeviceSlotOccupied: () => false,
       getActiveEnvironmentRanges: () => [],
       getPeriodicRegionRuntime: () => null,
+      getRegionalRebuildingDepotInventory: () => null,
       getDeviceActiveGasItemIds: () => null,
       getWarehouseStats: () => null,
     },
@@ -281,6 +289,73 @@ describe("SelectionInspectorSlot", () => {
     const firstSlotTile = container.querySelector<HTMLElement>("[data-slot-action='open-slot-editor']");
     expect(firstSlotTile?.dataset.slotNumber).toBe("1");
     expect(firstSlotTile?.textContent).not.toContain("slot_1");
+  });
+
+  it("两个重建供应端口的共用 Inspector 读取公开库存并显示三行只读数量", async () => {
+    const workspace = createWorkspace();
+    const blueprint = loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/regional-rebuilding-depot/regional-a.schema7.json");
+    editorHost = createEditorTestHost(workspace, {
+      persistence: "memory", initialDocument: createWorldDocumentFromBlueprint(blueprint),
+    });
+    const editor = editorHost;
+    const currentAppHost = createAppTestHost(workspace);
+    appHost = currentAppHost;
+    const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime" });
+    workspace.simulation = simulation;
+    const panel = () => container.querySelector<HTMLElement>("[data-inspector-key='regional-rebuilding-depot']");
+    const rows = () => [...(panel()?.querySelectorAll("dl > div") ?? [])].map((row) => ({
+      label: row.querySelector("dt")?.textContent,
+      amount: row.querySelector("dd")?.textContent,
+    }));
+    const expected = (counts: readonly number[]) => {
+      const format = (count: number) => count.toLocaleString(currentAppHost.state.settings.locale);
+      return ["铜封明壤元件", "铜封重装组件", "辉铜能量块"].map((label, index) => ({
+        label, amount: `${format(counts[index]!)} / ${format(8_000)}`,
+      }));
+    };
+
+    try {
+      editor.internalState.collections.selection.replace(["port"]);
+      act(() => {
+        root.render(<SelectionInspectorSlot
+          appHost={currentAppHost}
+          translate={(key) => lookupText("zh-CN", key) ?? key}
+        />);
+      });
+      expect(rows()).toEqual(expected([0, 0, 0]));
+      expect(panel()?.querySelector("input, select, [contenteditable=true]")).toBeNull();
+
+      await act(async () => {
+        await simulation.actions.start();
+        simulation.actions.pause();
+        const boundary = resolveFirstTickNumberAtSimulationMilliseconds(
+          simulation.queries.getDocumentRuntimeStatus()!.standardTickRate, 10_000,
+        );
+        expect((await simulation.internalActions.syncToTick(boundary - 1)).status).toBe("ready");
+        vi.advanceTimersByTime(50);
+      });
+      expect(rows()).toEqual(expected([5, 5, 10]));
+
+      act(() => {
+        editor.internalState.collections.selection.replace(["supplemental-port"]);
+        vi.advanceTimersByTime(50);
+      });
+      expect(container.querySelector("[data-selection-inspector-slot]")?.getAttribute("data-selected-entity-id"))
+        .toBe("supplemental-port");
+      expect(rows()).toEqual(expected([5, 5, 10]));
+
+      await act(async () => {
+        const boundary = resolveFirstTickNumberAtSimulationMilliseconds(
+          simulation.queries.getDocumentRuntimeStatus()!.standardTickRate, 10_000,
+        );
+        expect((await simulation.internalActions.syncToTick(boundary)).status).toBe("ready");
+        vi.advanceTimersByTime(50);
+      });
+      expect(rows()).toEqual(expected([0, 0, 0]));
+    } finally {
+      simulation.dispose();
+      workspace.simulation = null;
+    }
   });
 
   it("renders the current logistics item as an icon and name without quantity or edit controls", () => {

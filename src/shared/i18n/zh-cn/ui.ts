@@ -800,6 +800,8 @@ const UI: Record<string, string> = {
     "inspector.warehouseItemLink.ignoreStock": "忽略库存",
     "inspector.warehouseItemLink.naturalResourceControlled": "自然资源现在由基地面板的地区资源卡片控制",
     "inspector.warehouseItemLink.selectItem": "选择仓库物品",
+    "inspector.regionalRebuildingDepot.title": "武陵重建仓",
+    "inspector.regionalRebuildingDepot.submissionInterval": "提交间隔",
     "label.currentTickInternalData": "当前tick内部数据",
     "label.currentTickSnapshot": "当前 Tick 读模型",
     "label.definition": "定义",

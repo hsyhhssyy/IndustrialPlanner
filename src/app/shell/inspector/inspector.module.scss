@@ -49,6 +49,15 @@
   overflow-wrap: anywhere;
 }
 
+.rebuilding-depot-inventory {
+  margin: 0;
+}
+
+.rebuilding-depot-inventory dd {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .definition-card,
 .log-card {
   border: 1px solid var(--line);

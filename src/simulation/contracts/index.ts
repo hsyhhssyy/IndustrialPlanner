@@ -16,6 +16,7 @@ export {
   type RegionalWarehouseStage3Options,
   type RegionalResourceSupplySetting,
   type CompiledRegionalResourceSupply,
+  type CompiledRegionalRebuildingDepot,
   type CompiledSimulationTopology,
   type CompiledSimulationGasDiffusionOutput,
   type CompiledSimulationDevice,

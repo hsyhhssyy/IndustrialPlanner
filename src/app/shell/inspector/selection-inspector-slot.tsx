@@ -48,6 +48,10 @@ import {
 import { AdmissionRuleInspector } from "./admission-rule-inspector";
 import { BlockageAutoClearanceInspector } from "./blockage-auto-clearance-inspector";
 import { LogisticsItemInspector } from "./logistics-item-inspector";
+import {
+  RegionalRebuildingDepotInspector,
+  type RegionalRebuildingDepotInventory,
+} from "./regional-rebuilding-depot-inspector";
 import { InspectorCollapsiblePanel } from "./inspector-collapsible-panel";
 import { WaterPurifierNodeInspector } from "./water-purifier-node-inspector";
 import { MeteredConsumptionInspector } from "./metered-consumption-inspector";
@@ -58,6 +62,7 @@ import {
   resolveDarkPipeRole,
 } from "@/shared/dark-pipe-link";
 import { CONSUMPTION_RECIPE_TAG } from "@/shared/consumption-channel";
+import { WULING_REBUILDING_DEPOT } from "@/shared/regional-rebuilding-depot";
 import styles from "@/app/shell/app-shell.module.scss";
 import { cm } from "@/app/shell/shared/css-module-class";
 
@@ -75,6 +80,7 @@ interface InspectorSlotState {
   selectedDefinition: EntityDefinition;
   inspectors: InspectorDescriptor[];
   simulationRuntimeStatus: SimulationDeviceRuntimeStatusReadModel | null;
+  regionalRebuildingDepotInventory: RegionalRebuildingDepotInventory | undefined;
   runtimeSample: InspectorRuntimeSample | null;
   showSimulationRuntimeInspector: boolean;
   debugEntityJson: string | null;
@@ -189,6 +195,7 @@ function renderInspector(options: {
   entity: WorldEntity;
   definition: EntityDefinition;
   runtimeStatus: SimulationDeviceRuntimeStatusReadModel | null;
+  regionalRebuildingDepotInventory: RegionalRebuildingDepotInventory | undefined;
   runtimeSample: InspectorRuntimeSample | null;
   translate: Translate;
 }) {
@@ -247,6 +254,15 @@ function renderInspector(options: {
           declaration={options.declaration}
           definition={options.definition}
           entity={options.entity}
+          translate={options.translate}
+        />
+      );
+    case INSPECTOR_TYPE.regionalRebuildingDepot:
+      return options.regionalRebuildingDepotInventory === undefined ? null : (
+        <RegionalRebuildingDepotInspector
+          appHost={options.appHost}
+          inventory={options.regionalRebuildingDepotInventory}
+          simulationActive={options.runtimeSample !== null}
           translate={options.translate}
         />
       );
@@ -566,6 +582,18 @@ export function SelectionInspectorSlot({
       });
       const simulation = appHost.workspace.simulation;
       const showSimulationRuntimeInspector = simulation !== null && simulation.state.runningState !== "stop";
+      let regionalRebuildingDepotInventory: RegionalRebuildingDepotInventory | undefined;
+      if (inspectorDeclarations.some(({ type }) => type === INSPECTOR_TYPE.regionalRebuildingDepot)) {
+        const baseId = editor.document.getSnapshot().baseId;
+        const inWuling = appHost.workspace.registry.baseDefinitions.some(
+          (base) => base.id === baseId && base.tag === WULING_REBUILDING_DEPOT.regionTag,
+        );
+        if (inWuling) {
+          regionalRebuildingDepotInventory = showSimulationRuntimeInspector
+            ? simulation.queries.getRegionalRebuildingDepotInventory()
+            : null;
+        }
+      }
       if (!showSimulationRuntimeInspector) {
         setScopeByInspectorId((current) => Object.keys(current).length === 0 ? current : {});
       }
@@ -596,6 +624,7 @@ export function SelectionInspectorSlot({
         simulationRuntimeStatus: showSimulationRuntimeInspector
           ? simulation?.queries.getDeviceRuntimeStatus(selectedEntity.id) ?? null
           : null,
+        regionalRebuildingDepotInventory,
         runtimeSample,
         showSimulationRuntimeInspector,
         debugEntityJson: appHost.state.settings.debugMode
@@ -662,6 +691,7 @@ export function SelectionInspectorSlot({
               entity: slotState.selectedEntity,
               definition: slotState.selectedDefinition,
               runtimeStatus: slotState.simulationRuntimeStatus,
+              regionalRebuildingDepotInventory: slotState.regionalRebuildingDepotInventory,
               runtimeSample: slotState.runtimeSample,
               translate,
             });

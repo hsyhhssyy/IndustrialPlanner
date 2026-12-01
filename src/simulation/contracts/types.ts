@@ -136,6 +136,17 @@ export interface CompiledRegionalResourceSupply {
   readonly finitePerMinuteByItemId: Readonly<Record<string, number>>;
 }
 
+/** 地区重建仓及其固定消耗配方；输入引用独立的实际仓槽。 */
+export interface CompiledRegionalRebuildingDepot {
+  readonly deviceId: string;
+  readonly periodSeconds: number;
+  readonly inputs: readonly {
+    readonly itemId: string;
+    readonly slotId: string;
+    readonly count: number;
+  }[];
+}
+
 export interface CompiledSimulationTopology {
   // AI-CORRECTION 2026-09-11: 当前文档 schema 已升至 7，拓扑契约跟随当前版本。
   // AI-CORRECTION 2026-09-11: 发布 tag v1.5.0 的 schema 为 5，当前文档及拓扑统一为未发布 schema 6。
@@ -175,6 +186,8 @@ export interface CompiledSimulationTopology {
   readonly deviceOrderIndexById?: Readonly<Record<string, number>>;
   /** 地区资源供给策略。旧快照可以省略，等价于没有地区资源供给。 */
   readonly regionalResourceSupply?: CompiledRegionalResourceSupply;
+  /** 仅武陵执行拓扑编译此仓；旧快照可以省略。 */
+  readonly regionalRebuildingDepot?: CompiledRegionalRebuildingDepot;
   readonly ordering: {
     readonly deviceOrder: readonly string[];
     readonly nodeOrder: readonly string[];

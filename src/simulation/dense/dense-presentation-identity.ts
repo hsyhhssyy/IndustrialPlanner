@@ -43,15 +43,17 @@ export function createDensePresentationIdentity(options: {
     readonly x: number;
     readonly y: number;
   }>();
-  const executionWarehouseDeviceId = options.executionTopology.ordering.deviceOrder.find(
-    (deviceId) => options.executionTopology.devices[deviceId]?.sourceEntityId === null,
+  const executionVirtualDeviceIdByDefinitionId = new Map(
+    Object.values(options.executionTopology.devices)
+      .filter((device) => device.sourceEntityId === null)
+      .map((device) => [device.definitionId, device.id] as const),
   );
 
   for (const presentationDeviceId of options.presentationTopology.ordering.deviceOrder) {
     const presentationDevice = options.presentationTopology.devices[presentationDeviceId];
     if (presentationDevice === undefined) continue;
     const executionDeviceId = presentationDevice.sourceEntityId === null
-      ? executionWarehouseDeviceId
+      ? executionVirtualDeviceIdByDefinitionId.get(presentationDevice.definitionId)
       : `device:${resolveDenseRegionalEntityId(
           options.baseId,
           presentationDevice.sourceEntityId,

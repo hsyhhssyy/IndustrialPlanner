@@ -1,4 +1,8 @@
-export { createSimulationDocumentHash, compileSimulationTopology } from "./compiler";
+export {
+  createSimulationDocumentHash,
+  compileSimulationTopology,
+  type SimulationExecutionDocument,
+} from "./compiler";
 export { createSimulationTopologyMigration } from "./migration";
 export {
   prepareCurrentSimulationDocument,

@@ -1,0 +1,262 @@
+{
+  "schemaVersion": 7,
+  "blueprintId": "req-008-mixed",
+  "version": "fixture-v1",
+  "name": "重建仓混合供料",
+  "description": "",
+  "baseId": "wuling_protocol_core",
+  "initialGridPoint": {
+    "x": 20,
+    "y": 24
+  },
+  "entities": {
+    "mixed-ming": {
+      "id": "mixed-ming",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 15,
+        "y": 19
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
+        "storageSlotGroups[1].slots[0].initialCount": 2,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "mixed-hui": {
+      "id": "mixed-hui",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 16,
+        "y": 18
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_hui",
+        "storageSlotGroups[1].slots[0].initialCount": 2,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "mixed-cube": {
+      "id": "mixed-cube",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 17,
+        "y": 19
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_bright_cube",
+        "storageSlotGroups[1].slots[0].initialCount": 2,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "converger": {
+      "id": "converger",
+      "definitionId": "log_converger",
+      "position": {
+        "x": 16,
+        "y": 19
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "mixed-belt": {
+      "id": "mixed-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 16,
+        "y": 20
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "extra-ming-source": {
+      "id": "extra-ming-source",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 23,
+        "y": 19
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
+        "storageSlotGroups[1].slots[0].initialCount": 2,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "extra-ming-belt": {
+      "id": "extra-ming-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 23,
+        "y": 20
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "wrong-source": {
+      "id": "wrong-source",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 18,
+        "y": 19
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_iron_ore",
+        "storageSlotGroups[1].slots[0].initialCount": 2,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "wrong-belt": {
+      "id": "wrong-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 18,
+        "y": 20
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "mixed-port": {
+      "id": "mixed-port",
+      "definitionId": "wonder_supply_port_1",
+      "position": {
+        "x": 16,
+        "y": 21
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[0].slots[0].initialItemType": "item_copper_xiranite_hui",
+        "storageSlotGroups[0].slots[0].initialCount": 7,
+        "storageSlotGroups[0].slots[1].initialItemType": "item_iron_ore",
+        "storageSlotGroups[0].slots[1].initialCount": 13,
+        "storageSlotGroups[0].slots[2].initialItemType": "item_copper_bright_cube",
+        "storageSlotGroups[0].slots[2].initialCount": 50,
+        "storageSlotGroups[0].slots[2].ignoreStock": true,
+        "storageSlotGroups[0].slots[0].lock": "item_copper_xiranite_hui"
+      },
+      "tags": []
+    },
+    "allowed-source": {
+      "id": "allowed-source",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 21,
+        "y": 19
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_hui",
+        "storageSlotGroups[1].slots[0].initialCount": 5,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "allowed-belt": {
+      "id": "allowed-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 21,
+        "y": 20
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "filtered-source": {
+      "id": "filtered-source",
+      "definitionId": "cheat_infinite_solid",
+      "position": {
+        "x": 22,
+        "y": 19
+      },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
+        "storageSlotGroups[1].slots[0].initialCount": 2,
+        "storageSlotGroups[1].slots[0].ignoreStock": false
+      },
+      "tags": []
+    },
+    "filtered-belt": {
+      "id": "filtered-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 22,
+        "y": 20
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "restricted-port": {
+      "id": "restricted-port",
+      "definitionId": "wonder_supply_port_1",
+      "position": {
+        "x": 21,
+        "y": 21
+      },
+      "rotation": 0,
+      "config": {
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_copper_xiranite_hui"
+          },
+          "exclude": []
+        },
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_copper_xiranite_hui",
+          "limit": 3,
+          "perMinuteLimit": 12
+        },
+        "portGroups[0].ports[1].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_copper_xiranite_hui"
+          },
+          "exclude": []
+        },
+        "portGroups[0].ports[1].admissionRule": {
+          "itemId": "item_copper_xiranite_hui",
+          "limit": null,
+          "perMinuteLimit": null
+        }
+      },
+      "tags": []
+    }
+  },
+  "entityOrder": [
+    "mixed-ming",
+    "mixed-hui",
+    "mixed-cube",
+    "converger",
+    "mixed-belt",
+    "extra-ming-source",
+    "extra-ming-belt",
+    "wrong-source",
+    "wrong-belt",
+    "mixed-port",
+    "allowed-source",
+    "allowed-belt",
+    "filtered-source",
+    "filtered-belt",
+    "restricted-port"
+  ],
+  "slotLinks": [],
+  "regions": [],
+  "createdAt": "1970-01-01T00:00:00.000Z",
+  "updatedAt": "1970-01-01T00:00:00.000Z"
+}

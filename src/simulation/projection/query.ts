@@ -239,6 +239,25 @@ export function createSimulationQueries(context: SimulationQueryContext): Simula
         periodSeconds: region.periodTimeUnits / PERIODIC_RANGE_TIME_UNITS_PER_SECOND,
       };
     },
+    getRegionalRebuildingDepotInventory: () => {
+      const topology = context.getTopology();
+      const depot = topology?.regionalRebuildingDepot;
+      const presentation = context.getPresentation();
+      if (context.state.runningState === "stop" || topology === null || depot === undefined
+        || presentation === null || presentation.tickNumber === null) {
+        return null;
+      }
+      const inventory = [];
+      for (const { itemId, slotId } of depot.inputs) {
+        const slot = topology.slots[slotId];
+        const runtime = presentation.getSlot(slotId);
+        if (slot === undefined || runtime === null) {
+          return null;
+        }
+        inventory.push({ itemId, count: runtime.count, capacity: slot.capacity });
+      }
+      return inventory;
+    },
     // AI-REMOVED 2026-09-17:
     // Reason: Dense 区域执行投影包含整张复合图，公开展示只能返回当前 topology 所属基地的气体范围。
     // Trigger: 用户明确要求气体扩散与空间判定不得跨基地，当前编辑基地单独生成展示投影。

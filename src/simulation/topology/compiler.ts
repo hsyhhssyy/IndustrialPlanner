@@ -1,4 +1,5 @@
 import type { RegistryContract } from "@/domain/registry/registry-contract";
+import { resolveBaseDefinitionById } from "@/domain/registry/types/base-definition";
 import type {
   CacheLinkEndpointDefinition,
   WorldDocument,
@@ -25,6 +26,11 @@ import {
 } from "@/shared/port-priority-groups";
 import { isManualRecipeChannel } from "@/shared/registry/recipe-channel-eligibility";
 import { isAutomaticRecipeChannelMode } from "@/shared/recipe-channel-behavior";
+import {
+  REBUILDING_SUPPLY_PORT_DEFINITION_ID,
+  REBUILDING_SUPPLY_PORT_STORAGE_GROUP_ID,
+  WULING_REBUILDING_DEPOT,
+} from "@/shared/regional-rebuilding-depot";
 import {
   WATER_PURIFIER_DEFAULT_MANUAL_OUTPUT_PER_MINUTE,
   WATER_PURIFIER_DEFAULT_OUTPUT_MODE,
@@ -60,6 +66,7 @@ import type {
   CompiledSimulationBlockageAutoClearance,
   CompiledSimulationWaterPurifierNodeConfig,
   CompiledRegionalResourceSupply,
+  CompiledRegionalRebuildingDepot,
   SimulationAcceptRule,
   SimulationAdmissionRule,
   SimulationCompileDiagnostic,
@@ -81,8 +88,13 @@ type StorageSlotDefinition = StorageSlotGroupDefinition["slots"][number];
 type PortStorageBindingDefinition = EntityDefinition["portStorageBindings"][number];
 type RecipeChannelDefinition = EntityDefinition["recipeChannels"][number];
 
+export interface SimulationExecutionDocument extends WorldDocument {
+  /** Dense 合图中的原始基地；独立文档使用原有 baseId。 */
+  readonly executionSourceBaseIds?: readonly string[];
+}
+
 interface CompileOptions {
-  readonly document: WorldDocument;
+  readonly document: SimulationExecutionDocument;
   readonly registry: RegistryContract;
   readonly poweredEntityIds: ReadonlySet<string>;
   readonly simulationMode: SimulationMode;
@@ -107,6 +119,7 @@ interface StorageGroupNodeBinding {
 }
 
 const EDGE_ORDER: readonly GridEdge[] = ["NORTH", "EAST", "SOUTH", "WEST"];
+const REBUILDING_DEPOT_DEFINITION_ID = "regional-rebuilding-depot";
 
 export function createSimulationDocumentHash(document: WorldDocument): string {
   return hashStable({
@@ -169,23 +182,43 @@ export function compileSimulationTopology(
   const edgeIdsByInputPortId: Record<string, string[]> = {};
   const edgeIdsByOutputPortId: Record<string, string[]> = {};
 
-  addDeviceCompileResult({
-    result: compileWarehouseDevice(
-      options.document,
-      activeItemDefinitions,
-      options.registry.queries,
-      regionalInfiniteItemIds,
-    ),
-    devices,
-    nodes,
-    slots,
-    ports,
-    links,
-    deviceOrder,
-    nodeOrder,
-    slotOrder,
-    portOrder,
+  const baseId = options.document.baseId;
+  const warehouseItemIds = activeItemDefinitions.map((item) => item.id);
+  const warehouse = compileVirtualInventoryDevice({
+    deviceId: `device:warehouse:${baseId}`,
+    definitionId: "warehouse",
+    storageGroupId: "warehouse",
+    itemIds: warehouseItemIds,
+    capacity: Number.MAX_SAFE_INTEGER,
+    infiniteItemIds: regionalInfiniteItemIds,
+    registryQueries: options.registry.queries,
+    configHash: hashStable({ baseId, itemIds: warehouseItemIds }),
   });
+  const sourceBaseIds = options.document.executionSourceBaseIds ?? [baseId];
+  const isWuling = sourceBaseIds.length > 0 && sourceBaseIds.every((sourceBaseId) =>
+    resolveBaseDefinitionById({
+      baseDefinitions: options.registry.baseDefinitions,
+      baseId: sourceBaseId,
+    })?.tag === WULING_REBUILDING_DEPOT.regionTag,
+  );
+  const rebuildingDepot = isWuling ? compileRebuildingDepot(options.registry.queries) : undefined;
+  const virtualInventoryDevices = rebuildingDepot === undefined
+    ? [warehouse]
+    : [warehouse, rebuildingDepot.inventory];
+  for (const inventory of virtualInventoryDevices) {
+    addDeviceCompileResult({
+      result: inventory,
+      devices,
+      nodes,
+      slots,
+      ports,
+      links,
+      deviceOrder,
+      nodeOrder,
+      slotOrder,
+      portOrder,
+    });
+  }
 
   for (const entityId of getOrderedEntityIds(options.document)) {
     const entity = options.document.entities[entityId];
@@ -219,6 +252,7 @@ export function compileSimulationTopology(
         activeItemIds,
         activeRecipeIds,
         inactiveActivityItemIds,
+        rebuildingDepotSlots: rebuildingDepot?.inventory.slots ?? [],
         baseId: options.document.baseId,
         poweredEntityIds: options.poweredEntityIds,
         // AI-REMOVED 2026-08-19:
@@ -399,6 +433,7 @@ export function compileSimulationTopology(
     edgeIdsByOutputPortId,
     deviceOrderIndexById,
     regionalResourceSupply,
+    ...(rebuildingDepot === undefined ? {} : { regionalRebuildingDepot: rebuildingDepot.depot }),
     ordering: {
       deviceOrder,
       nodeOrder,
@@ -433,6 +468,7 @@ export function compileSimulationTopology(
     edgeIdsByOutputPortId,
     deviceOrderIndexById,
     regionalResourceSupply,
+    ...(rebuildingDepot === undefined ? {} : { regionalRebuildingDepot: rebuildingDepot.depot }),
     ordering: {
       deviceOrder,
       nodeOrder,
@@ -583,25 +619,29 @@ function computeTotalPowerDemand(
   0);
 }
 
-function compileWarehouseDevice(
-  document: WorldDocument,
-  itemDefinitions: readonly ItemDefinition[],
-  registryQueries: RegistryContract["queries"],
-  regionalInfiniteItemIds: ReadonlySet<string>,
-): DeviceCompileResult {
-  const deviceId = `device:warehouse:${document.baseId}`;
-  const nodeId = `${deviceId}/node:warehouse`;
-  const slots: CompiledSimulationSlot[] = itemDefinitions.map((item) => ({
-    id: `${nodeId}/slot:${item.id}`,
+function compileVirtualInventoryDevice(options: {
+  readonly deviceId: string;
+  readonly definitionId: string;
+  readonly storageGroupId: string;
+  readonly itemIds: readonly string[];
+  readonly capacity: number;
+  readonly infiniteItemIds?: ReadonlySet<string>;
+  readonly registryQueries: RegistryContract["queries"];
+  readonly configHash: string;
+}): DeviceCompileResult {
+  const { deviceId, definitionId, storageGroupId } = options;
+  const nodeId = `${deviceId}/node:${storageGroupId}`;
+  const slots: CompiledSimulationSlot[] = options.itemIds.map((itemId) => ({
+    id: `${nodeId}/slot:${itemId}`,
     nodeId,
-    sourceStorageSlotGroupId: "warehouse",
-    sourceSlotId: item.id,
-    capacity: Number.MAX_SAFE_INTEGER,
-    domain: requireRegisteredItemDomain(registryQueries, item.id),
-    lock: item.id,
-    initialItemType: item.id,
+    sourceStorageSlotGroupId: storageGroupId,
+    sourceSlotId: itemId,
+    capacity: options.capacity,
+    domain: requireRegisteredItemDomain(options.registryQueries, itemId),
+    lock: itemId,
+    initialItemType: itemId,
     initialCount: 0,
-    ignoreStock: regionalInfiniteItemIds.has(item.id),
+    ignoreStock: options.infiniteItemIds?.has(itemId) ?? false,
   }));
   // AI-REMOVED 2026-08-02:
   // Reason: 仓库槽位直接由活动可用 ItemDefinition 编译，不再经过 itemCatalog。
@@ -640,7 +680,7 @@ function compileWarehouseDevice(
   const node: CompiledSimulationNode = {
     id: nodeId,
     deviceId,
-    sourceStorageSlotGroupId: "warehouse",
+    sourceStorageSlotGroupId: storageGroupId,
     slotIds: slots.map((slot) => slot.id),
     inputPortIds: [],
     outputPortIds: [],
@@ -652,7 +692,7 @@ function compileWarehouseDevice(
     device: {
       id: deviceId,
       sourceEntityId: null,
-      definitionId: "warehouse",
+      definitionId,
       position: null,
       rotation: null,
       footprint: null,
@@ -668,7 +708,7 @@ function compileWarehouseDevice(
       allowDuplicateRecipesAcrossChannels: false,
       portIds: [],
       routing: {},
-      configHash: hashStable({ baseId: document.baseId, itemIds: itemDefinitions.map((item) => item.id) }),
+      configHash: options.configHash,
       blockageAutoClearance: null,
       waterPurifierNode: null,
     },
@@ -676,6 +716,36 @@ function compileWarehouseDevice(
     slots,
     ports: [],
     links: [],
+  };
+}
+
+function compileRebuildingDepot(registryQueries: RegistryContract["queries"]): {
+  readonly depot: CompiledRegionalRebuildingDepot;
+  readonly inventory: DeviceCompileResult;
+} {
+  const config = WULING_REBUILDING_DEPOT;
+  // 地区仓使用独立身份，不参与地图实体的 device:${entityId} 命名空间。
+  const deviceId = `${REBUILDING_DEPOT_DEFINITION_ID}:wuling`;
+  const inventory = compileVirtualInventoryDevice({
+    deviceId,
+    definitionId: REBUILDING_DEPOT_DEFINITION_ID,
+    storageGroupId: "inventory",
+    itemIds: config.recipe.inputs.map((input) => input.itemId),
+    capacity: config.itemCapacity,
+    registryQueries,
+    configHash: hashStable(config),
+  });
+  return {
+    inventory,
+    depot: {
+      deviceId,
+      periodSeconds: config.periodSeconds,
+      inputs: config.recipe.inputs.map((input, index) => ({
+        itemId: input.itemId,
+        slotId: inventory.slots[index]!.id,
+        count: input.amount,
+      })),
+    },
   };
 }
 
@@ -808,6 +878,7 @@ function compileEntityDevice(options: {
   readonly activeItemIds: ReadonlySet<string>;
   readonly activeRecipeIds: ReadonlySet<string>;
   readonly inactiveActivityItemIds: ReadonlySet<string>;
+  readonly rebuildingDepotSlots: readonly CompiledSimulationSlot[];
   readonly baseId: string;
   readonly poweredEntityIds: ReadonlySet<string>;
   // AI-REMOVED 2026-08-19:
@@ -822,8 +893,12 @@ function compileEntityDevice(options: {
   // readonly simulationMode: SimulationMode;
 }): DeviceCompileResult {
   const deviceId = `device:${options.entity.id}`;
+  const isRebuildingSupplyPort = options.definition.id === REBUILDING_SUPPLY_PORT_DEFINITION_ID;
+  const configuredDefinition = mergeEntityDefinitionConfig(options.definition, options.entity.config);
   const definition = applyPortPriorityGroupConfig(
-    mergeEntityDefinitionConfig(options.definition, options.entity.config),
+    isRebuildingSupplyPort
+      ? configureRebuildingSupplyPort(options.definition, configuredDefinition)
+      : configuredDefinition,
     options.entity.config,
   );
   const transportClass = resolveTransportClass(options.registryQueries, definition);
@@ -861,6 +936,15 @@ function compileEntityDevice(options: {
     slots,
     nodeBindingsByStorageGroupId,
   });
+  if (isRebuildingSupplyPort && options.rebuildingDepotSlots.length > 0) {
+    linkRebuildingSupplyPortToDepot({
+      deviceId,
+      depotSlots: options.rebuildingDepotSlots,
+      nodes,
+      slots,
+      links,
+    });
+  }
   compilePorts({
     deviceId,
     entity: options.entity,
@@ -958,6 +1042,63 @@ function compileEntityDevice(options: {
     ports,
     links,
   };
+}
+
+function configureRebuildingSupplyPort(
+  definition: EntityDefinition,
+  configured: EntityDefinition,
+): EntityDefinition {
+  // 旧蓝图的本地储存配置保留在资产上，只有端口准入和调度配置作用于共享入仓。
+  return {
+    ...definition,
+    portGroups: definition.portGroups.map((group, groupIndex) => ({
+      ...group,
+      ports: group.ports.map((port, portIndex) => {
+        const configuredPort = configured.portGroups?.[groupIndex]?.ports?.[portIndex];
+        return {
+          ...port,
+          acceptRule: configuredPort?.acceptRule ?? port.acceptRule,
+          admissionRule: configuredPort?.admissionRule ?? port.admissionRule,
+          priorityGroup: configuredPort?.priorityGroup ?? port.priorityGroup,
+          roundRobinSeed: configuredPort?.roundRobinSeed ?? port.roundRobinSeed,
+        };
+      }),
+    })),
+  };
+}
+
+function linkRebuildingSupplyPortToDepot(options: {
+  readonly deviceId: string;
+  readonly depotSlots: readonly CompiledSimulationSlot[];
+  readonly nodes: CompiledSimulationNode[];
+  readonly slots: CompiledSimulationSlot[];
+  readonly links: CompiledSimulationSlotLink[];
+}): void {
+  const nodeIndex = options.nodes.findIndex((node) =>
+    node.sourceStorageSlotGroupId === REBUILDING_SUPPLY_PORT_STORAGE_GROUP_ID,
+  );
+  const node = options.nodes[nodeIndex];
+  if (node === undefined) {
+    throw new Error(`Rebuilding supply port "${options.deviceId}" has no input node.`);
+  }
+
+  const slotAliases = options.depotSlots.map((depotSlot): CompiledSimulationSlot => ({
+    ...depotSlot,
+    id: `${node.id}/slot:${depotSlot.sourceSlotId}`,
+    nodeId: node.id,
+    sourceStorageSlotGroupId: REBUILDING_SUPPLY_PORT_STORAGE_GROUP_ID,
+  }));
+  const sourceSlotIds = slotAliases.map((slot) => slot.id);
+  const targetSlotIds = options.depotSlots.map((slot) => slot.id);
+  options.nodes[nodeIndex] = { ...node, slotIds: sourceSlotIds };
+  options.slots.push(...slotAliases);
+  options.links.push({
+    id: `link:${options.deviceId}:rebuilding-depot`,
+    linkType: "share-all",
+    sourceSlotIds,
+    targetSlotIds,
+    targetSlotIdBySourceSlotId: pairSourceSlotsToTargetSlots(sourceSlotIds, targetSlotIds),
+  });
 }
 
 // AI-REMOVED 2026-07-23:
@@ -1640,7 +1781,7 @@ function resolveDocumentLinkEndpointSlotIds(options: {
   }
   const deviceEntityId = (entityId.startsWith("device:") ? entityId : `device:${entityId}`);
   const device = options.devices[deviceEntityId];
-  if (device === undefined) {
+  if (device === undefined || device.definitionId === REBUILDING_SUPPLY_PORT_DEFINITION_ID) {
     return [];
   }
 

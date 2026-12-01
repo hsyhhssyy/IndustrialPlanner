@@ -508,6 +508,8 @@ export type UiKey =
   | "inspector.warehouseItemLink.ignoreStock"
   | "inspector.warehouseItemLink.naturalResourceControlled"
   | "inspector.warehouseItemLink.selectItem"
+  | "inspector.regionalRebuildingDepot.title"
+  | "inspector.regionalRebuildingDepot.submissionInterval"
   | "label.currentTickInternalData"
   | "label.currentTickSnapshot"
   | "label.definition"

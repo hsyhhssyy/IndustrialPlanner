@@ -16,6 +16,7 @@ import {
   type RegionalDarkPipeLink,
 } from "@/shared/dark-pipe-link";
 import { isLocalSlotLink } from "@/shared/slot-link";
+import type { SimulationExecutionDocument } from "../topology";
 
 const MINIMUM_BASE_PARTITION_GAP = 1_024;
 
@@ -24,6 +25,7 @@ const MINIMUM_BASE_PARTITION_GAP = 1_024;
  * 所有文档中的 warehouse 端点保持不变，因此拓扑编译器只创建一个隐藏仓库。
  */
 // AI-CORRECTION 2026-09-20: ST2-RQ-036 起所有基地（含单基地）均使用稳定基地作用域 ID；输入顺序决定固定空间分区，当前展示基地不再参与执行文档生成。
+// AI-CORRECTION 2026-12-01: 原注释的隐藏仓库指普通仓。合图保留原始基地 ID，供编译器识别武陵独立重建仓。
 export function createDenseRegionalDocument(options: {
   readonly documents: readonly WorldDocument[];
   readonly registry: RegistryContract;
@@ -36,7 +38,7 @@ export function createDenseRegionalDocument(options: {
   // Human Review: Required
   // Original code:
   // readonly darkPipeLinks?: readonly RegionalDarkPipeLink[];
-}): WorldDocument {
+}): SimulationExecutionDocument {
   const orderedDocuments = [...options.documents];
   const rootDocument = orderedDocuments[0];
   if (rootDocument === undefined) {
@@ -101,6 +103,7 @@ export function createDenseRegionalDocument(options: {
   return {
     ...rootDocument,
     baseId: executionBaseId,
+    executionSourceBaseIds: orderedDocuments.map((document) => document.baseId),
     documentKey: executionBaseId,
     meta: { ...rootDocument.meta },
     entities,

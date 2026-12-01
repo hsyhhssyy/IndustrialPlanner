@@ -249,7 +249,7 @@ export class RegionWarehouseGate {
     edgeState.itemType = outlet.itemId;
     edgeState.shadowPush = "accept";
     edgeState.amount += 1;
-    recordAdmissionMove(topology, state, edge.sourcePortId, outlet.itemId);
+    recordAdmissionMove(topology, state, edge.sourcePortId, outlet.itemId, edge.targetPortId);
     edgeState.shadowPull = "moved";
     edgeState.shadowPush = "moved";
     pushUnique(sourceNodeState.acceptedOutputEdgeIds, edge.id);
