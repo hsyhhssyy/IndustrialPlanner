@@ -3,6 +3,9 @@ import { observer } from "mobx-react-lite";
 import LucideSearch from "~icons/lucide/search";
 
 import type { AppHost } from "@/app/host/app-host";
+import { getRegionalWarehouseItemCapacity } from "@/shared/regional-warehouse-capacity";
+import { selectDocumentBaseId } from "@/shared/snapshot/world-document-selection";
+import { useEditorDocumentSnapshot } from "../hooks";
 import { DialogShell } from "@/app/shell/shared/dialog-shell";
 import {
   buildWarehouseStatsEntries,
@@ -30,6 +33,13 @@ export const WarehouseStatsDialog = observer(function WarehouseStatsDialog({
   const isMobileCompactLayout = appHost.state.screenProfile.deviceClass === "mobile";
   const [query, setQuery] = useState("");
   const stats = useWarehouseStats(appHost, dialogState.visible);
+  const simulation = appHost.workspace.simulation;
+  const baseId = useEditorDocumentSnapshot(appHost.workspace.editor, selectDocumentBaseId);
+  const regionTag = appHost.workspace.registry.baseDefinitions.find((base) => base.id === baseId)?.tag;
+  const canChangeStock = simulation?.state.runningState === "start"
+    && regionTag !== undefined
+    && getRegionalWarehouseItemCapacity(regionTag) !== null
+    && appHost.state.settings.warehouseCapacityEnabledByRegion[regionTag] === true;
   const pinnedItems = useWarehousePinnedItems(appHost);
   const entries = useMemo(() => buildWarehouseStatsEntries({
     appHost,
@@ -99,6 +109,9 @@ export const WarehouseStatsDialog = observer(function WarehouseStatsDialog({
             appHost={appHost}
             entries={entries}
             mode="dialog"
+            onSetStock={canChangeStock
+              ? (itemId, target) => simulation.actions.setWarehouseItemStock(itemId, target)
+              : undefined}
             onTogglePinned={pinnedItems.togglePinned}
             pinnedItemIds={pinnedItems.pinnedItemIds}
             query={query}

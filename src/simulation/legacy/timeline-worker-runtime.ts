@@ -44,6 +44,7 @@ export class TimelineWorkerRuntime {
           status: this.loadTimeline({
             runtimeExport: request.runtimeExport,
             startTimelineTickNumber: request.startTimelineTickNumber,
+            startStandardTickNumber: request.startStandardTickNumber,
             retainedFromTimelineTickNumber: request.retainedFromTimelineTickNumber,
             targetTimelineTickNumber: request.targetTimelineTickNumber,
             capacityTimelineTicks: request.capacityTimelineTicks,
@@ -145,6 +146,7 @@ export class TimelineWorkerRuntime {
   private loadTimeline(options: {
     readonly runtimeExport: SimulationRuntimeExport;
     readonly startTimelineTickNumber: number;
+    readonly startStandardTickNumber?: number;
     readonly retainedFromTimelineTickNumber: number | undefined;
     readonly targetTimelineTickNumber: number | undefined;
     readonly capacityTimelineTicks: number;
@@ -184,7 +186,15 @@ export class TimelineWorkerRuntime {
     const fixedDynamicTickRate = options.runtimeExport.topology.standardTickRate / stepStandardTicks;
     runtime.setFixedDynamicTickRate(fixedDynamicTickRate);
 
-    const baseStandardTickNumber = options.runtimeExport.runtimeState.tickNumber;
+    const editedTickNumber = options.runtimeExport.runtimeState.tickNumber;
+    const baseStandardTickNumber = options.startStandardTickNumber ?? editedTickNumber;
+    let baseExport = options.runtimeExport;
+    if (baseStandardTickNumber > editedTickNumber) {
+      const snapshot = runtime.createSparseTickSnapshot(baseStandardTickNumber);
+      const alignedExport = snapshot === null ? null : runtime.exportRuntimeState(baseStandardTickNumber);
+      if (alignedExport === null) throw new Error("Unable to align the timeline checkpoint to its starting tick.");
+      baseExport = alignedExport;
+    }
 
     this.runtime = runtime;
     this.startTimelineTickNumber = startTimelineTickNumber;
@@ -195,8 +205,8 @@ export class TimelineWorkerRuntime {
     this.targetTimelineTickNumber = targetTimelineTickNumber;
     this.checkpoints.set(startTimelineTickNumber, {
       timelineTickNumber: startTimelineTickNumber,
-      runtimeExport: options.runtimeExport,
-      presentationSnapshot: createTimelinePresentationSnapshot(options.runtimeExport),
+      runtimeExport: baseExport,
+      presentationSnapshot: createTimelinePresentationSnapshot(baseExport),
     });
     this.scheduleFill();
 

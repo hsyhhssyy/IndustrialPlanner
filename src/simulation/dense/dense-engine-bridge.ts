@@ -39,6 +39,7 @@ export interface DenseEngineBridge {
     readonly perfEnabled: boolean;
     readonly debugDataEnabled: boolean;
     readonly powerMode: "real" | "infinite";
+    readonly warehouseCapacity?: number | null;
     readonly powerConsumptionOverride: number | undefined;
     readonly presentationDeviceIds?: readonly string[];
     readonly operatingStatusDeviceIds?: readonly string[];
@@ -97,6 +98,7 @@ class LocalDenseEngineBridge implements DenseEngineBridge {
     readonly perfEnabled: boolean;
     readonly debugDataEnabled: boolean;
     readonly powerMode: "real" | "infinite";
+    readonly warehouseCapacity?: number | null;
     readonly powerConsumptionOverride: number | undefined;
     readonly presentationDeviceIds?: readonly string[];
     readonly operatingStatusDeviceIds?: readonly string[];
@@ -111,6 +113,7 @@ class LocalDenseEngineBridge implements DenseEngineBridge {
       perfEnabled: options.perfEnabled,
       debugDataEnabled: options.debugDataEnabled,
       powerMode: options.powerMode,
+      warehouseCapacity: options.warehouseCapacity,
       powerConsumptionOverride: options.powerConsumptionOverride,
       ...(options.presentationDeviceIds === undefined
         ? {}
@@ -266,6 +269,7 @@ class BrowserDenseEngineBridge implements DenseEngineBridge {
     readonly perfEnabled: boolean;
     readonly debugDataEnabled: boolean;
     readonly powerMode: "real" | "infinite";
+    readonly warehouseCapacity?: number | null;
     readonly powerConsumptionOverride: number | undefined;
     readonly presentationDeviceIds?: readonly string[];
     readonly operatingStatusDeviceIds?: readonly string[];
@@ -281,6 +285,7 @@ class BrowserDenseEngineBridge implements DenseEngineBridge {
       perfEnabled: options.perfEnabled,
       debugDataEnabled: options.debugDataEnabled,
       powerMode: options.powerMode,
+      warehouseCapacity: options.warehouseCapacity,
       powerConsumptionOverride: options.powerConsumptionOverride,
       ...(options.presentationDeviceIds === undefined
         ? {}

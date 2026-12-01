@@ -161,13 +161,18 @@ export function createAppHost(
         return !embedded && regionalSimulationUiState.experimentalEnabled
           && regionalSettings.multiBaseEnabled;
       }
+      if (property === "warehouseCapacityEnabledByRegion") {
+        return regionalSettings.asset.warehouseCapacityEnabledByRegion;
+      }
       return Reflect.get(target, property, receiver);
     },
     has(target, property) {
-      return property === "regionalMultiBaseEnabled" || Reflect.has(target, property);
+      return property === "regionalMultiBaseEnabled"
+        || property === "warehouseCapacityEnabledByRegion"
+        || Reflect.has(target, property);
     },
     ownKeys(target) {
-      return [...Reflect.ownKeys(target), "regionalMultiBaseEnabled"];
+      return [...Reflect.ownKeys(target), "regionalMultiBaseEnabled", "warehouseCapacityEnabledByRegion"];
     },
     getOwnPropertyDescriptor(target, property) {
       if (property === "regionalMultiBaseEnabled") {
@@ -176,6 +181,14 @@ export function createAppHost(
           enumerable: true,
           value: !embedded && regionalSimulationUiState.experimentalEnabled
             && regionalSettings.multiBaseEnabled,
+          writable: false,
+        };
+      }
+      if (property === "warehouseCapacityEnabledByRegion") {
+        return {
+          configurable: true,
+          enumerable: true,
+          value: regionalSettings.asset.warehouseCapacityEnabledByRegion,
           writable: false,
         };
       }

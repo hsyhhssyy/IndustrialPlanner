@@ -59,6 +59,7 @@ import { subscribeToStorageChanges } from "@/shared/storage/storage-change-event
 // Original code:
 // import type { RegionalDarkPipeLink } from "@/shared/dark-pipe-link";
 
+import { getRegionalWarehouseItemCapacity } from "@/shared/regional-warehouse-capacity";
 import {
   cloneRegionalSettingsAsset,
   createDefaultRegionalSettingsAsset,
@@ -381,6 +382,25 @@ export class RegionalSettingsController {
     this.asset = {
       ...cloneRegionalSettingsAsset(this.asset),
       multiBaseEnabled: enabled,
+    };
+    this.queuePersist();
+  }
+
+  public setWarehouseCapacityEnabled(regionTag: string, enabled: boolean): void {
+    if (
+      getRegionalWarehouseItemCapacity(regionTag) === null
+      || (this.asset.warehouseCapacityEnabledByRegion[regionTag] === true) === enabled
+    ) {
+      return;
+    }
+
+    const next = cloneRegionalSettingsAsset(this.asset);
+    this.asset = {
+      ...next,
+      warehouseCapacityEnabledByRegion: {
+        ...next.warehouseCapacityEnabledByRegion,
+        [regionTag]: enabled,
+      },
     };
     this.queuePersist();
   }

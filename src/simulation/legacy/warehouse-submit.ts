@@ -1,6 +1,6 @@
 import type { CompiledSimulationTopology, RegionalWarehouseWriteContext } from "../contracts";
 import type { SimulationMutableRuntimeState } from "./runtime-state";
-import { resolveStorageSlotId } from "./runtime-slot-access";
+import { getRemainingCapacity, resolveStorageSlotId } from "./runtime-slot-access";
 import { SIMULATION_MODE } from "@/domain/shared/simulation-mode";
 
 /**
@@ -42,8 +42,7 @@ export function submitSlotsToWarehouse(
       const warehouseSlot = state.persistent.slots[warehouseStorageSlotId];
       if (warehouseSlot === undefined) continue;
 
-      const warehouseCap = topology.slots[warehouseSlotId]?.capacity ?? Number.MAX_SAFE_INTEGER;
-      const remainingCap = Math.max(0, warehouseCap - (warehouseSlot.count ?? 0));
+      const remainingCap = getRemainingCapacity(topology, state, warehouseSlotId);
       if (remainingCap <= 0) continue;
 
       // 部分提交：min(本地数量, 仓库剩余容量)

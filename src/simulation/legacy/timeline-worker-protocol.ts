@@ -18,6 +18,8 @@ export type TimelineWorkerRequest =
       readonly requestId: number;
       readonly runtimeExport: SimulationRuntimeExport;
       readonly startTimelineTickNumber: number;
+      /** 库存等运行时操作可能落在时间轴采样点之间，从实际改动刻推进到此采样点。 */
+      readonly startStandardTickNumber?: number;
       readonly retainedFromTimelineTickNumber?: number;
       readonly targetTimelineTickNumber?: number;
       readonly capacityTimelineTicks: number;

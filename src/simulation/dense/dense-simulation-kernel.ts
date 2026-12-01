@@ -148,6 +148,7 @@ export interface DenseKernelCheckpoint {
   readonly admissionPastWindowCounts: readonly (readonly number[])[];
   readonly admissionMoveTicks: readonly (readonly number[])[];
   readonly powerMode: "real" | "infinite";
+  readonly warehouseCapacity: number | null;
   readonly powerConsumptionOverride: number | undefined;
   readonly baseBatteryJoules: number;
   readonly nextRecipeRunId: number;
@@ -273,6 +274,7 @@ export class DenseSimulationKernel {
   private currentTickConsumed = new Map<number, number>();
   private activeEnvironments: readonly RuntimeEnvironmentSnapshot[] = [];
   private powerMode: "real" | "infinite" = "infinite";
+  private warehouseCapacity: number | null = null;
   private powerConsumptionOverride: number | undefined;
   private currentPowerGenerationValue = BASE_POWER_GENERATION_KW;
   private effectivePowerGeneration = BASE_POWER_GENERATION_KW;
@@ -463,6 +465,58 @@ export class DenseSimulationKernel {
     return this.powerConsumptionOverride ?? this.topology.totalPowerDemand;
   }
 
+  public setWarehouseCapacity(capacity: number | null): boolean {
+    if (capacity !== null && (!Number.isSafeInteger(capacity) || capacity <= 0)) {
+      throw new Error(`Dense warehouse capacity is invalid: ${capacity}.`);
+    }
+    if (this.warehouseCapacity === capacity) return false;
+    this.warehouseCapacity = capacity;
+    if (capacity !== null) {
+      for (let itemIndex = 0; itemIndex < this.warehouseSlotIndexesByItemIndex.length; itemIndex += 1) {
+        const slotIndex = this.warehouseSlotIndexesByItemIndex[itemIndex]!;
+        if (slotIndex === DENSE_INDEX_NONE || this.state.resolveEffectiveIgnoreStock(slotIndex)) continue;
+        const storageIndex = this.layout.slotStorageIndexes[slotIndex]!;
+        if (this.state.slotCounts[storageIndex]! > capacity) {
+          this.replaceWarehouseItemCount(slotIndex, itemIndex, capacity);
+        }
+      }
+    }
+    this.updateDeviceBlockStates();
+    return true;
+  }
+
+  public setWarehouseItemStock(itemId: string, target: "full" | "empty"): boolean {
+    const itemIndex = this.lookup.itemIndexById.get(itemId);
+    if (this.warehouseCapacity === null || itemIndex === undefined) return false;
+    const slotIndex = this.warehouseSlotIndexesByItemIndex[itemIndex]!;
+    if (slotIndex === DENSE_INDEX_NONE || this.state.resolveEffectiveIgnoreStock(slotIndex)) return false;
+    this.replaceWarehouseItemCount(slotIndex, itemIndex, target === "full" ? this.warehouseCapacity : 0);
+    this.updateDeviceBlockStates();
+    return true;
+  }
+
+  private replaceWarehouseItemCount(slotIndex: number, itemIndex: number, count: number): void {
+    const storageIndex = this.layout.slotStorageIndexes[slotIndex]!;
+    if (this.state.slotCounts[storageIndex] === count) return;
+    if (this.state.slotReserved[storageIndex]! > count) {
+      for (const channel of this.recipePrograms.channels) {
+        if (this.state.slotReserved[storageIndex]! <= count) break;
+        if (this.channelReservations[channel.index]?.some((reservation) =>
+          !reservation.ignoreStock && this.layout.slotStorageIndexes[reservation.slotIndex] === storageIndex
+        )) {
+          this.cancelChannelRecipe(channel.index);
+        }
+      }
+    }
+    this.state.writeSlot(slotIndex, {
+      itemIndex: count > 0 ? itemIndex : DENSE_INDEX_NONE,
+      count,
+      reserved: this.state.slotReserved[storageIndex]!,
+      ignoreStock: false,
+    });
+    this.refreshTransportComponentForSlot(slotIndex);
+  }
+
   public setPowerMode(powerMode: "real" | "infinite"): void {
     this.powerMode = powerMode;
     this.refreshPowerState(false);
@@ -598,6 +652,7 @@ export class DenseSimulationKernel {
       admissionPastWindowCounts: this.admission.pastWindowCounts.map((counts) => [...counts]),
       admissionMoveTicks: this.admission.moveTicks.map((ticks) => [...ticks]),
       powerMode: this.powerMode,
+      warehouseCapacity: this.warehouseCapacity,
       powerConsumptionOverride: this.powerConsumptionOverride,
       baseBatteryJoules: this.baseBatteryJoulesValue,
       nextRecipeRunId: this.nextRecipeRunId,
@@ -647,6 +702,7 @@ export class DenseSimulationKernel {
       this.admission.moveTicks[index] = [...(checkpoint.admissionMoveTicks[index] ?? [])];
     }
     this.powerMode = checkpoint.powerMode;
+    this.warehouseCapacity = checkpoint.warehouseCapacity ?? null;
     this.powerConsumptionOverride = checkpoint.powerConsumptionOverride;
     this.baseBatteryJoulesValue = checkpoint.baseBatteryJoules;
     this.nextRecipeRunId = checkpoint.nextRecipeRunId;
@@ -1191,8 +1247,9 @@ export class DenseSimulationKernel {
       if (warehouseSlotIndex === DENSE_INDEX_NONE) {
         continue;
       }
-      this.state.produce(warehouseSlotIndex, itemIndex, amount);
-      this.recordWarehouseStat(this.currentTickProduced, itemIndex, amount);
+      const acceptedAmount = Math.min(amount, this.getRemainingCapacity(warehouseSlotIndex));
+      this.state.produce(warehouseSlotIndex, itemIndex, acceptedAmount);
+      this.recordWarehouseStat(this.currentTickProduced, itemIndex, acceptedAmount);
     }
   }
 
@@ -1524,7 +1581,7 @@ export class DenseSimulationKernel {
         const storage = this.layout.slotStorageIndexes[slotIndex]!;
         const amount = this.cultivation.outputAmount(this.layout.dictionary.deviceIds[channel.deviceIndex]!, output.amount);
         const count = this.readVirtualCount(storage, virtualCounts) + amount;
-        if (count > this.layout.slotCapacities[slotIndex]!) return null;
+        if (count > this.resolveSlotCapacity(slotIndex, storage)) return null;
         virtualCounts.set(storage, count);
         placements.push({ slotIndex, itemIndex: output.value, amount });
       }
@@ -2191,13 +2248,27 @@ export class DenseSimulationKernel {
       || this.state.componentItemIndexes[componentIndex] === itemIndex;
   }
 
+  private resolveWarehouseCapacityForStorage(storageIndex: number): number | null {
+    if (this.warehouseCapacity === null) return null;
+    const itemIndex = this.warehouseItemIndexesByStorageIndex[storageIndex]!;
+    if (itemIndex === DENSE_INDEX_NONE) return null;
+    const warehouseSlot = this.warehouseSlotIndexesByItemIndex[itemIndex]!;
+    return this.state.resolveEffectiveIgnoreStock(warehouseSlot) ? null : this.warehouseCapacity;
+  }
+
+  private resolveSlotCapacity(slotIndex: number, storageIndex: number): number {
+    const compiledCapacity = this.layout.slotCapacities[slotIndex]!;
+    const warehouseCapacity = this.resolveWarehouseCapacityForStorage(storageIndex);
+    return warehouseCapacity === null ? compiledCapacity : Math.min(compiledCapacity, warehouseCapacity);
+  }
+
   private getRemainingCapacity(slotIndex: number): number {
     const storageIndex = this.layout.slotStorageIndexes[slotIndex]!;
     const groupIndex = this.layout.slotCapacityGroupIndexes[storageIndex]!;
     if (groupIndex === DENSE_INDEX_NONE) {
       return Math.max(
         0,
-        this.layout.slotCapacities[slotIndex]! - this.state.slotCounts[storageIndex]!,
+        this.resolveSlotCapacity(slotIndex, storageIndex) - this.state.slotCounts[storageIndex]!,
       );
     }
     let occupied = 0;
@@ -2206,7 +2277,11 @@ export class DenseSimulationKernel {
     for (let offset = start; offset < end; offset += 1) {
       occupied += this.state.slotCounts[this.layout.capacityGroupSlotIndexes[offset]!]!;
     }
-    return Math.max(0, this.layout.capacityGroupLimits[groupIndex]! - occupied);
+    const warehouseCapacity = this.resolveWarehouseCapacityForStorage(storageIndex);
+    const groupRemaining = this.layout.capacityGroupLimits[groupIndex]! - occupied;
+    return Math.max(0, warehouseCapacity === null
+      ? groupRemaining
+      : Math.min(groupRemaining, warehouseCapacity - this.state.slotCounts[storageIndex]!));
   }
 
   private getVirtualRemainingCapacity(
@@ -2240,7 +2315,7 @@ export class DenseSimulationKernel {
     if (groupIndex === DENSE_INDEX_NONE) {
       return Math.max(
         0,
-        this.layout.slotCapacities[slotIndex]!
+        this.resolveSlotCapacity(slotIndex, storageIndex)
           - this.readVirtualCount(storageIndex, virtualCounts),
       );
     }
@@ -2253,7 +2328,11 @@ export class DenseSimulationKernel {
         virtualCounts,
       );
     }
-    return Math.max(0, this.layout.capacityGroupLimits[groupIndex]! - occupied);
+    const warehouseCapacity = this.resolveWarehouseCapacityForStorage(storageIndex);
+    const groupRemaining = this.layout.capacityGroupLimits[groupIndex]! - occupied;
+    return Math.max(0, warehouseCapacity === null
+      ? groupRemaining
+      : Math.min(groupRemaining, warehouseCapacity - this.readVirtualCount(storageIndex, virtualCounts)));
   }
 
   private readVirtualCount(
@@ -2387,7 +2466,7 @@ export class DenseSimulationKernel {
     const storageIndex = this.layout.slotStorageIndexes[slotIndex]!;
     const groupIndex = this.layout.slotCapacityGroupIndexes[storageIndex]!;
     if (groupIndex === DENSE_INDEX_NONE) {
-      return this.layout.slotCapacities[slotIndex]!;
+      return this.resolveSlotCapacity(slotIndex, storageIndex);
     }
     let occupiedByOtherSlots = 0;
     const start = this.layout.capacityGroupSlotOffsets[groupIndex]!;
@@ -2398,7 +2477,9 @@ export class DenseSimulationKernel {
         occupiedByOtherSlots += this.state.slotCounts[candidateStorageIndex]!;
       }
     }
-    return Math.max(0, this.layout.capacityGroupLimits[groupIndex]! - occupiedByOtherSlots);
+    const warehouseCapacity = this.resolveWarehouseCapacityForStorage(storageIndex);
+    const groupRemaining = this.layout.capacityGroupLimits[groupIndex]! - occupiedByOtherSlots;
+    return Math.max(0, warehouseCapacity === null ? groupRemaining : Math.min(groupRemaining, warehouseCapacity));
   }
 
   private cancelDeviceRecipes(deviceIndex: number): void {
@@ -3417,11 +3498,16 @@ export class DenseSimulationKernel {
         ) {
           continue;
         }
-        this.state.consume(slotIndex, itemIndex, count, false);
+        const submittedCount = Math.min(
+          count - this.state.slotReserved[storageIndex]!,
+          this.getRemainingCapacity(warehouseSlotIndex),
+        );
+        if (submittedCount <= 0) continue;
+        this.state.consume(slotIndex, itemIndex, submittedCount, false);
         if (this.regionalOptions === null) {
-          this.state.produce(warehouseSlotIndex, itemIndex, count);
+          this.state.produce(warehouseSlotIndex, itemIndex, submittedCount);
         } else {
-          this.recordRegionalDeposit(itemIndex, count);
+          this.recordRegionalDeposit(itemIndex, submittedCount);
         }
         this.refreshTransportComponentForSlot(slotIndex);
       }

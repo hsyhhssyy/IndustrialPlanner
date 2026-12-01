@@ -1043,6 +1043,15 @@
   gap: 6px;
 }
 
+.regional-warehouse-capacity-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  color: var(--text-1);
+  font-size: 0.75rem;
+}
+
 .regional-resources-actions button {
   display: inline-flex;
   align-items: center;
@@ -1895,6 +1904,10 @@
   grid-template-columns: minmax(180px, 1.5fr) minmax(86px, 0.6fr) minmax(86px, 0.6fr) minmax(72px, 0.46fr) 44px;
 }
 
+.warehouse-stats-table-dialog[data-stock-actions="enabled"] .warehouse-stats-row {
+  grid-template-columns: minmax(180px, 1.5fr) minmax(86px, 0.6fr) minmax(86px, 0.6fr) minmax(72px, 0.46fr) 120px;
+}
+
 .warehouse-stats-table[data-device-class="mobile"],
 .warehouse-stats-table[data-device-class="tablet"] {
   .warehouse-stats-row {
@@ -1992,6 +2005,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.warehouse-stats-row-actions {
+  display: flex;
+  justify-content: flex-start;
+  gap: 4px;
+  padding-inline: 8px;
+}
+
 .warehouse-stats-pin-button {
   display: inline-flex;
   align-items: center;
@@ -2004,6 +2024,11 @@
   border-radius: 8px;
   background: var(--surface-2);
   color: var(--text-2);
+}
+
+.warehouse-stats-table-dialog[data-stock-actions="enabled"] .warehouse-stats-pin-button {
+  width: 32px;
+  height: 32px;
 }
 
 .warehouse-stats-pin-button svg {

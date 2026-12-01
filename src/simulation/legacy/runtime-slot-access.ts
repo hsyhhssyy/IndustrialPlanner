@@ -265,15 +265,9 @@ export function findInputSlotForItem(options: {
     }
   }
 
-  const warehouseSinkSlotId = findWarehouseSinkTargetSlotForItem({
-    registry: options.registry,
-    topology: options.topology,
-    state: options.state,
-    node: options.node,
-    itemType: options.itemType,
-  });
-  if (warehouseSinkSlotId !== null) {
-    return warehouseSinkSlotId;
+  if (isWarehouseSinkInputNode(options.registry, options.topology, options.node)) {
+    // 入仓设备直接写仓库，满仓时向上游回压，不能占用设备本地槽位。
+    return findWarehouseSinkTargetSlotForItem(options);
   }
 
   const nodeState = options.state.transient.nodes[options.node.id];
@@ -315,13 +309,8 @@ function findWarehouseSinkTargetSlotForItem(options: {
   registry: RegistryContract;
   topology: CompiledSimulationTopology;
   state: SimulationMutableRuntimeState;
-  node: CompiledSimulationNode;
   itemType: string;
 }): string | null {
-  if (!isWarehouseSinkInputNode(options.registry, options.topology, options.node)) {
-    return null;
-  }
-
   const warehouseSlotId = findWarehouseSlotId(options.topology, options.itemType);
   if (warehouseSlotId === null) {
     return null;
@@ -402,7 +391,7 @@ function createDeviceStorageGroupKey(deviceId: string, storageSlotGroupId: strin
   return `${deviceId}\u0000${storageSlotGroupId}`;
 }
 
-function findWarehouseSlotId(
+export function findWarehouseSlotId(
   topology: CompiledSimulationTopology,
   itemType: string,
 ): string | null {
@@ -413,6 +402,65 @@ function findWarehouseSlotId(
 
   const warehouseSlotId = `${warehouseDevice.id}/node:warehouse/slot:${itemType}`;
   return topology.slots[warehouseSlotId] === undefined ? null : warehouseSlotId;
+}
+
+/** 将当前上限应用到普通仓库，并报告是否有库存被截断。 */
+export function applyWarehouseCapacity(
+  topology: CompiledSimulationTopology,
+  state: SimulationMutableRuntimeState,
+  capacity: number | null,
+): boolean {
+  state.warehouseCapacity = capacity;
+  if (capacity === null) return false;
+
+  const reducedStockSlots: string[] = [];
+  const warehouse = Object.values(topology.devices).find((device) => device.definitionId === "warehouse");
+  for (const nodeId of warehouse?.nodeIds ?? []) {
+    for (const slotId of topology.nodes[nodeId]?.slotIds ?? []) {
+      const storageSlotId = resolveStorageSlotId(state, slotId);
+      const slotState = state.persistent.slots[storageSlotId];
+      if (slotState !== undefined && slotState.count > capacity
+        && !resolveEffectiveIgnoreStock(topology, state, slotId)) {
+        slotState.count = capacity;
+        reducedStockSlots.push(storageSlotId);
+      }
+    }
+  }
+  reconcileWarehouseReservations(state, reducedStockSlots);
+  return reducedStockSlots.length !== 0;
+}
+
+/** 丢弃因真实库存下降而无法兑现的配方预留，保留仍有货可取的配方。 */
+export function reconcileWarehouseReservations(
+  state: SimulationMutableRuntimeState,
+  reducedStockSlots: readonly string[],
+): void {
+  const available = new Map<string, number>();
+  for (const storageSlotId of reducedStockSlots) {
+    const count = state.persistent.slots[storageSlotId]?.count ?? 0;
+    if (getReservedAmount(state, storageSlotId) > count) available.set(storageSlotId, count);
+  }
+  if (available.size === 0) return;
+
+  for (const device of Object.values(state.persistent.devices)) {
+    for (const [channelId, recipe] of Object.entries(device.channelRecipes)) {
+      if (recipe === null) continue;
+      const overlap = new Map<string, number>();
+      for (const reservation of recipe.reservations) {
+        if (!reservation.ignoreStock && available.has(reservation.slotId)) {
+          overlap.set(reservation.slotId, (overlap.get(reservation.slotId) ?? 0) + reservation.amount);
+        }
+      }
+      if ([...overlap].some(([slotId, count]) => count > (available.get(slotId) ?? 0))) {
+        adjustReservedAmounts(state, recipe.reservations, -1);
+        device.channelRecipes[channelId] = null;
+        continue;
+      }
+      for (const [slotId, count] of overlap) {
+        available.set(slotId, (available.get(slotId) ?? 0) - count);
+      }
+    }
+  }
 }
 
 export function findOutputSlotForItem(options: {
@@ -1520,10 +1568,22 @@ export function getRemainingCapacity(
   if (slot === undefined) {
     return 0;
   }
+  const storageSlotId = resolveStorageSlotId(state, slotId);
+  const stockCount = state.persistent.slots[storageSlotId]?.count ?? 0;
+  const warehouseCapacity = isWarehouseStorageSlotId(topology, storageSlotId)
+    ? resolveEffectiveIgnoreStock(topology, state, storageSlotId)
+      ? Number.POSITIVE_INFINITY
+      : state.warehouseCapacity ?? null
+    : null;
+  const warehouseRemaining = warehouseCapacity === null
+    ? Number.POSITIVE_INFINITY
+    : Math.max(0, warehouseCapacity - stockCount);
+  const viewCapacity = slotId === storageSlotId && warehouseCapacity !== null
+    ? warehouseCapacity
+    : slot.capacity;
   const sharedSlotIds = state.persistent.sharedCapacitySlotIdsBySlotId[slotId];
   if (sharedSlotIds === undefined) {
-    const storageSlotId = resolveStorageSlotId(state, slotId);
-    return Math.max(0, slot.capacity - (state.persistent.slots[storageSlotId]?.count ?? 0));
+    return Math.min(warehouseRemaining, Math.max(0, viewCapacity - stockCount));
   }
 
   const visitedStorageSlotIds = new Set<string>();
@@ -1537,7 +1597,8 @@ export function getRemainingCapacity(
     occupiedCount += state.persistent.slots[storageSlotId]?.count ?? 0;
   }
 
-  return Math.max(0, (state.persistent.sharedCapacityLimitBySlotId[slotId] ?? slot.capacity) - occupiedCount);
+  return Math.min(warehouseRemaining,
+    Math.max(0, (state.persistent.sharedCapacityLimitBySlotId[slotId] ?? viewCapacity) - occupiedCount));
 }
 
 function slotCanHold(

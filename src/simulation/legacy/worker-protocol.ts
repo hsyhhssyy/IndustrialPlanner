@@ -22,6 +22,10 @@ import type {
   SimulationRuntimeSlotPatch,
 } from "@/domain/simulation/types/simulation-types";
 
+export type WarehouseRuntimeChange =
+  | { readonly kind: "capacity"; readonly capacity: number | null }
+  | { readonly kind: "item-stock"; readonly itemId: string; readonly target: "full" | "empty" };
+
 export type SimulationWorkerRequest =
   | {
       readonly type: "load-topology";
@@ -37,6 +41,7 @@ export type SimulationWorkerRequest =
       readonly powerMode?: "real" | "infinite";
       /** 属性存在时覆盖 Worker 当前耗电设置；值为 undefined 表示清除覆盖。 */
       readonly powerConsumptionOverride?: number;
+      readonly warehouseCapacity?: number | null;
     }
   | {
       readonly type: "get-tick-snapshot";
@@ -84,6 +89,12 @@ export type SimulationWorkerRequest =
       readonly type: "patch-runtime-slot";
       readonly requestId: number;
       readonly patch: SimulationRuntimeSlotPatch;
+    }
+  | {
+      readonly type: "update-warehouse";
+      readonly requestId: number;
+      readonly change: WarehouseRuntimeChange;
+      readonly tickNumber: number;
     }
   | {
       readonly type: "reset-admission-counter";
@@ -211,6 +222,12 @@ export type SimulationWorkerResponse =
   | {
       readonly type: "runtime-slot-patched";
       readonly requestId: number;
+      readonly status: SimulationRuntimeStatus;
+    }
+  | {
+      readonly type: "warehouse-updated";
+      readonly requestId: number;
+      readonly currentTick: RuntimeTickSnapshot | null;
       readonly status: SimulationRuntimeStatus;
     }
   | {

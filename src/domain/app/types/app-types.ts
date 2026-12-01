@@ -8,6 +8,7 @@ export interface AppSettings {
   readonly themeId: AppThemeId;
   /** 用户为下一次受支持的仿真会话选择“同时运行所有基地”。 */
   readonly regionalMultiBaseEnabled: boolean;
+  readonly warehouseCapacityEnabledByRegion: Readonly<Record<string, boolean>>;
   // AI-REMOVED 2026-09-10:
   // Reason: 操作模式总开关已废弃，不再保留关闭分支
   // Trigger: 用户要求彻底移除 hypergryphOperationMode。

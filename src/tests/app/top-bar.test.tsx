@@ -143,6 +143,7 @@ function attachSimulationStub(
       stop,
       setSimulationSpeed,
       advancePlaybackByDeltaMs: vi.fn(async () => {}),
+      setWarehouseItemStock: vi.fn(async () => {}),
       patchRuntimeSlot: vi.fn(async () => {}),
       resetAdmissionCounter: vi.fn(async () => {}),
       enableTimeline: vi.fn(async () => {}),

@@ -7,11 +7,11 @@ import type {
 
 import type { CompiledSimulationTopology, SimulationTopologyMigration } from "../contracts";
 import type { SimulationRuntimeExport } from "./runtime-export";
-import type { SimulationWorkerResponse } from "./worker-protocol";
+import type { SimulationWorkerResponse, WarehouseRuntimeChange } from "./worker-protocol";
 import type { TimelineWorkerResponse } from "./timeline-worker-protocol";
 
 export interface SimulationWorkerBridge {
-  loadTopology(topology: CompiledSimulationTopology, migration?: SimulationTopologyMigration, perfEnabled?: boolean, simulationSpeed?: number, debugDataEnabled?: boolean, powerMode?: "real" | "infinite", powerConsumptionOverride?: number): Promise<Extract<
+  loadTopology(topology: CompiledSimulationTopology, migration?: SimulationTopologyMigration, perfEnabled?: boolean, simulationSpeed?: number, debugDataEnabled?: boolean, powerMode?: "real" | "infinite", powerConsumptionOverride?: number, warehouseCapacity?: number | null): Promise<Extract<
     SimulationWorkerResponse,
     { readonly type: "topology-loaded" }
   >>;
@@ -51,6 +51,10 @@ export interface SimulationWorkerBridge {
     SimulationWorkerResponse,
     { readonly type: "runtime-slot-patched" }
   >>;
+  updateWarehouse(change: WarehouseRuntimeChange, tickNumber: number): Promise<Extract<
+    SimulationWorkerResponse,
+    { readonly type: "warehouse-updated" }
+  >>;
   resetAdmissionCounter(reset: SimulationAdmissionCounterReset): Promise<Extract<
     SimulationWorkerResponse,
     { readonly type: "admission-counter-reset" }
@@ -74,6 +78,7 @@ export interface TimelineWorkerBridge {
   loadTimeline(options: {
     runtimeExport: SimulationRuntimeExport;
     startTimelineTickNumber: number;
+    startStandardTickNumber?: number;
     retainedFromTimelineTickNumber?: number;
     targetTimelineTickNumber?: number;
     capacityTimelineTicks: number;

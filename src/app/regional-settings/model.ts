@@ -1,4 +1,5 @@
 import type { ItemDefinition } from "@/domain/registry/types/item-definition";
+import { getRegionalWarehouseItemCapacity } from "@/shared/regional-warehouse-capacity";
 import {
   createRegionalDarkPipeLink,
   type RegionalDarkPipeEndpoint,
@@ -24,6 +25,7 @@ export interface RegionalResourceConfig {
 export interface RegionalSettingsAsset {
   readonly schemaVersion: typeof REGIONAL_SETTINGS_SCHEMA_VERSION;
   readonly multiBaseEnabled: boolean;
+  readonly warehouseCapacityEnabledByRegion: Readonly<Record<string, boolean>>;
   readonly regions: Readonly<Record<string, RegionalResourceConfig>>;
   readonly darkPipeLinks: readonly RegionalDarkPipeLink[];
 }
@@ -32,6 +34,7 @@ export function createDefaultRegionalSettingsAsset(): RegionalSettingsAsset {
   return {
     schemaVersion: REGIONAL_SETTINGS_SCHEMA_VERSION,
     multiBaseEnabled: false,
+    warehouseCapacityEnabledByRegion: {},
     regions: {},
     darkPipeLinks: [],
   };
@@ -97,6 +100,13 @@ export function normalizeRegionalSettingsAsset(
   const configurableItemIds = new Set(
     resolveConfigurableRegionalResourceItems(itemDefinitions).map((item) => item.id),
   );
+  const rawWarehouseCapacitySettings = value.warehouseCapacityEnabledByRegion;
+  const warehouseCapacityEnabledByRegion = Object.fromEntries(
+    isRecord(rawWarehouseCapacitySettings)
+      ? Object.entries(rawWarehouseCapacitySettings).filter(([tag, enabled]) =>
+          getRegionalWarehouseItemCapacity(tag) !== null && typeof enabled === "boolean")
+      : [],
+  );
   const regionsValue = isRecord(value.regions) ? value.regions : {};
   const regions: Record<string, RegionalResourceConfig> = {};
 
@@ -122,6 +132,7 @@ export function normalizeRegionalSettingsAsset(
   return {
     schemaVersion: REGIONAL_SETTINGS_SCHEMA_VERSION,
     multiBaseEnabled: value.multiBaseEnabled === true,
+    warehouseCapacityEnabledByRegion,
     regions: Object.fromEntries(
       Object.entries(regions).sort(([left], [right]) => left.localeCompare(right)),
     ),
@@ -137,6 +148,7 @@ export function cloneRegionalSettingsAsset(
   return {
     schemaVersion: REGIONAL_SETTINGS_SCHEMA_VERSION,
     multiBaseEnabled: asset.multiBaseEnabled,
+    warehouseCapacityEnabledByRegion: { ...asset.warehouseCapacityEnabledByRegion },
     regions: Object.fromEntries(
       Object.entries(asset.regions).map(([regionTag, config]) => [
         regionTag,

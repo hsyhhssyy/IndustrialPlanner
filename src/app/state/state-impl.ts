@@ -71,7 +71,7 @@ export function resolveLeftDockWidthForScreenProfile(
   return clampLeftDockWidth(width);
 }
 
-export interface AppSettingsReadWrite extends Omit<AppSettings, "regionalMultiBaseEnabled"> {
+export interface AppSettingsReadWrite extends Omit<AppSettings, "regionalMultiBaseEnabled" | "warehouseCapacityEnabledByRegion"> {
   locale: AppLocale;
   themeId: AppThemeId;
   // 2026-05-26: 该字段当前无特殊作用，始终为 true；未来会修改其语义或移除。

@@ -15,6 +15,7 @@ import {
 import { NumberInput } from "@/app/shell/shared/number-input";
 import { OverlayStackLayer } from "@/app/shell/shared/overlay-stack";
 import { cm } from "@/app/shell/shared/css-module-class";
+import { getRegionalWarehouseItemCapacity } from "@/shared/regional-warehouse-capacity";
 import { createItemIconAssetUrl } from "@/shared/browser/public-asset-url";
 import LucideInfinity from "~icons/lucide/infinity";
 import LucidePackageOpen from "~icons/lucide/package-open";
@@ -113,6 +114,16 @@ export const RegionalResourcesCard = observer(function RegionalResourcesCard({
           <span className={cm(styles, "regional-resources-region")}>{regionTag}</span>
         </div>
         <div className={cm(styles, "regional-resources-actions")}>
+          {getRegionalWarehouseItemCapacity(regionTag) !== null ? (
+            <label className={cm(styles, "regional-warehouse-capacity-control")}>
+              <input
+                checked={appHost.state.settings.warehouseCapacityEnabledByRegion[regionTag] === true}
+                onChange={(event) => controller.setWarehouseCapacityEnabled(regionTag, event.currentTarget.checked)}
+                type="checkbox"
+              />
+              {t("regionalResources.warehouseCapacityEnabled")}
+            </label>
+          ) : null}
           <button
             disabled={disabled}
             onClick={() => setProfileDialogOpen(true)}

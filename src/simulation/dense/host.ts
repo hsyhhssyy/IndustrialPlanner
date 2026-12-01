@@ -9,7 +9,8 @@ import {
   resolveDarkPipeStatusSourceByDeviceId,
 } from "@/simulation/projection";
 import { registerSimulationSnapshotReader } from "../testkit";
-import { action, runInAction } from "mobx";
+import { action, comparer, reaction, runInAction } from "mobx";
+import { resolveWarehouseCapacity } from "../environment";
 
 import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import type { WorldDocument, WorldEntity } from "@/domain/document/world-document";
@@ -243,6 +244,15 @@ export function createDenseSimulationHost(
   };
   disposers.push(registerSimulationSnapshotReader(host, () => controller.currentProjection?.materializeSnapshot() ?? null));
   workspace.simulation = host;
+  disposers.push(reaction(
+    () => Object.entries(workspace.app?.state.settings.warehouseCapacityEnabledByRegion ?? {}),
+    () => {
+      void controller.refreshWarehouseCapacity().catch((error: unknown) => {
+        logger.warn("Dense warehouse capacity update failed.", { error });
+      });
+    },
+    { equals: comparer.structural },
+  ));
   const documentStore = workspace.editor?.document;
   if (documentStore !== undefined) {
     disposers.push(createSnapshotSelector(documentStore, selectDocumentSimulation, shallowSnapshotEqual).subscribe(() => {
@@ -302,6 +312,7 @@ class DenseSimulationController implements SimulationAction, SimulationInternalA
   private pendingPlaybackPerformanceTicks = 0;
   private runtimeRetainedStateCount = 0;
   private primaryTickNumber = 0;
+  private warehouseCapacity: number | null = null;
   private timelineBufferedThroughTick = 0;
   private compiledDocument: WorldDocument | null = null;
   private sourceDocumentSignature: string | null = null;
@@ -576,6 +587,35 @@ class DenseSimulationController implements SimulationAction, SimulationInternalA
     await this.playbackAdvanceInFlight.catch(() => undefined);
   };
 
+  public refreshWarehouseCapacity(): Promise<void> {
+    return this.enqueueDenseRuntimeTransition(async () => {
+      if (this.playbackAdvanceInFlight !== null) await this.playbackAdvanceInFlight;
+      const baseId = this.activeTopologySource?.presentationDocument?.baseId;
+      if (baseId === undefined || this.projection === null) return;
+      const capacity = resolveWarehouseCapacity(this.workspace, baseId);
+      if (capacity === this.warehouseCapacity) return;
+      await this.applyWarehouseCommand({ type: "set-warehouse-capacity", capacity });
+      this.warehouseCapacity = capacity;
+    });
+  }
+
+  public readonly setWarehouseItemStock: SimulationContract["actions"]["setWarehouseItemStock"] = (itemId, target) => {
+    return this.enqueueDenseRuntimeTransition(async () => {
+      if (this.playbackAdvanceInFlight !== null) await this.playbackAdvanceInFlight;
+      if (this.state.runningState !== "start" || this.projection === null || this.warehouseCapacity === null) return;
+      await this.applyWarehouseCommand({ type: "set-warehouse-item-stock", itemId, target });
+    });
+  };
+
+  private async applyWarehouseCommand(command: Parameters<DenseEngineBridge["sendCommands"]>[0][number]): Promise<void> {
+    const projection = this.projection;
+    const ack = await this.bridge.sendCommands([command]);
+    if (this.projection !== projection) return;
+    this.timelineBufferedThroughTick = ack.committedTickNumber;
+    await this.restorePrimaryProjection();
+    if (this.state.timeline.enabled) await this.ensureTimelineBuffer();
+  }
+
   public readonly patchRuntimeSlot: SimulationContract["actions"]["patchRuntimeSlot"] = async (patch) => {
     if (this.state.runningState === "stop" || this.projection === null) return;
     const activeTopologyRefresh = this.topologyRefreshQueue;
@@ -836,6 +876,7 @@ class DenseSimulationController implements SimulationAction, SimulationInternalA
       try {
         initialized = await this.initializeDenseTopology({
           document: executionDocument,
+          baseId: presentationDocument.baseId,
           topology: executionTopology,
           presentationIdentity,
           migration: migration ?? undefined,
@@ -852,9 +893,13 @@ class DenseSimulationController implements SimulationAction, SimulationInternalA
         });
         initialized = await this.initializeDenseTopology({
           document: executionDocument,
+          baseId: presentationDocument.baseId,
           topology: executionTopology,
           presentationIdentity,
         });
+      }
+      if (!migrationApplied && this.state.runningState === "start") {
+        await this.bridge.sendCommands([{ type: "start" }]);
       }
       const { identity: session, response } = initialized;
       const projection = new DenseProjectionStore(
@@ -948,6 +993,7 @@ class DenseSimulationController implements SimulationAction, SimulationInternalA
 
   private async initializeDenseTopology(options: {
     readonly document: WorldDocument;
+    readonly baseId: string;
     readonly topology: CompiledSimulationTopology;
     readonly presentationIdentity?: DensePresentationIdentity;
     readonly operatingStatusDeviceIds?: readonly string[];
@@ -962,9 +1008,11 @@ class DenseSimulationController implements SimulationAction, SimulationInternalA
       topologyVersion: this.topologyVersion,
     } as const;
     nextDenseSessionId += 1;
+    const warehouseCapacity = resolveWarehouseCapacity(this.workspace, options.baseId);
     const response = await this.bridge.initialize({
       identity,
       topology: options.topology,
+      warehouseCapacity,
       perfEnabled: this.options.getPerfEnabled?.() ?? false,
       debugDataEnabled: this.options.getDebugDataEnabled?.() ?? false,
       powerMode: options.document.documentSettings.powerMode ?? "infinite",
@@ -979,6 +1027,7 @@ class DenseSimulationController implements SimulationAction, SimulationInternalA
         : { operatingStatusDeviceIds: options.operatingStatusDeviceIds }),
       ...(options.migration === undefined ? {} : { migration: options.migration }),
     });
+    this.warehouseCapacity = warehouseCapacity;
     return { identity, response };
   }
 
@@ -1378,6 +1427,7 @@ class DenseSimulationController implements SimulationAction, SimulationInternalA
       startStage = "initialize-worker";
       const initialized = await this.initializeDenseTopology({
         document: regionalDocument,
+        baseId: sourceDocument.baseId,
         topology: regionalTopology,
         presentationIdentity,
         operatingStatusDeviceIds,

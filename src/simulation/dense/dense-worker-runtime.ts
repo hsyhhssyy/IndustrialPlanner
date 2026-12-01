@@ -129,6 +129,7 @@ export class DenseWorkerRuntime {
       // Original code:
       // request.migration.previousDeviceIdByNextDeviceId,
     }
+    kernel.setWarehouseCapacity(request.warehouseCapacity ?? null);
     kernel.setPowerMode(request.powerMode);
     kernel.setPowerConsumptionOverride(request.powerConsumptionOverride);
     const emitter = new DenseFrameEmitter(
@@ -347,6 +348,16 @@ export class DenseWorkerRuntime {
       case "set-power-consumption-override":
         session.kernel.setPowerConsumptionOverride(command.powerConsumptionOverride);
         this.invalidateBufferedFuture(session);
+        return;
+      case "set-warehouse-capacity":
+        if (session.kernel.setWarehouseCapacity(command.capacity)) {
+          this.invalidateBufferedFuture(session);
+        }
+        return;
+      case "set-warehouse-item-stock":
+        if (session.runningState === "start" && session.kernel.setWarehouseItemStock(command.itemId, command.target)) {
+          this.invalidateBufferedFuture(session);
+        }
         return;
       case "patch-runtime-slot":
         session.kernel.patchRuntimeSlot(command.patch);

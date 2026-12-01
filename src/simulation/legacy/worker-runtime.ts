@@ -30,9 +30,10 @@ import type {
   SimulationTickSnapshotRangeResult,
   SimulationWorkerRequest,
   SimulationWorkerResponse,
+  WarehouseRuntimeChange,
 } from "./worker-protocol";
 
-import { createTickDebugData, createTickSnapshot } from "./create-tick-snapshot";
+import { createTickDebugData, createTickSnapshot, projectWarehouseStock } from "./create-tick-snapshot";
 import {
   canAdjustDynamicTickRateAtTick,
   resolveDynamicTickRateSwitchIntervalTicks,
@@ -46,12 +47,16 @@ import { settleRecipes } from "./stage-5-settle-recipes";
 import { startRecipes } from "./stage-7-start-recipes";
 import { applyBlockageAutoClearance } from "./blockage-auto-clearance";
 import {
+  applyWarehouseCapacity,
   consumeSelections,
+  findWarehouseSlotId,
   maintainTransportComponentDomains,
   rebuildExcludedItemTypesForTick,
   requireActiveItemDomain,
   getRemainingCapacity,
   getReservedAmount,
+  reconcileWarehouseReservations,
+  resolveEffectiveIgnoreStock,
   resolveStorageSlotId,
 } from "./runtime-slot-access";
 import { computeActiveGasDiffusions } from "./gas-diffusion";
@@ -384,7 +389,7 @@ export class SimulationWorkerRuntime {
           return {
             type: "topology-loaded",
             requestId: request.requestId,
-            result: this.loadTopology(request.topology, request.migration),
+            result: this.loadTopology(request.topology, request.migration, SIMULATION_MODE.singleBase, request.warehouseCapacity),
             status: this.getStatus(),
           };
         case "get-tick-snapshot":
@@ -446,6 +451,15 @@ export class SimulationWorkerRuntime {
             requestId: request.requestId,
             status: this.getStatus(),
           };
+        case "update-warehouse": {
+          const currentTick = this.updateWarehouse(request.change, request.tickNumber);
+          return {
+            type: "warehouse-updated",
+            requestId: request.requestId,
+            currentTick,
+            status: this.getStatus(),
+          };
+        }
         case "reset-admission-counter":
           this.resetAdmissionCounter(request.reset);
           return {
@@ -485,7 +499,9 @@ export class SimulationWorkerRuntime {
           return {
             type: "runtime-state-imported",
             requestId: request.requestId,
-            result: this.importRuntimeState(request.runtimeExport),
+            result: this.importRuntimeState(request.runtimeExport, {
+              warehouseCapacity: this.runtimeState?.warehouseCapacity,
+            }),
             status: this.getStatus(),
           };
         case "load-regional-topology":
@@ -637,6 +653,13 @@ export class SimulationWorkerRuntime {
           return {
             type: "runtime-slot-patched",
             requestId: request.requestId,
+            status,
+          };
+        case "update-warehouse":
+          return {
+            type: "warehouse-updated",
+            requestId: request.requestId,
+            currentTick: null,
             status,
           };
         case "reset-admission-counter":
@@ -802,7 +825,7 @@ export class SimulationWorkerRuntime {
 
   public importRuntimeState(
     runtimeExport: SimulationRuntimeExport,
-    options: { readonly scheduleBackgroundFill?: boolean } = {},
+    options: { readonly scheduleBackgroundFill?: boolean; readonly warehouseCapacity?: number | null } = {},
   ): SimulationTickSnapshotResult {
     if (this.fillTimerId !== null) {
       clearTimeout(this.fillTimerId);
@@ -812,6 +835,10 @@ export class SimulationWorkerRuntime {
     runtimeExport = migrateLegacyFurnaceExport(runtimeExport, this.registry);
     this.topology = runtimeExport.topology;
     this.runtimeState = cloneSimulationMutableRuntimeState(runtimeExport.runtimeState);
+    const warehouseCapacity = options.warehouseCapacity === undefined
+      ? this.runtimeState.warehouseCapacity ?? null
+      : options.warehouseCapacity;
+    const warehouseStockChanged = applyWarehouseCapacity(this.topology, this.runtimeState, warehouseCapacity);
     this.periodicEnvironment = this.createPeriodicEnvironment(this.topology, this.runtimeState);
     this.periodicEnvironment?.restore(this.runtimeState);
     this.powerMode = runtimeExport.powerMode;
@@ -822,7 +849,10 @@ export class SimulationWorkerRuntime {
     const tickNumber = this.runtimeState.tickNumber;
     // AI-CORRECTION 2026-07-17: 导入检查点时必须保留导出端已经计算完成的展示帧；runtimeState 的 transient
     // 可能为节省历史缓存而被裁剪，重新从它构帧会让当前 tick 的 transfers 等瞬态展示状态消失。
-    const snapshot = { ...runtimeExport.snapshot, periodicRegions: this.runtimeState.transient.periodicRegions };
+    const importedSnapshot = { ...runtimeExport.snapshot, periodicRegions: this.runtimeState.transient.periodicRegions };
+    const snapshot = warehouseStockChanged
+      ? projectWarehouseStock(this.topology, this.runtimeState, importedSnapshot)
+      : importedSnapshot;
     // AI-REMOVED 2026-07-17:
     // Reason: 从 runtimeState 重建导入帧会主动清空 transient，破坏检查点携带的精确展示语义。
     // Trigger: 平板端时间轴拖动停止并提交后，所有在途物品再次消失。
@@ -1100,6 +1130,57 @@ export class SimulationWorkerRuntime {
     this.scheduleBackgroundFill();
   }
 
+  private updateWarehouse(change: WarehouseRuntimeChange, tickNumber: number): RuntimeTickSnapshot | null {
+    const topology = this.topology;
+    const currentState = this.runtimeState;
+    if (topology?.simulationMode !== SIMULATION_MODE.singleBase || currentState === null || this.mode !== "running") {
+      return null;
+    }
+
+    const currentCapacity = currentState.warehouseCapacity ?? null;
+    if (change.kind === "capacity" && change.capacity === currentCapacity) return null;
+    if (change.kind === "item-stock" && currentCapacity === null) return null;
+
+    // 预取可能已经推进了后续帧。从已展示刻继续，重新计算该刻后的进出库。
+    const baseState = this.tickRuntimeStates.get(tickNumber)
+      ?? this.tickRuntimeStates.get(this.resolvePatchBaseTickNumber())
+      ?? currentState;
+    const snapshot = this.tickSnapshots.get(baseState.tickNumber)
+      ?? this.createSnapshotFromRuntimeState(baseState);
+    const nextState = cloneSimulationMutableRuntimeState(baseState);
+    if (change.kind === "capacity") {
+      applyWarehouseCapacity(topology, nextState, change.capacity);
+    } else {
+      const slotId = findWarehouseSlotId(topology, change.itemId);
+      if (slotId === null || resolveEffectiveIgnoreStock(topology, nextState, slotId)) return null;
+      const storageSlotId = resolveStorageSlotId(nextState, slotId);
+      const slot = nextState.persistent.slots[storageSlotId];
+      if (slot === undefined || currentCapacity === null) return null;
+      const count = change.target === "full" ? currentCapacity : 0;
+      const reducesStock = count < slot.count;
+      slot.itemType = change.itemId;
+      slot.count = count;
+      if (reducesStock) reconcileWarehouseReservations(nextState, [storageSlotId]);
+      nextState.warehouseCapacity = currentCapacity;
+    }
+
+    if (this.fillTimerId !== null) {
+      clearTimeout(this.fillTimerId);
+      this.fillTimerId = null;
+    }
+    this.runtimeState = nextState;
+    this.periodicEnvironment?.restore(nextState);
+    if (nextState.executionTickRate !== undefined) this.setDynamicTickRate(nextState.executionTickRate);
+    this.lastDynamicRateAdjustmentTick = null;
+    this.invalidateFrom(nextState.tickNumber);
+    this.lastRequestedTickNumber = nextState.tickNumber;
+    this.migrationAnchorTickNumber = nextState.tickNumber;
+    const projected = projectWarehouseStock(topology, nextState, snapshot);
+    this.cacheComputedTick(nextState.tickNumber, projected);
+    this.scheduleBackgroundFill();
+    return this.debugDataEnabled ? this.createDebugSnapshotReadModel(projected, nextState) : projected;
+  }
+
   private resolvePatchBaseTickNumber(): number {
     const requestedTickNumber = Math.max(0, Math.trunc(this.lastRequestedTickNumber));
     if (this.tickRuntimeStates.has(requestedTickNumber)) {
@@ -1140,6 +1221,7 @@ export class SimulationWorkerRuntime {
     topology: CompiledSimulationTopology,
     migration?: SimulationTopologyMigration,
     expectedSimulationMode: SimulationMode = SIMULATION_MODE.singleBase,
+    warehouseCapacity: number | null = null,
   ): SimulationStartResult {
     if (topology.simulationMode !== expectedSimulationMode) {
       return {
@@ -1219,6 +1301,7 @@ export class SimulationWorkerRuntime {
 
     this.topology = topology;
     this.runtimeState = nextRuntimeState;
+    applyWarehouseCapacity(topology, nextRuntimeState, warehouseCapacity);
     this.periodicEnvironment = this.createPeriodicEnvironment(topology, nextRuntimeState);
     this.periodicEnvironment?.restore(nextRuntimeState);
     this.tickSnapshots.clear();
@@ -2822,7 +2905,7 @@ function resetRuntimeRecipesAffectedByPatch(
 }
 
 function clampRuntimePatchCount(value: number, capacity: number): number {
-  const safeCapacity = Number.isFinite(capacity) ? Math.max(0, Math.trunc(capacity)) : 0;
+  const safeCapacity = Number.isNaN(capacity) ? 0 : Math.max(0, Math.trunc(capacity));
   const safeValue = Number.isFinite(value) ? Math.trunc(value) : 0;
   return Math.min(Math.max(safeValue, 0), safeCapacity);
 }

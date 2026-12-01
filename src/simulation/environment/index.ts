@@ -9,6 +9,7 @@ import type { CompiledSimulationTopology, RuntimeEnvironmentSnapshot } from "../
 export { compilePeriodicEnvironment, periodicEnvironmentTickAtTime, periodicEnvironmentTimeUnits } from "./compile-periodic-environment";
 export type { CompiledPeriodicEnvironment } from "./compile-periodic-environment";
 export type { PeriodicEnvironmentTransformation } from "./periodic-transformation";
+export { resolveWarehouseCapacity } from "./warehouse-capacity";
 export { settleRegionalRebuildingDepot } from "./regional-rebuilding-depot-settlement";
 
 export interface EnvironmentRecipeBinding {

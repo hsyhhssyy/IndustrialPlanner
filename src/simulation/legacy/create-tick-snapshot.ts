@@ -52,6 +52,31 @@ export function createTickSnapshot(
   };
 }
 
+/** 库存操作保留该刻已结算的传输与统计窗口，同时反映因库存不足而取消的配方。 */
+export function projectWarehouseStock(
+  topology: CompiledSimulationTopology,
+  state: SimulationMutableRuntimeState,
+  snapshot: RuntimeTickSnapshot,
+): RuntimeTickSnapshot {
+  const devices = { ...snapshot.devices };
+  for (const [deviceId, before] of Object.entries(snapshot.devices)) {
+    const recipes = state.persistent.devices[deviceId]?.channelRecipes;
+    if (recipes === undefined) continue;
+    const canceledChannels = Object.keys(before.channelRecipes).filter((channelId) =>
+      before.channelRecipes[channelId] !== null && recipes[channelId] === null);
+    if (canceledChannels.length === 0) continue;
+    const channelRecipes = { ...before.channelRecipes };
+    for (const channelId of canceledChannels) channelRecipes[channelId] = null;
+    devices[deviceId] = { ...before, channelRecipes, recipe: Object.values(channelRecipes).find((recipe) => recipe !== null) ?? null };
+  }
+  return {
+    ...snapshot,
+    devices,
+    slots: createSlotSnapshots(topology, state, buildReservedBySlot(state)),
+    warehouseStats: buildWarehouseStats(topology, state),
+  };
+}
+
 /**
  * 仅为实际展示的调试 tick 序列化完整内部帧。
  * 后台缓存快照始终不含 debugData，避免为每个预计算 tick 重复保存整份 topology。

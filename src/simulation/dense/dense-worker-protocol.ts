@@ -51,6 +51,8 @@ export type DenseWorkerCommand =
       //   readonly captureIntermediateFrames: boolean;
       // };
     }
+  | { readonly type: "set-warehouse-capacity"; readonly capacity: number | null }
+  | { readonly type: "set-warehouse-item-stock"; readonly itemId: string; readonly target: "full" | "empty" }
   | { readonly type: "patch-runtime-slot"; readonly patch: SimulationRuntimeSlotPatch }
   | { readonly type: "reset-admission-counter"; readonly reset: SimulationAdmissionCounterReset };
 
@@ -66,6 +68,7 @@ export type DenseWorkerRequest =
       readonly perfEnabled: boolean;
       readonly debugDataEnabled: boolean;
       readonly powerMode: "real" | "infinite";
+      readonly warehouseCapacity?: number | null;
       readonly powerConsumptionOverride: number | undefined;
       readonly presentationDeviceIds?: readonly string[];
       readonly operatingStatusDeviceIds?: readonly string[];

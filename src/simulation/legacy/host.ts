@@ -75,6 +75,15 @@ export function createLegacySimulationHost(
     ));
   }
 
+  disposers.push(reaction(
+    () => workspace.app?.state.settings.warehouseCapacityEnabledByRegion,
+    () => {
+      void actionImpl.syncWarehouseCapacity().catch((error: unknown) => {
+        console.error("[SimHost] Failed to synchronize warehouse capacity.", error);
+      });
+    },
+  ));
+
   const requestPausedCurrentTickDebugRefresh = (): void => {
     const currentTickNumber = presentation.tickNumber;
     if (

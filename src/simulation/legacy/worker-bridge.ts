@@ -10,6 +10,7 @@ import type {
   SimulationWorkerErrorNotification,
   SimulationWorkerRequest,
   SimulationWorkerResponse,
+  WarehouseRuntimeChange,
 } from "./worker-protocol";
 
 import type { CompiledSimulationTopology, SimulationTopologyMigration } from "../contracts";
@@ -74,7 +75,7 @@ class BrowserSimulationWorkerBridge implements SimulationWorkerBridge {
     });
   }
 
-  public loadTopology(topology: CompiledSimulationTopology, migration?: SimulationTopologyMigration, perfEnabled?: boolean, simulationSpeed?: number, debugDataEnabled?: boolean, powerMode?: "real" | "infinite", powerConsumptionOverride?: number): Promise<Extract<
+  public loadTopology(topology: CompiledSimulationTopology, migration?: SimulationTopologyMigration, perfEnabled?: boolean, simulationSpeed?: number, debugDataEnabled?: boolean, powerMode?: "real" | "infinite", powerConsumptionOverride?: number, warehouseCapacity?: number | null): Promise<Extract<
     SimulationWorkerResponse,
     { readonly type: "topology-loaded" }
   >> {
@@ -88,6 +89,7 @@ class BrowserSimulationWorkerBridge implements SimulationWorkerBridge {
       simulationSpeed,
       powerMode,
       powerConsumptionOverride,
+      warehouseCapacity,
     }, "topology-loaded");
   }
 
@@ -228,6 +230,18 @@ class BrowserSimulationWorkerBridge implements SimulationWorkerBridge {
     }, "power-mode-set");
   }
 
+  public updateWarehouse(change: WarehouseRuntimeChange, tickNumber: number): Promise<Extract<
+    SimulationWorkerResponse,
+    { readonly type: "warehouse-updated" }
+  >> {
+    return this.request({
+      type: "update-warehouse",
+      requestId: this.createRequestId(),
+      change,
+      tickNumber,
+    }, "warehouse-updated");
+  }
+
   public setPowerConsumptionOverride(powerConsumptionOverride: number | undefined): Promise<Extract<
     SimulationWorkerResponse,
     { readonly type: "power-consumption-override-set" }
@@ -287,7 +301,7 @@ class LocalSimulationWorkerBridge implements SimulationWorkerBridge {
     this.runtime = new SimulationWorkerRuntime(registry);
   }
 
-  public loadTopology(topology: CompiledSimulationTopology, migration?: SimulationTopologyMigration, perfEnabled?: boolean, simulationSpeed?: number, debugDataEnabled?: boolean, powerMode?: "real" | "infinite", powerConsumptionOverride?: number): Promise<Extract<
+  public loadTopology(topology: CompiledSimulationTopology, migration?: SimulationTopologyMigration, perfEnabled?: boolean, simulationSpeed?: number, debugDataEnabled?: boolean, powerMode?: "real" | "infinite", powerConsumptionOverride?: number, warehouseCapacity?: number | null): Promise<Extract<
     SimulationWorkerResponse,
     { readonly type: "topology-loaded" }
   >> {
@@ -301,6 +315,7 @@ class LocalSimulationWorkerBridge implements SimulationWorkerBridge {
       simulationSpeed,
       powerMode,
       powerConsumptionOverride,
+      warehouseCapacity,
     });
     if (response.type !== "topology-loaded") {
       throw new Error(`Unexpected simulation worker response "${response.type}".`);
@@ -447,6 +462,22 @@ class LocalSimulationWorkerBridge implements SimulationWorkerBridge {
       reset,
     });
     if (response.type !== "admission-counter-reset") {
+      throw new Error(`Unexpected simulation worker response "${response.type}".`);
+    }
+    return Promise.resolve(response);
+  }
+
+  public updateWarehouse(change: WarehouseRuntimeChange, tickNumber: number): Promise<Extract<
+    SimulationWorkerResponse,
+    { readonly type: "warehouse-updated" }
+  >> {
+    const response = this.runtime.handleRequest({
+      type: "update-warehouse",
+      requestId: this.createRequestId(),
+      change,
+      tickNumber,
+    });
+    if (response.type !== "warehouse-updated") {
       throw new Error(`Unexpected simulation worker response "${response.type}".`);
     }
     return Promise.resolve(response);

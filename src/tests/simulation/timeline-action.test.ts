@@ -930,6 +930,12 @@ function createSimulationBridge(
       requestId: 1,
       status: createRuntimeStatus(0),
     })),
+    updateWarehouse: vi.fn(async (_change, tickNumber) => ({
+      type: "warehouse-updated" as const,
+      requestId: tickNumber,
+      currentTick: createRuntimeExport(tickNumber).snapshot,
+      status: createRuntimeStatus(tickNumber),
+    })),
     resetAdmissionCounter: vi.fn(async () => ({
       type: "admission-counter-reset" as const,
       requestId: 1,

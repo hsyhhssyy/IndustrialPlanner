@@ -25,6 +25,8 @@ export interface SimulationMutableRuntimeState {
   lastAdvancedTickNumber: number;
   /** 检查点继续使用的执行频率。展示帧的 tickRate 可仅表示到下一真实刻的间隔。 */
   executionTickRate?: number;
+  /** 单基地普通仓库当前的有限物品上限。旧检查点没有此字段。 */
+  warehouseCapacity?: number | null;
   persistent: SimulationPersistentRuntimeState;
   transient: SimulationTickTransientState;
 }
@@ -446,6 +448,7 @@ export function cloneSimulationMutableRuntimeState(
     tickNumber: state.tickNumber,
     lastAdvancedTickNumber: state.lastAdvancedTickNumber,
     executionTickRate: state.executionTickRate,
+    warehouseCapacity: state.warehouseCapacity,
     persistent: {
       cultivationSeconds: state.persistent.cultivationSeconds,
       slots: Object.fromEntries(Object.entries(state.persistent.slots).map(([slotId, slot]) => [

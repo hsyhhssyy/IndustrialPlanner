@@ -29,6 +29,7 @@ export interface SimulationAction {
   stop(): void;
   setSimulationSpeed(value: number): void;
   advancePlaybackByDeltaMs(deltaMs: number): Promise<void>;
+  setWarehouseItemStock(itemId: string, target: "full" | "empty"): Promise<void>;
   patchRuntimeSlot(patch: SimulationRuntimeSlotPatch): Promise<void>;
   resetAdmissionCounter(reset: SimulationAdmissionCounterReset): Promise<void>;
   enableTimeline(): Promise<void>;

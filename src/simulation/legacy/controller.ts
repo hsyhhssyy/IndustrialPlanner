@@ -24,6 +24,7 @@ import type { SnapshotStoreReadWrite } from "@/shared/snapshot/snapshot-store";
 import { compileSimulationTopology, createSimulationDocumentHash } from "../topology";
 import { prepareCurrentSimulationDocument } from "../topology";
 import { createSimulationTopologyMigration } from "../topology";
+import { resolveWarehouseCapacity } from "../environment";
 import { createInitialSimulationRuntimeStatus, createInitialSimulationTimelineState } from "../contracts";
 import { DEFAULT_SIMULATION_SPEED, STANDARD_TICK_RATE_PER_SECOND } from "../contracts";
 import type {
@@ -51,6 +52,7 @@ import type {
 import type { LegacyPresentationState } from "./state";
 import type { SimulationStateReadWrite } from "../contracts";
 import type { SimulationWorkerBridge, TimelineWorkerBridge } from "./bridge-contract";
+import type { WarehouseRuntimeChange } from "./worker-protocol";
 import { LegacyTimelineController } from "./timeline";
 import { LegacyPlaybackController } from "./playback";
 // AI-REMOVED 2026-09-25:
@@ -481,11 +483,14 @@ export class SimulationActionImpl implements SimulationAction, SimulationInterna
     this.clearPlaybackProgress();
   });
 
-  public readonly refreshFromCurrentDocument: SimulationInternalAction["refreshFromCurrentDocument"] = () => {
+  public readonly refreshFromCurrentDocument: SimulationInternalAction["refreshFromCurrentDocument"] = () =>
+    this.queueRuntimeChange(() => this.refreshFromCurrentDocumentNow());
+
+  private queueRuntimeChange<T>(apply: () => Promise<T>): Promise<T> {
     const queuedRefresh = this.topologyRefreshQueue;
     const refresh = queuedRefresh === null
-      ? this.refreshFromCurrentDocumentNow()
-      : queuedRefresh.then(() => this.refreshFromCurrentDocumentNow());
+      ? apply()
+      : queuedRefresh.then(apply);
     const completion = refresh.then(
       () => undefined,
       () => undefined,
@@ -497,7 +502,7 @@ export class SimulationActionImpl implements SimulationAction, SimulationInterna
       }
     });
     return refresh;
-  };
+  }
 
   private readonly refreshFromCurrentDocumentNow = async (): Promise<SimulationStartResult> => {
     // AI-REMOVED 2026-09-25:
@@ -673,6 +678,7 @@ export class SimulationActionImpl implements SimulationAction, SimulationInterna
         && configuredPowerConsumptionOverride >= 0
       ? configuredPowerConsumptionOverride
       : undefined;
+    const warehouseCapacity = resolveWarehouseCapacity(this.workspace, document.baseId);
     let response: Awaited<ReturnType<SimulationWorkerBridge["loadTopology"]>>;
     this.lastWorkerDebugEnabled = perfEnabled;
     this.lastWorkerDebugDataEnabled = debugDataEnabled;
@@ -685,6 +691,7 @@ export class SimulationActionImpl implements SimulationAction, SimulationInterna
         debugDataEnabled,
         powerMode,
         powerConsumptionOverride,
+        warehouseCapacity,
       );
     } catch (error) {
       if (this.lastWorkerDebugEnabled === perfEnabled) {
@@ -836,6 +843,54 @@ export class SimulationActionImpl implements SimulationAction, SimulationInterna
     this.timeline.addTimelineMark("runtime-change");
     await this.timeline.restartTimelineFromCurrentSimulation();
   };
+
+  public syncWarehouseCapacity(): Promise<void> {
+    return this.queueRuntimeChange(async () => {
+      const document = this.compiledSource.document;
+      if (document === null || this.stateReadWrite.runningState === "stop") return;
+
+      await this.updateWarehouse({
+        kind: "capacity",
+        capacity: resolveWarehouseCapacity(this.workspace, document.baseId),
+      });
+    });
+  }
+
+  public readonly setWarehouseItemStock: SimulationAction["setWarehouseItemStock"] = (itemId, target) =>
+    this.queueRuntimeChange(async () => {
+      const document = this.compiledSource.document;
+      if (document === null
+        || this.stateReadWrite.runningState !== "start"
+        || resolveWarehouseCapacity(this.workspace, document.baseId) === null
+        || this.presentation.currentSnapshot?.warehouseStats?.items[itemId]?.infinite === true) {
+        return;
+      }
+
+      await this.updateWarehouse({ kind: "item-stock", itemId, target });
+    });
+
+  private async updateWarehouse(change: WarehouseRuntimeChange): Promise<void> {
+    const shownTick = this.presentation.currentSnapshot?.tickNumber;
+    if (shownTick === undefined) return;
+
+    const topologyRevision = this.topologyRevision;
+    this.playback.resetPlaybackHotQueue();
+    const response = await this.bridge.updateWarehouse(change, shownTick);
+    const snapshot = response.currentTick;
+    if (topologyRevision !== this.topologyRevision || snapshot === null) return;
+
+    runInAction(() => {
+      this.stateReadWrite.runtimeStatus = response.status;
+      this.presentation.currentSnapshot = snapshot;
+      if (snapshot.tickNumber !== shownTick) {
+        this.stateReadWrite.currentPlaybackTickNumber = snapshot.tickNumber;
+        this.playback.playbackTargetTickNumber = snapshot.tickNumber;
+      }
+      this.timeline.syncTimelineCursorFromPlayback();
+    });
+    this.timeline.addTimelineMark("runtime-change", snapshot.tickNumber);
+    await this.timeline.restartTimelineFromCurrentSimulation(snapshot.tickNumber);
+  }
 
   public readonly resetAdmissionCounter: SimulationAction["resetAdmissionCounter"] = async (reset) => {
     if (this.stateReadWrite.runningState === "stop") {

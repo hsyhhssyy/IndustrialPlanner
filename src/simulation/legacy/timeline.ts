@@ -266,7 +266,7 @@ export class LegacyTimelineController {
 
   private timelineResumeAfterCommitPromise: Promise<void> | null = null;
 
-  private timelineRestartInFlight = false;
+  private timelineRestartInFlight: Promise<void> | null = null;
 
   private timelineWindowRetargetInFlight = false;
 
@@ -678,58 +678,73 @@ export class LegacyTimelineController {
     });
   }
 
-  public async restartTimelineFromCurrentSimulation(): Promise<void> {
-    if (!this.context.stateReadWrite.timeline.enabled || this.timelineRestartInFlight) {
+  public async restartTimelineFromCurrentSimulation(editedTickNumber?: number): Promise<void> {
+    if (!this.context.stateReadWrite.timeline.enabled) return;
+    while (this.timelineRestartInFlight !== null) {
+      if (editedTickNumber === undefined) return;
+      await this.timelineRestartInFlight.catch(() => undefined);
+      if (!this.context.stateReadWrite.timeline.enabled) return;
+    }
+
+    const restart = this.restartTimelineFromCurrentSimulationNow(editedTickNumber);
+    this.timelineRestartInFlight = restart;
+    try {
+      await restart;
+    } finally {
+      if (this.timelineRestartInFlight === restart) this.timelineRestartInFlight = null;
+    }
+  }
+
+  private async restartTimelineFromCurrentSimulationNow(editedTickNumber: number | undefined): Promise<void> {
+    this.resetTimelinePresentationFrameCache();
+    const currentStandardTickNumber = this.context.presentation.currentSnapshot?.tickNumber
+      ?? Math.trunc(this.context.stateReadWrite.currentPlaybackTickNumber);
+    const startTimelineTickNumber = Math.max(
+      0,
+      editedTickNumber === undefined
+        ? Math.floor(resolveTimelineTickNumberForStandardTick(currentStandardTickNumber))
+        : Math.ceil(resolveTimelineTickNumberForStandardTick(editedTickNumber)),
+    );
+    const exported = editedTickNumber === undefined
+      ? await this.exportLatestAlignedTimelineRuntimeState(startTimelineTickNumber)
+      : { startTimelineTickNumber, response: await this.context.bridge.exportRuntimeState(editedTickNumber) };
+    if (exported === null || exported.response.runtimeExport === null || !this.context.stateReadWrite.timeline.enabled) {
       return;
     }
 
-    this.timelineRestartInFlight = true;
-    this.resetTimelinePresentationFrameCache();
-    try {
-      const currentStandardTickNumber = this.context.presentation.currentSnapshot?.tickNumber
-        ?? Math.trunc(this.context.stateReadWrite.currentPlaybackTickNumber);
-      const startTimelineTickNumber = Math.max(
-        0,
-        Math.floor(resolveTimelineTickNumberForStandardTick(currentStandardTickNumber)),
-      );
-      const exported = await this.exportLatestAlignedTimelineRuntimeState(startTimelineTickNumber);
-      if (exported === null || !this.context.stateReadWrite.timeline.enabled) {
-        return;
-      }
-
-      const shouldPreserveExistingCheckpoints = this.timelineBridge !== null;
-      const rebaseRange = this.resolveTimelineRebaseRange(
-        exported.startTimelineTickNumber,
-        shouldPreserveExistingCheckpoints,
-      );
-      const bridge = this.timelineBridge ?? this.context.createTimelineBridge();
-      this.timelineBridge = bridge;
-      const loaded = await bridge.loadTimeline({
-        runtimeExport: exported.response.runtimeExport,
-        startTimelineTickNumber: exported.startTimelineTickNumber,
-        retainedFromTimelineTickNumber: rebaseRange.retainedFromTimelineTickNumber,
-        targetTimelineTickNumber: rebaseRange.targetTimelineTickNumber,
-        capacityTimelineTicks: TIMELINE_CAPACITY_TICKS,
-        stepStandardTicks: TIMELINE_STEP_STANDARD_TICKS,
-      });
-      if (!this.context.stateReadWrite.timeline.enabled) {
-        return;
-      }
-
-      this.rebaseTimelineCheckpointMetadata({
-        startTimelineTickNumber: exported.startTimelineTickNumber,
-        retainedFromTimelineTickNumber: rebaseRange.retainedFromTimelineTickNumber,
-        targetTimelineTickNumber: rebaseRange.targetTimelineTickNumber,
-      });
-      this.lastTimelineRetargetRange = rebaseRange;
-      runInAction(() => {
-        this.applyTimelineStatus(loaded.status);
-        this.syncTimelineCursorFromPlayback();
-        this.updateTimelineReadiness(loaded.status);
-      });
-    } finally {
-      this.timelineRestartInFlight = false;
+    const shouldPreserveExistingCheckpoints = this.timelineBridge !== null;
+    const rebaseRange = this.resolveTimelineRebaseRange(
+      exported.startTimelineTickNumber,
+      shouldPreserveExistingCheckpoints,
+    );
+    const bridge = this.timelineBridge ?? this.context.createTimelineBridge();
+    this.timelineBridge = bridge;
+    const loaded = await bridge.loadTimeline({
+      runtimeExport: exported.response.runtimeExport,
+      startTimelineTickNumber: exported.startTimelineTickNumber,
+      ...(editedTickNumber !== undefined && {
+        startStandardTickNumber: resolveStandardTickNumberForTimelineTick(exported.startTimelineTickNumber),
+      }),
+      retainedFromTimelineTickNumber: rebaseRange.retainedFromTimelineTickNumber,
+      targetTimelineTickNumber: rebaseRange.targetTimelineTickNumber,
+      capacityTimelineTicks: TIMELINE_CAPACITY_TICKS,
+      stepStandardTicks: TIMELINE_STEP_STANDARD_TICKS,
+    });
+    if (!this.context.stateReadWrite.timeline.enabled) {
+      return;
     }
+
+    this.rebaseTimelineCheckpointMetadata({
+      startTimelineTickNumber: exported.startTimelineTickNumber,
+      retainedFromTimelineTickNumber: rebaseRange.retainedFromTimelineTickNumber,
+      targetTimelineTickNumber: rebaseRange.targetTimelineTickNumber,
+    });
+    this.lastTimelineRetargetRange = rebaseRange;
+    runInAction(() => {
+      this.applyTimelineStatus(loaded.status);
+      this.syncTimelineCursorFromPlayback();
+      this.updateTimelineReadiness(loaded.status);
+    });
   }
 
   private resolveTimelineRebaseRange(
@@ -1115,16 +1130,16 @@ export class LegacyTimelineController {
     }
   }
 
-  public addTimelineMark(kind: "document-change" | "runtime-change" | "safety-resync"): void {
+  public addTimelineMark(kind: "document-change" | "runtime-change" | "safety-resync", editedTickNumber?: number): void {
     if (!this.context.stateReadWrite.timeline.enabled) {
       return;
     }
 
     const tickNumber = Math.max(
       0,
-      Math.trunc(resolveTimelineTickNumberForStandardTick(
-        this.context.stateReadWrite.currentPlaybackTickNumber,
-      )),
+      editedTickNumber === undefined
+        ? Math.trunc(resolveTimelineTickNumberForStandardTick(this.context.stateReadWrite.currentPlaybackTickNumber))
+        : Math.ceil(resolveTimelineTickNumberForStandardTick(editedTickNumber)),
     );
     this.context.stateReadWrite.timeline.marks.push({
       id: `timeline-mark:${this.timelineMarkSerial}`,
@@ -1134,7 +1149,7 @@ export class LegacyTimelineController {
     this.timelineMarkSerial += 1;
     this.context.stateReadWrite.timeline.availableToTickNumber = Math.min(
       this.context.stateReadWrite.timeline.availableToTickNumber,
-      tickNumber,
+      editedTickNumber === undefined ? tickNumber : Math.max(0, tickNumber - 1),
     );
   }
 

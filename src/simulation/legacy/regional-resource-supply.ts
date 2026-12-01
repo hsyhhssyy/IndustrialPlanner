@@ -1,6 +1,6 @@
 import type { CompiledSimulationTopology } from "../contracts";
 import type { SimulationMutableRuntimeState } from "./runtime-state";
-import { resolveStorageSlotId } from "./runtime-slot-access";
+import { getRemainingCapacity, resolveStorageSlotId } from "./runtime-slot-access";
 
 /**
  * 单基地模式在与区域仓库一致的 10 秒边界提交有限地区资源。
@@ -48,10 +48,12 @@ export function applySingleBaseRegionalResourceSupply(
     if (slotState === undefined) {
       continue;
     }
+    const accepted = Math.min(amount, getRemainingCapacity(topology, state, warehouseSlotId));
+    if (accepted <= 0) continue;
     slotState.itemType = itemId;
-    slotState.count += amount;
+    slotState.count += accepted;
     state.transient.recipeStatsDelta.produced[itemId] =
-      (state.transient.recipeStatsDelta.produced[itemId] ?? 0) + amount;
+      (state.transient.recipeStatsDelta.produced[itemId] ?? 0) + accepted;
   }
 }
 

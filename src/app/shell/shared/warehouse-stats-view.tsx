@@ -5,6 +5,8 @@ import type { WarehouseStatsReadModel } from "@/domain/simulation";
 import type { ItemDefinition } from "@/domain/registry/types/item-definition";
 import styles from "@/app/shell/app-shell.module.scss";
 import { cm } from "@/app/shell/shared/css-module-class";
+import LucidePackagePlus from "~icons/lucide/package-plus";
+import LucidePackageMinus from "~icons/lucide/package-minus";
 import LucidePin from "~icons/lucide/pin";
 import LucidePinOff from "~icons/lucide/pin-off";
 import { createItemIconAssetUrl } from "@/shared/browser/public-asset-url";
@@ -145,6 +147,7 @@ export function WarehouseStatsView({
   pinnedItemIds,
   query = "",
   onTogglePinned,
+  onSetStock,
 }: {
   readonly appHost: AppHost;
   readonly entries: readonly WarehouseStatsEntry[];
@@ -152,6 +155,7 @@ export function WarehouseStatsView({
   readonly pinnedItemIds: readonly string[];
   readonly query?: string;
   readonly onTogglePinned: (itemId: string) => void;
+  readonly onSetStock?: (itemId: string, target: "full" | "empty") => Promise<void>;
 }) {
   const t = appHost.actions.translate;
   const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -176,13 +180,16 @@ export function WarehouseStatsView({
     <div
       className={cm(styles, mode === "compact" ? "warehouse-stats-table" : "warehouse-stats-table warehouse-stats-table-dialog")}
       data-device-class={mode === "compact" ? appHost.state.screenProfile.deviceClass : undefined}
+      data-stock-actions={mode === "dialog" && onSetStock !== undefined ? "enabled" : undefined}
     >
       <div className={cm(styles, "warehouse-stats-row warehouse-stats-row-head")}> 
         <span>{t("warehouseStats.item")}</span>
         <span>{t("warehouseStats.produced")}</span>
         <span>{t("warehouseStats.consumed")}</span>
         <span>{t("warehouseStats.stock")}</span>
-        {mode === "dialog" ? <span>{t("warehouseStats.pin")}</span> : null}
+        {mode === "dialog" ? (
+          <span>{t(onSetStock === undefined ? "warehouseStats.pin" : "warehouseStats.actions")}</span>
+        ) : null}
       </div>
       {filteredEntries.map((entry) => {
         const canPin = entry.pinned || pinnedSet.size < MAX_PINNED_ITEMS;
@@ -196,16 +203,40 @@ export function WarehouseStatsView({
             <span className={cm(styles, "warehouse-stats-number")}>{entry.statsWindowReady ? formatStatsNumber(entry.consumedPerMinute) : "---"}</span>
             <span className={cm(styles, "warehouse-stats-number")}>{entry.infinite ? "∞" : formatStatsNumber(entry.warehouseCount)}</span>
             {mode === "dialog" ? (
-              <button
-                aria-pressed={entry.pinned}
-                className={cm(styles, entry.pinned ? "warehouse-stats-pin-button is-active" : "warehouse-stats-pin-button")}
-                disabled={!canPin}
-                onClick={() => onTogglePinned(entry.itemId)}
-                title={entry.pinned ? t("warehouseStats.unpin") : t("warehouseStats.pin")}
-                type="button"
-              >
-                {entry.pinned ? <LucidePinOff /> : <LucidePin />}
-              </button>
+              <div className={cm(styles, "warehouse-stats-row-actions")}>
+                <button
+                  aria-pressed={entry.pinned}
+                  className={cm(styles, entry.pinned ? "warehouse-stats-pin-button is-active" : "warehouse-stats-pin-button")}
+                  disabled={!canPin}
+                  onClick={() => onTogglePinned(entry.itemId)}
+                  title={entry.pinned ? t("warehouseStats.unpin") : t("warehouseStats.pin")}
+                  type="button"
+                >
+                  {entry.pinned ? <LucidePinOff /> : <LucidePin />}
+                </button>
+                {!entry.infinite && onSetStock !== undefined ? (
+                  <>
+                    <button
+                      aria-label={`${t("warehouseStats.fillStock")} ${entry.label}`}
+                      className={cm(styles, "warehouse-stats-pin-button")}
+                      onClick={async () => { await onSetStock(entry.itemId, "full"); }}
+                      title={t("warehouseStats.fillStock")}
+                      type="button"
+                    >
+                      <LucidePackagePlus aria-hidden="true" />
+                    </button>
+                    <button
+                      aria-label={`${t("warehouseStats.clearStock")} ${entry.label}`}
+                      className={cm(styles, "warehouse-stats-pin-button")}
+                      onClick={async () => { await onSetStock(entry.itemId, "empty"); }}
+                      title={t("warehouseStats.clearStock")}
+                      type="button"
+                    >
+                      <LucidePackageMinus aria-hidden="true" />
+                    </button>
+                  </>
+                ) : null}
+              </div>
             ) : null}
           </div>
         );
