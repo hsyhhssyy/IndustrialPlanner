@@ -19,10 +19,12 @@ interface Asset {
   contentHash: string | null;
   deletedAt: string | null;
   committedAt: string;
+  operationId?: string;
+  canvasGeneration?: { id: string; sequence: number };
   value: unknown;
 }
 interface Snapshot { format: 1; revision: number; assets: Record<string, Asset> }
-interface RecordState { id: number | null; hash: string | null; snapshot: Snapshot }
+export interface RecordState { id: number | null; hash: string | null; snapshot: Snapshot }
 export interface YituliuTransport {
   request(path: string, init?: RequestInit): Promise<unknown>;
   assertActive(): void;
@@ -41,12 +43,12 @@ export class YituliuSyncRemote implements SyncRemote {
     }
     const session = readYituliuSession();
     const target = yituliuTargetKey(session);
-    if (session === null || target === null) throw new Error('请先登录一图流');
+    if (session === null || target === null) throw new Error('请先登录酸橙云');
     const assertActive = () => {
       assertLocalStorageGeneration();
       this.controller.signal.throwIfAborted();
       assertYituliuSession(session.id);
-      if (!isSyncProviderTargetActive('yituliu', target)) throw new Error('一图流同步目标已切换');
+      if (!isSyncProviderTargetActive('yituliu', target)) throw new Error('酸橙云同步目标已切换');
     };
     this.transport = {
       assertActive,
@@ -61,7 +63,7 @@ export class YituliuSyncRemote implements SyncRemote {
     this.localState = new YituliuLocalState(target, assertActive);
   }
   async beginSession(context: SyncRemoteSessionContext): Promise<SyncRemoteSession> {
-    for (const collection of context.collections) if (!ASSET_TYPES.has(collection.assetType) || !COLLECTIONS.has(collection.adapterId)) throw new Error('一图流不支持该同步资产');
+    for (const collection of context.collections) if (!ASSET_TYPES.has(collection.assetType) || !COLLECTIONS.has(collection.adapterId)) throw new Error('酸橙云不支持该同步资产');
     return new YituliuRemoteSession(this.transport, this.localState);
   }
   dispose(): void { this.controller.abort(); }
@@ -83,7 +85,7 @@ class YituliuLocalState implements SyncLocalState {
   private read<T>(kind: string, key: string): T | null { this.assertActive(); return readFromLocalStorage<T>(this.key(kind, key)); }
   private write(kind: string, key: string, value: unknown): void {
     this.assertActive();
-    if (!trySaveToLocalStorage(this.key(kind, key), value)) throw new Error('无法保存一图流同步基线');
+    if (!trySaveToLocalStorage(this.key(kind, key), value)) throw new Error('无法保存酸橙云同步基线');
   }
   async getLastSyncedHash(key: string): Promise<string | null> { return this.read('hash', key); }
   async setLastSyncedHash(key: string, value: string | null): Promise<void> { this.write('hash', key, value); }
@@ -115,7 +117,7 @@ class YituliuRemoteSession implements SyncRemoteSession {
     const asset = (await this.load()).snapshot.assets[assetKey(ref)];
     if (!asset || asset.deletedAt !== null || asset.contentHash === null) return null;
     const actual = (await this.computeContentHashes([{ algorithm: ref.collection.hashAlgorithm, value: asset.value }]))[0];
-    if (actual !== asset.contentHash) throw new Error('一图流资产内容校验失败');
+    if (actual !== asset.contentHash) throw new Error('酸橙云资产内容校验失败');
     return { revision: asset.revision, contentHash: asset.contentHash, value: asset.value, committedAt: asset.committedAt };
   }
   async checkCollections(collections: readonly SyncRemoteCollection[]): Promise<RemoteCheckResult> {
@@ -151,7 +153,7 @@ class YituliuRemoteSession implements SyncRemoteSession {
         const writes: RemoteWriteResult[] = [];
         for (const mutation of mutations) {
           const params = mutation.params;
-          if (!ASSET_TYPES.has(params.collection.assetType) || !COLLECTIONS.has(params.collection.adapterId)) throw new Error('一图流不支持该同步资产');
+          if (!ASSET_TYPES.has(params.collection.assetType) || !COLLECTIONS.has(params.collection.adapterId)) throw new Error('酸橙云不支持该同步资产');
           const key = assetKey(params);
           const old = original.snapshot.assets[key];
           if ((old?.contentHash ?? null) !== params.baseContentHash
@@ -174,28 +176,32 @@ class YituliuRemoteSession implements SyncRemoteSession {
 function assetKey(ref: RemoteAssetRef): string { return JSON.stringify([ref.collection.adapterId, ref.assetId]); }
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 
-async function readRecord(transport: YituliuTransport): Promise<RecordState> {
-  const rows = await transport.request(`/oauth2/config/list?${new URLSearchParams(IDENTITY)}`);
-  if (!Array.isArray(rows) || rows.length > 1) throw new Error('一图流配置列表无效或存在重复快照');
+export async function readRecord(transport: YituliuTransport, cache?: RecordState): Promise<RecordState> {
+  const rows = await transport.request(`/oauth2/config/list?${new URLSearchParams(IDENTITY)}`, { cache: 'no-store' });
+  if (!Array.isArray(rows) || rows.length > 1) throw new Error('酸橙云配置列表无效或存在重复快照');
   if (rows.length === 0) return { id: null, hash: null, snapshot: { format: 1, revision: 0, assets: {} } };
   const row: unknown = rows[0];
   if (!isRecord(row) || !Number.isSafeInteger(row.id) || typeof row.id !== 'number' || row.id <= 0
-    || typeof row.hash !== 'string' || !/^[a-fA-F0-9]{64}$/u.test(row.hash)) throw new Error('一图流快照元数据无效');
+    || typeof row.hash !== 'string' || !/^[a-fA-F0-9]{64}$/u.test(row.hash)) throw new Error('酸橙云快照元数据无效');
+  if (cache && cache.id === row.id && cache.hash === row.hash) {
+    transport.assertActive();
+    return cache;
+  }
   const snapshot = await decompressSnapshot(row.config);
-  if (!isRecord(snapshot) || snapshot.format !== 1 || !Number.isSafeInteger(snapshot.revision) || (snapshot.revision as number) < 0 || !isRecord(snapshot.assets)) throw new Error('一图流快照格式无效');
+  if (!isRecord(snapshot) || snapshot.format !== 1 || !Number.isSafeInteger(snapshot.revision) || (snapshot.revision as number) < 0 || !isRecord(snapshot.assets)) throw new Error('酸橙云快照格式无效');
   for (const [key, asset] of Object.entries(snapshot.assets)) {
     if (!isRecord(asset) || typeof asset.collection !== 'string' || !COLLECTIONS.has(asset.collection) || typeof asset.assetId !== 'string'
       || key !== JSON.stringify([asset.collection, asset.assetId]) || !Number.isSafeInteger(asset.revision)
       || (asset.revision as number) <= 0 || (asset.revision as number) > (snapshot.revision as number)
       || typeof asset.committedAt !== 'string' || !(asset.deletedAt === null || typeof asset.deletedAt === 'string')
       || !(asset.contentHash === null || typeof asset.contentHash === 'string')
-      || (asset.deletedAt === null && (asset.contentHash === null || asset.value === undefined))) throw new Error('一图流快照资产无效');
+      || (asset.deletedAt === null && (asset.contentHash === null || asset.value === undefined))) throw new Error('酸橙云快照资产无效');
   }
   transport.assertActive();
   return { id: row.id, hash: row.hash, snapshot: snapshot as unknown as Snapshot };
 }
 
-async function writeRecord(transport: YituliuTransport, state: RecordState): Promise<RecordState> {
+export async function writeRecord(transport: YituliuTransport, state: RecordState): Promise<RecordState> {
   const config = await compressSnapshot(state.snapshot);
   transport.assertActive();
   try {
@@ -204,11 +210,11 @@ async function writeRecord(transport: YituliuTransport, state: RecordState): Pro
       body: JSON.stringify({ ...IDENTITY, id: state.id, config, ...(state.id === null ? {} : { expectedHash: state.hash }) }),
     });
     if (!isRecord(saved) || typeof saved.id !== 'number' || !Number.isSafeInteger(saved.id) || saved.id <= 0
-      || typeof saved.hash !== 'string' || !/^[a-fA-F0-9]{64}$/u.test(saved.hash)) throw new Error('一图流保存响应无效');
+      || typeof saved.hash !== 'string' || !/^[a-fA-F0-9]{64}$/u.test(saved.hash)) throw new Error('酸橙云保存响应无效');
     transport.assertActive();
     return { ...state, id: saved.id, hash: saved.hash };
   } catch (error) {
-    if (error instanceof YituliuApiError && error.status === 409) throw new RemoteWriteConflictError([]);
+    if (error instanceof YituliuApiError && (error.status === 409 || error.code === 10005)) throw new RemoteWriteConflictError([]);
     // 丢失响应时由下一轮读取当前快照判断；不盲目重发创建或覆盖。
     throw error;
   }

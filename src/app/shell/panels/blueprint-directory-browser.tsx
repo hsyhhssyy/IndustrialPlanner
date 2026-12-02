@@ -7,6 +7,7 @@ import type { BlueprintLibraryDescriptor } from "@/shared/blueprints/blueprint-l
 import LucideChevronLeft from "~icons/lucide/chevron-left";
 import LucideEdit3 from "~icons/lucide/edit-3";
 import LucideFileText from "~icons/lucide/file-text";
+import { ORANGE_BLUEPRINT_ROOT } from "@/shared/storage/orange-cloud-blueprints";
 import LucideFolder from "~icons/lucide/folder";
 import LucideFolderPlus from "~icons/lucide/folder-plus";
 import styles from "@/app/shell/app-shell.module.scss";
@@ -233,7 +234,7 @@ export function BlueprintDirectoryBrowser({
 
       {isLoading ? <p className={cm(styles, "blueprint-panel-note")}>{translate("workbench.blueprint.loading")}</p> : null}
 
-      {!hasEntries && !isLoading ? (
+      {!hasEntries && !isLoading && errorMessage === null ? (
         <section className={cm(styles, "placeholder-section blueprint-empty-state")}>
           <div className={cm(styles, "placeholder-section-header")}>
             <h3>{translate(libraryDescriptor.emptyStateTitleKey)}</h3>
@@ -264,7 +265,7 @@ export function BlueprintDirectoryBrowser({
               </button>
             );
 
-            if (!libraryDescriptor.canCreateFolders) {
+            if (!libraryDescriptor.canCreateFolders || folder.folderId === ORANGE_BLUEPRINT_ROOT) {
               return (
                 <div className={cm(styles, "blueprint-entry-row blueprint-folder-entry-row")} key={folder.folderId}>
                   {folderEntryButton}

@@ -1,3 +1,4 @@
+import { readOrangeCloudAccount, reportOrangeCloudError, setOrangeCloudSyncEnabled } from "@/shared/storage/orange-cloud-account";
 import { BLUEPRINT_STYLE_SETTINGS } from "@/shared/blueprint-style-settings";
 import { completeYituliuCallback } from "@/shared/storage/yituliu-session";
 import { CanvasNotices } from "./canvas/canvas-notices";
@@ -821,11 +822,24 @@ export const WorkbenchApp = observer(function WorkbenchApp({
           if (typeof value === "boolean") void appHost.workspace.customRegistry?.setEnabled(value);
         },
       },
+      // AI-REMOVED 2026-12-02:
+      // Reason: 独立打开设置控制器与工作台必须使用同一份酸橙云登录偏好。
+      // Trigger: ST3-RQ-006 的设置持久化验证发现重复存储。
+      // Evidence: 先前只有工作台绑定该项，独立控制器会误写入通用设置快照。
+      // Replacement: WorkbenchSettingsDialogController 的默认 externalBindings。
+      // Risk: Low
+      // Human Review: Required
+      // Original code:
+      // import { readOrangeCloudSettings } from "@/shared/storage/orange-cloud-settings";
+      // "experimental-orange-cloud-login": {
+      //   readValue: () => readOrangeCloudSettings().loginEnabled,
+      //   writeValue: (value) => { if (typeof value === "boolean") setOrangeCloudModeEnabled(value); },
+      // },
       "sync-provider": {
         readValue: () => readSelectedSyncProvider(),
         writeValue: action((value) => {
           requestSyncProvider(
-            value === "webdav" || value === "cloudflare" || value === "yituliu" ? value : "none",
+            value === "webdav" || value === "cloudflare" ? value : "none",
           );
           // AI-CORRECTION 2026-08-24: provider 订阅会主动更新宿主；此调用仅兼容初始化期间尚未注册订阅的场景。
           appHost.workspace.sync?.actions.updateSettings({});
@@ -1550,8 +1564,13 @@ export const WorkbenchApp = observer(function WorkbenchApp({
             appHost={appHost}
             compactMobileLayout={appHost.state.screenProfile.deviceClass !== "desktop"}
             onStopSync={() => {
-              requestSyncProvider("none");
-              appHost.workspace.sync?.actions.updateSettings({});
+              if (readOrangeCloudAccount().modeEnabled) {
+                setOrangeCloudSyncEnabled(false);
+                reportOrangeCloudError("已在处理冲突时停用酸橙云同步。");
+              } else {
+                requestSyncProvider("none");
+                appHost.workspace.sync?.actions.updateSettings({});
+              }
             }}
             sync={appHost.workspace.sync}
             t={appHost.actions.translate}

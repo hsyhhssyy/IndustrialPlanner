@@ -30,6 +30,7 @@ import LucideWorkflow from "~icons/lucide/workflow";
 import LucideGitBranch from "~icons/lucide/git-branch";
 
 import type { AppHost } from "@/app/host/app-host";
+import { readOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
 import type { PlannerFlowViewportState } from "@/shared/storage/planner-storage";
 import type { RecipeDefinition } from "@/domain/registry/types/recipe-definition";
 import type {
@@ -289,7 +290,8 @@ export const ProductionPlanningPanel = observer(function ProductionPlanningPanel
     ],
   );
   const store = useLocalObservable(() => new ProductionPlanningInputStore());
-  useEffect(() => hookPlannerIndexedDbPersistence(store), [store]);
+  const [reload, setReload] = useState(0);
+  useEffect(() => hookPlannerIndexedDbPersistence(store), [store, reload]);
   useEffect(() => {
     let active = true;
     // AI-REMOVED 2026-08-29:
@@ -924,6 +926,12 @@ export const ProductionPlanningPanel = observer(function ProductionPlanningPanel
     isTouch ? "is-touch" : "",
   ].filter(Boolean).join(" ");
 
+  if ((!store.hydrated && readOrangeCloudAccount().canSync) || store.readError) return (
+    <section aria-live="polite" role={store.readError ? "alert" : "status"}>
+      {store.readError ? <><p>{store.readError}</p><button type="button" onClick={() => setReload(value => value + 1)}>{t("syncInitialSync.retry")}</button></>
+        : t("workbench.history.loading")}
+    </section>
+  );
   return (
     <div
       className={cm(styles, panelClassName)}

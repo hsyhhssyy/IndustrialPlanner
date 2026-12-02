@@ -1,7 +1,7 @@
 import { useReadonlyCanvas } from "@/app/canvas";
 import { createEmbedWorldDocument } from "@/app/embed";
 import { adoptIncomingDataAndReload } from "@/shared/data-migration";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from "react";
 import { observer } from "mobx-react-lite";
 import LucideChevronLeft from "~icons/lucide/chevron-left";
 import LucideFolder from "~icons/lucide/folder";
@@ -36,13 +36,17 @@ import type { BlueprintDocument } from "@/domain/document/blueprint-document";
 import {
   createEmptyBlueprintLibraryDirectory,
   type BlueprintLibraryDirectoryListing,
-  type BlueprintLibraryFolder,
+  type BlueprintLibraryFolder, type BlueprintLibraryRecord,
 } from "@/shared/blueprints/blueprint-library";
 import {
   listBlueprintDirectory,
   readBlueprintFolder,
-  saveBlueprintDocument,
-} from "@/shared/storage/blueprint-storage";
+  loadCloudBlueprintDirectory, saveLibraryBlueprint, readLastBlueprintFolder, rememberBlueprintFolder, isOrangeBlueprintFolder,
+  unavailableBlueprintFolder, assertBlueprintCloudAccess, blueprintAccountScope, type BlueprintSaveAttempt,
+} from "@/shared/storage/orange-cloud-blueprints";
+import { AdoptedRemoteBlueprint } from "@/shared/storage/orange-cloud-blueprint-conflicts";
+import { reportOrangeCloudError, subscribeToOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
+import { createUuid } from "@/domain/shared/uuid";
 import styles from "@/app/shell/app-shell.module.scss";
 import { cm } from "@/app/shell/shared/css-module-class";
 
@@ -178,12 +182,13 @@ function createRenamedBlueprintDocument(options: {
   readonly document: BlueprintDocument;
   readonly name: string;
   readonly description: string;
+  readonly updatedAt?: string;
 }): BlueprintDocument {
   return {
     ...options.document,
     name: options.name.trim(),
     description: options.description.trim(),
-    updatedAt: new Date().toISOString(),
+    updatedAt: options.updatedAt ?? new Date().toISOString(),
   };
 }
 
@@ -197,6 +202,23 @@ export const SaveBlueprintDialog = observer(function SaveBlueprintDialog({
   const controller = appHost.saveBlueprintDialog;
   const dialogState = controller.dialogState;
   const sourceDocument = controller.document;
+  const accountScope = useSyncExternalStore(subscribeToOrangeCloudAccount, blueprintAccountScope);
+  useEffect(() => {
+    if (!dialogState.visible) return;
+    let scope = blueprintAccountScope();
+    return subscribeToOrangeCloudAccount(() => {
+      const next = blueprintAccountScope();
+      if (next === scope) return;
+      scope = next;
+      setDirectoryListing(createEmptyBlueprintLibraryDirectory(null));
+      if (controller.source === "edit" && isOrangeBlueprintFolder(controller.parentFolderId)) controller.close();
+      else setFolderStack((folders) => {
+        const id = folders.at(-1)?.folderId;
+        return id && isOrangeBlueprintFolder(id) ? unavailableBlueprintFolder(id) : folders;
+      });
+    });
+  }, [controller, controller.source, controller.parentFolderId, dialogState.visible]);
+  const attemptRef = useRef<BlueprintSaveAttempt>({id: ""});
   const renderHost = appHost.workspace.render;
   const isMobileCompactLayout = appHost.state.screenProfile.deviceClass === "mobile";
   const isPhoneLayout = appHost.state.screenProfile.deviceClass === "mobile";
@@ -355,6 +377,7 @@ export const SaveBlueprintDialog = observer(function SaveBlueprintDialog({
 
   useEffect(() => {
     if (!dialogState.visible) {
+      attemptRef.current = {id: ""};
       setFolderStack([]);
       setDirectoryListing(createEmptyBlueprintLibraryDirectory(null));
       setIsFolderLoading(false);
@@ -370,7 +393,8 @@ export const SaveBlueprintDialog = observer(function SaveBlueprintDialog({
     setIsFolderPickerReady(false);
     setFolderErrorMessage(null);
 
-    void resolveBlueprintFolderStack(controller.parentFolderId)
+    const target = controller.source === "edit" ? controller.parentFolderId : readLastBlueprintFolder(controller.parentFolderId);
+    void resolveBlueprintFolderStack(target)
       .then((nextFolderStack) => {
         if (cancelled || folderInitializationRequestIdRef.current !== requestId) {
           return;
@@ -380,12 +404,21 @@ export const SaveBlueprintDialog = observer(function SaveBlueprintDialog({
         setDirectoryListing(createEmptyBlueprintLibraryDirectory(nextFolderStack.at(-1)?.folderId ?? null));
         setIsFolderPickerReady(true);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (cancelled || folderInitializationRequestIdRef.current !== requestId) {
           return;
         }
-
-        setFolderErrorMessage(copy.folderLoadFailed);
+        if (target && isOrangeBlueprintFolder(target)) {
+          setFolderStack(unavailableBlueprintFolder(target));
+          setIsFolderPickerReady(true);
+        }
+        if (isOrangeBlueprintFolder(target)) {
+          try { assertBlueprintCloudAccess(); } catch (reason) {
+            setFolderErrorMessage(reason instanceof Error ? reason.message : copy.folderLoadFailed);
+            return;
+          }
+        }
+        setFolderErrorMessage(error instanceof Error ? error.message : copy.folderLoadFailed);
       })
       .finally(() => {
         if (cancelled || folderInitializationRequestIdRef.current !== requestId) {
@@ -398,7 +431,7 @@ export const SaveBlueprintDialog = observer(function SaveBlueprintDialog({
     return () => {
       cancelled = true;
     };
-  }, [controller.parentFolderId, copy.folderLoadFailed, dialogState.visible]);
+  }, [controller.parentFolderId, controller.source, copy.folderLoadFailed, dialogState.visible]);
 
   useEffect(() => {
     if (!dialogState.visible || !isFolderPickerReady) {
@@ -413,20 +446,26 @@ export const SaveBlueprintDialog = observer(function SaveBlueprintDialog({
     setFolderErrorMessage(null);
     setDirectoryListing(createEmptyBlueprintLibraryDirectory(currentFolderId));
 
-    void listBlueprintDirectory(currentFolderId)
-      .then((listing) => {
-        if (cancelled || folderDirectoryRequestIdRef.current !== requestId) {
-          return;
-        }
-
+    const load = currentFolderId && isOrangeBlueprintFolder(currentFolderId)
+      ? loadCloudBlueprintDirectory(currentFolderId)
+      : listBlueprintDirectory(currentFolderId).then(listing => ({listing, resolvedFolderStack: null}));
+    void load.then(({listing, resolvedFolderStack}) => {
+        if (cancelled || folderDirectoryRequestIdRef.current !== requestId) return;
+        if (resolvedFolderStack) setFolderStack(resolvedFolderStack);
         setDirectoryListing(listing);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (cancelled || folderDirectoryRequestIdRef.current !== requestId) {
           return;
         }
 
-        setFolderErrorMessage(copy.folderLoadFailed);
+        if (isOrangeBlueprintFolder(currentFolderId)) {
+          try { assertBlueprintCloudAccess(); } catch (reason) {
+            setFolderErrorMessage(reason instanceof Error ? reason.message : copy.folderLoadFailed);
+            return;
+          }
+        }
+        setFolderErrorMessage(error instanceof Error ? error.message : copy.folderLoadFailed);
       })
       .finally(() => {
         if (cancelled || folderDirectoryRequestIdRef.current !== requestId) {
@@ -439,7 +478,7 @@ export const SaveBlueprintDialog = observer(function SaveBlueprintDialog({
     return () => {
       cancelled = true;
     };
-  }, [copy.folderLoadFailed, currentFolderId, dialogState.visible, isFolderPickerReady]);
+  }, [accountScope, copy.folderLoadFailed, currentFolderId, dialogState.visible, isFolderPickerReady]);
 
   // AI-REMOVED 2026-11-12:
 // Reason: 预览统一固定采样、自动取景，移除专用 Renderer API 与相机输入。
@@ -550,6 +589,7 @@ export const SaveBlueprintDialog = observer(function SaveBlueprintDialog({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isSaving || !isFolderPickerReady || isFolderLoading || folderErrorMessage !== null) return;
 
     const normalizedName = name.trim();
 
@@ -613,9 +653,10 @@ export const SaveBlueprintDialog = observer(function SaveBlueprintDialog({
       //               parentFolderId: currentFolderId,
       //             },
       //           );
-      const save = () => saveBlueprintDocument(
-        createRenamedBlueprintDocument({ document: previewBlueprint, name: normalizedName, description }),
-        { parentFolderId: currentFolderId },
+      if (!attemptRef.current.id) attemptRef.current = {id: createUuid(), updatedAt: new Date().toISOString()};
+      const save = () => saveLibraryBlueprint(
+        createRenamedBlueprintDocument({ document: previewBlueprint, name: normalizedName, description, updatedAt: attemptRef.current.updatedAt }),
+        currentFolderId, controller.source === "edit" ? sourceDocument as BlueprintLibraryRecord : null, attemptRef.current, currentFolder,
       );
 
       let saved: Awaited<ReturnType<typeof save>> = null;
@@ -631,8 +672,16 @@ export const SaveBlueprintDialog = observer(function SaveBlueprintDialog({
         return;
       }
 
+      rememberBlueprintFolder(currentFolderId, currentFolder);
       controller.markSaved();
       controller.close();
+    } catch (error) {
+      if (error instanceof AdoptedRemoteBlueprint) {
+        reportOrangeCloudError(error.message);
+        controller.close();
+        return;
+      }
+      setErrorMessage(error instanceof Error ? error.message : copy.saveFailed);
     } finally {
       setIsSaving(false);
     }
@@ -750,7 +799,7 @@ export const SaveBlueprintDialog = observer(function SaveBlueprintDialog({
                   )}
                   {isFolderLoading ? (
                     <p className={cm(styles, "blueprint-preview-footnote")}>{copy.folderLoading}</p>
-                  ) : directoryListing.folders.length === 0 ? (
+                  ) : folderErrorMessage !== null ? null : directoryListing.folders.length === 0 ? (
                     <p className={cm(styles, "blueprint-preview-footnote")}>{copy.folderEmpty}</p>
                   ) : (
                     <div className={cm(styles, "blueprint-preview-folder-picker-list save-blueprint-folder-picker-list")}>

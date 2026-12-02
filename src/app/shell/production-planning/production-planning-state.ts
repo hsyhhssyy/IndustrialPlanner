@@ -30,6 +30,7 @@ export class ProductionPlanningInputStore {
 
   /** 已从 IndexedDB 完成 hydration，在此之前 reaction 不写入 */
   hydrated = false;
+  readError: string | null = null;
 
   constructor() {
     makeAutoObservable(this, {}, { autoBind: true });

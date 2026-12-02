@@ -4,6 +4,9 @@ import type {
   ModuleBalancingFolderReadWrite,
   ModuleBalancingStateReadWrite,
 } from "@/app/state/state-impl";
+import { saveOrangeBusiness, waitForOrangeLocalCopy, type OrangeBusinessEdit } from "@/shared/storage/orange-cloud-business-access";
+import { readOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
+import { stringifyCanonicalJson } from "@/shared/storage/hash-utils";
 import { createDefaultModuleBalancingState } from "@/app/state/state-impl";
 import {
   migrateModuleBalancingCustomModuleIconItemIds,
@@ -15,7 +18,7 @@ import {
   saveToIndexedDbWithVersion,
   type StorageMigration,
 } from "@/shared/storage/migration";
-import type { IndexedDbStorageLocation } from "@/shared/storage/browser-storage";
+import { readFromLocalStorage, saveToLocalStorage, type IndexedDbStorageLocation } from "@/shared/storage/browser-storage";
 // AI-REMOVED 2026-08-08:
 // Reason: 模块墓碑已从全局 localStorage 迁入按 provider/target 隔离的 IndexedDB store。
 // Trigger: 用户要求同步数据不得混入业务存储或跨同步目标共享。
@@ -84,16 +87,62 @@ export async function loadModuleBalancingState(): Promise<ModuleBalancingStateRe
     undefined,
   );
 
-  return state === null ? null : normalizeModuleBalancingState(state);
+  if (state === null) return null;
+  const normalized = normalizeModuleBalancingState(state);
+  const account = readOrangeCloudAccount();
+  if (account.canSync && account.accountKey) {
+    const selected = readFromLocalStorage<string>("v3-orange-cloud-active-module-canvas:" + account.accountKey);
+    if (normalized.canvases.some(canvas => canvas.id === selected)) normalized.activeCanvasId = selected;
+  }
+  return normalized;
+}
+
+const MODULE_COLLECTIONS = {
+  folders: "custom-module-folders", canvasFolders: "module-canvas-folders", customModules: "custom-modules", canvases: "module-canvases",
+} as const;
+
+export function moduleBalancingEdits(previous: ModuleBalancingStateReadWrite | null, next: ModuleBalancingStateReadWrite): OrangeBusinessEdit[] {
+  const edits: OrangeBusinessEdit[] = [];
+  for (const field of Object.keys(MODULE_COLLECTIONS) as (keyof typeof MODULE_COLLECTIONS)[]) {
+    const collection = MODULE_COLLECTIONS[field];
+    const before = new Map((previous?.[field] ?? []).map(value => [value.id, value] as const));
+    for (const value of next[field]) {
+      const old = before.get(value.id);
+      before.delete(value.id);
+      if (old && stringifyCanonicalJson(old) === stringifyCanonicalJson(value)) continue;
+      // 只有已有画布的正文变化进队列；新增、删除、改名和移动都要前台确认。
+      const foreground = collection !== "module-canvases" || !old || value.name !== old.name
+        || ("folderId" in value && "folderId" in old && value.folderId !== old.folderId);
+      edits.push({ collection, assetId: value.id, value, foreground });
+    }
+    for (const [assetId, value] of before) edits.push({ collection, assetId, value, deleted: true, foreground: true });
+  }
+  return edits;
 }
 
 export async function saveModuleBalancingState(
   state: ModuleBalancingStateReadWrite,
   options: StorageWriteOptions = {},
+  editsFrom?: ModuleBalancingStateReadWrite,
 ): Promise<void> {
-  const previousState = await loadModuleBalancingState();
   const normalizedState = normalizeModuleBalancingState(state);
+  if (options.origin !== "remote-sync") {
+    const account = readOrangeCloudAccount();
+    if (account.canSync) {
+      const edits = moduleBalancingEdits(editsFrom ?? await loadModuleBalancingState(), normalizedState);
+      if (edits.length) await saveOrangeBusiness(edits);
+      // 选择是独立的本机偏好，避免同时出现的远端提交被旧的整库副本覆盖。
+      if (account.accountKey && account.sessionId === readOrangeCloudAccount().sessionId &&
+          editsFrom?.activeCanvasId !== normalizedState.activeCanvasId) {
+        saveToLocalStorage("v3-orange-cloud-active-module-canvas:" + account.accountKey, normalizedState.activeCanvasId);
+      }
+      return;
+    }
+    await waitForOrangeLocalCopy();
+    if (readOrangeCloudAccount().canSync) throw new Error("酸橙云同步状态已变更，请重新保存。");
+  }
 
+  const previousState = await loadModuleBalancingState();
   if (previousState !== null) {
     await recordDeletedModuleBalancingEntries(previousState, normalizedState);
   }
@@ -117,12 +166,17 @@ export async function saveModuleBalancingState(
   });
 }
 
+function initialModuleCopy(): ModuleBalancingStateReadWrite {
+  const initial = createDefaultModuleBalancingState();
+  return readOrangeCloudAccount().canSync ? { ...initial, canvases: [], activeCanvasId: null } : initial;
+}
+
 export async function listModuleBalancingCustomModuleEntries(): Promise<Array<{
   readonly id: string;
   readonly value: ModuleBalancingCustomModuleReadWrite;
   readonly deletedAt: string | null;
 }>> {
-  const state = await loadModuleBalancingState() ?? createDefaultModuleBalancingState();
+  const state = await loadModuleBalancingState() ?? initialModuleCopy();
   const tombstones = await readModuleBalancingTombstones();
 
   return [
@@ -138,9 +192,9 @@ export async function writeModuleBalancingCustomModuleEntry(entry: {
   readonly value: ModuleBalancingCustomModuleReadWrite;
   readonly deletedAt: string | null;
 }, options: StorageWriteOptions = {}): Promise<void> {
-  const state = await loadModuleBalancingState() ?? createDefaultModuleBalancingState();
+  const state = await loadModuleBalancingState() ?? initialModuleCopy();
   const nextState = cloneModuleBalancingState(state);
-  const nextModule = normalizeModuleBalancingState({ customModules: [entry.value], canvases: state.canvases }).customModules[0];
+  const nextModule = normalizeModuleBalancingState({ ...state, customModules: [entry.value] }).customModules[0];
   if (nextModule === undefined) {
     return;
   }
@@ -161,7 +215,7 @@ export async function listModuleBalancingFolderEntries(kind: "folders" | "canvas
   readonly value: ModuleBalancingFolderReadWrite;
   readonly deletedAt: string | null;
 }>> {
-  const state = await loadModuleBalancingState() ?? createDefaultModuleBalancingState();
+  const state = await loadModuleBalancingState() ?? initialModuleCopy();
   const activeFolders = kind === "folders" ? state.folders : state.canvasFolders;
   const tombstones = (await readModuleBalancingTombstones())[kind];
 
@@ -182,7 +236,7 @@ export async function writeModuleBalancingFolderEntry(
   },
   options: StorageWriteOptions = {},
 ): Promise<void> {
-  const state = await loadModuleBalancingState() ?? createDefaultModuleBalancingState();
+  const state = await loadModuleBalancingState() ?? initialModuleCopy();
   const nextState = cloneModuleBalancingState(state);
   const nextFolder = normalizeFolders([entry.value])[0];
   if (nextFolder === undefined) {
@@ -205,7 +259,7 @@ export async function listModuleBalancingCanvasEntries(): Promise<Array<{
   readonly value: ModuleBalancingCanvasReadWrite;
   readonly deletedAt: string | null;
 }>> {
-  const state = await loadModuleBalancingState() ?? createDefaultModuleBalancingState();
+  const state = await loadModuleBalancingState() ?? initialModuleCopy();
   const tombstones = await readModuleBalancingTombstones();
 
   return [
@@ -221,7 +275,7 @@ export async function writeModuleBalancingCanvasEntry(entry: {
   readonly value: ModuleBalancingCanvasReadWrite;
   readonly deletedAt: string | null;
 }, options: StorageWriteOptions = {}): Promise<void> {
-  const state = await loadModuleBalancingState() ?? createDefaultModuleBalancingState();
+  const state = await loadModuleBalancingState() ?? initialModuleCopy();
   const nextState = cloneModuleBalancingState(state);
   const nextCanvas = normalizeModuleBalancingState({ ...state, canvases: [entry.value] }).canvases[0];
   if (nextCanvas === undefined) {
@@ -253,7 +307,8 @@ export function normalizeModuleBalancingState(value: unknown): ModuleBalancingSt
   const canvasFolders = normalizeFolders(value.canvasFolders);
   const customModules = normalizeCustomModules(value.customModules, new Set(folders.map((folder) => folder.id)));
   const canvases = normalizeCanvases(value.canvases, new Set(canvasFolders.map((folder) => folder.id)));
-  const safeCanvases = canvases.length > 0 ? canvases : fallback.canvases;
+  const explicitlyEmpty = Array.isArray(value.canvases) && value.canvases.length === 0;
+  const safeCanvases = canvases.length > 0 || explicitlyEmpty ? canvases : fallback.canvases;
   const activeCanvasId = typeof value.activeCanvasId === "string" && safeCanvases.some((canvas) => canvas.id === value.activeCanvasId)
     ? value.activeCanvasId
     : safeCanvases[0]?.id ?? null;
@@ -301,7 +356,16 @@ export function cloneModuleBalancingState(
   };
 }
 
-function normalizeCanvases(value: unknown, folderIds: ReadonlySet<string>): ModuleBalancingStateReadWrite["canvases"] {
+/** 单个远端条目的校验保留目录身份，完整工作区装配时再校验目标目录存在。 */
+export function normalizeRemoteModule(value: unknown): ModuleBalancingCustomModuleReadWrite | null {
+  return normalizeCustomModules([value], null)[0] ?? null;
+}
+
+export function normalizeRemoteModuleCanvas(value: unknown): ModuleBalancingCanvasReadWrite | null {
+  return normalizeCanvases([value], null)[0] ?? null;
+}
+
+function normalizeCanvases(value: unknown, folderIds: ReadonlySet<string> | null): ModuleBalancingStateReadWrite["canvases"] {
   if (!Array.isArray(value)) {
     return [];
   }
@@ -321,7 +385,7 @@ function normalizeCanvases(value: unknown, folderIds: ReadonlySet<string>): Modu
     return [{
       id,
       name: normalizeNonEmptyString(canvas.name) ?? "未命名画布",
-      folderId: typeof canvas.folderId === "string" && folderIds.has(canvas.folderId) ? canvas.folderId : null,
+      folderId: typeof canvas.folderId === "string" && (!folderIds || folderIds.has(canvas.folderId)) ? canvas.folderId : null,
       globalInputs: normalizePorts(canvas.globalInputs, true),
       stages: normalizeStages(canvas.stages),
       warehouseCapacity: normalizePositiveNumberOrNull(canvas.warehouseCapacity),
@@ -366,7 +430,7 @@ function normalizeStages(value: unknown): ModuleBalancingStateReadWrite["canvase
 
 function normalizeCustomModules(
   value: unknown,
-  folderIds: ReadonlySet<string>,
+  folderIds: ReadonlySet<string> | null,
 ): ModuleBalancingStateReadWrite["customModules"] {
   if (!Array.isArray(value)) {
     return [];
@@ -401,7 +465,7 @@ function normalizeCustomModules(
       color: typeof module.color === "string" ? module.color : "#4f8cff",
       iconItemIds,
       notes: typeof module.notes === "string" ? module.notes : "",
-      folderId: typeof module.folderId === "string" && folderIds.has(module.folderId) ? module.folderId : null,
+      folderId: typeof module.folderId === "string" && (!folderIds || folderIds.has(module.folderId)) ? module.folderId : null,
       inputs,
       outputs,
       sourceType: "custom",

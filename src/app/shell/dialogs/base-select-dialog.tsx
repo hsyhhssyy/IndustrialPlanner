@@ -1,3 +1,4 @@
+import { refreshOrangeBusiness } from "@/shared/storage/orange-cloud-business-access";
 import { selectDocumentIdentity } from "@/shared/snapshot/world-document-selection";
 import { shallowSnapshotEqual } from "@/shared/snapshot/snapshot-selector";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
@@ -80,12 +81,13 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
     let disposed = false;
     setIsLoading(true);
 
-    void editor.queries.listBaseDocumentSummaries()
+    void refreshOrangeBusiness(["world-documents"]).then(() => editor.queries.listBaseDocumentSummaries())
       .then((nextSummaries) => {
         if (!disposed) {
           setSummaries(nextSummaries);
         }
       })
+      .catch(error => { if (!disposed) { setSummaries([]); setErrorMessage(error instanceof Error ? error.message : String(error)); } })
       .finally(() => {
         if (!disposed) {
           setIsLoading(false);
@@ -123,6 +125,7 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
     setErrorMessage(null);
 
     try {
+      await refreshOrangeBusiness(["world-documents"], selectedBaseId);
       const didLoad = await editor.actions.loadLatestBaseDocument(selectedBaseId);
 
       if (!didLoad) {
@@ -158,6 +161,8 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
       //   }
       // }
       appHost.internalActions.closeDialog("base-select");
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : copy.loadFailed);
     } finally {
       setIsSubmitting(false);
     }

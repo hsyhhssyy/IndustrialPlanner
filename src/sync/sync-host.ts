@@ -1,5 +1,12 @@
+import { createOrangeCloudBusiness, type OrangeBusinessSource, BUSINESS_COLLECTIONS } from "./orange-cloud-business";
+import { bindOrangeBlueprintConflicts } from "@/shared/storage/orange-cloud-blueprint-conflicts";
+import { installOrangeCloudData } from "./clients/yituliu";
+import { checkOrangeCloudQuotaAfterSync, readOrangeCloudAccount, reportOrangeCloudError, setOrangeCloudSyncEnabled, subscribeToOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
+import { readOrangeCloudSettings } from "@/shared/storage/orange-cloud-settings";
+import { registerOrangeBusinessAccess, settleOrangeLocalCopy } from "@/shared/storage/orange-cloud-business-access";
+import { type OrangeCloudChange, type OrangeCloudView, orangeCloudAssetKey, readOrangeCloudWriteState, subscribeOrangeCloudCommits, subscribeOrangeCloudWrites } from "@/shared/storage/orange-cloud-data";
 import { YituliuSyncRemote } from "./clients/yituliu";
-import { readYituliuSession, yituliuTargetKey, subscribeToYituliuSession } from "@/shared/storage/yituliu-session";
+import { readYituliuSession, subscribeToYituliuSession } from "@/shared/storage/yituliu-session";
 import { BLUEPRINT_SCHEMA_VERSION } from "@/domain/document/blueprint-document";
 import { normalizeBlueprintStorageEntry } from "@/shared/storage/blueprint-storage";
 import { createSnapshotSelector } from "@/shared/snapshot/snapshot-selector";
@@ -60,6 +67,7 @@ import {
 // Original code:
 // import { listBlueprintStorageEntries } from "@/shared/storage/blueprint-storage";
 import {
+  clearLocalPlannerState,
   loadPlannerState,
   normalizePlannerPersistedState,
   savePlannerState,
@@ -90,6 +98,7 @@ import {
   createFullNoRevisionAdapter,
   createFullWithRevisionAdapter,
   createPatchCollectionWithRevisionAdapter,
+  type PatchCollectionWithRevisionAdapterOptions,
   type SyncAdapterConflict,
   type SyncAdapter,
 } from "./engine/sync-adapters";
@@ -221,9 +230,18 @@ function deriveEnabled(
   //   return true;
   // }
   // return false;
-  if (readNetworkRegistrySettings().enabled) return false;
-  const yituliuTarget = yituliuTargetKey();
-  if (yituliuTarget !== null && isSyncProviderTargetActive("yituliu", yituliuTarget)) return true;
+  const experiment = readOrangeCloudSettings();
+  if (!experiment.experimentalEnabled || experiment.modeEnabled || readNetworkRegistrySettings().enabled) return false;
+  // AI-REMOVED 2026-12-01:
+  // Reason: 旧的提供方激活信息不能启动全库扫描。
+  // Trigger: ST3-RQ-006 将酸橙云迁移到独立账户入口。
+  // Evidence: 酸橙云操作服务负责按目标读取和写入。
+  // Replacement: createOrangeCloudBusiness、installOrangeCloudData
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // const yituliuTarget = yituliuTargetKey();
+  // if (yituliuTarget !== null && isSyncProviderTargetActive("yituliu", yituliuTarget)) return true;
   const webDavTargetKey = createWebDavSyncTargetKey(settings);
   if (
     settings.url.trim() !== ""
@@ -254,7 +272,7 @@ export async function createSyncHost(
   options: SyncHostOptions,
 ): Promise<SyncHost> {
   const state = new SyncStateImpl();
-  const disposers: Array<() => void> = [];
+  const disposers: Array<() => void> = [installOrangeCloudData()];
   let currentCloudflareSession = readCloudflareOAuthSession();
   // Cloudflare transport 归 SyncHost 所有；单轮 SyncRemote dispose 不终止正在后台执行的上传。
   // 延迟创建避免未选择 Cloudflare 时加载或初始化对应 Worker。
@@ -557,6 +575,22 @@ export async function createSyncHost(
     notifyConflictDetected(conflict);
     return "pause";
   };
+  const orangeSources: OrangeBusinessSource[] = externalSources.filter(source =>
+    BUSINESS_COLLECTIONS.some(collection => collection === source.id));
+  orangeSources.push({
+    id: "production-planning",
+    listLocal: async () => {
+      const value = await loadPlannerState();
+      return value ? [{ id: "single", value, deletedAt: null }] : [];
+    },
+    normalizeRemote: normalizePlannerPersistedState,
+    writeLocal: async entry => {
+      if (entry.deletedAt !== null) return clearLocalPlannerState();
+      const value = normalizePlannerPersistedState(entry.value);
+      if (!value) throw new Error("酸橙云产线规划格式无效。");
+      await savePlannerState(value, { origin: "remote-sync" });
+    },
+  });
   const adapters: SyncAdapter[] = [
     createFullNoRevisionAdapter<PlannerPersistedState>({
       id: "production-planning",
@@ -664,9 +698,99 @@ export async function createSyncHost(
           document,
         );
       },
+      source => orangeSources.push(source),
     ),
   ];
 
+  let choosingOrangeConflict: Promise<unknown> = Promise.resolve();
+  const chooseOrangeConflicts = (changes: readonly OrangeCloudChange[], view: OrangeCloudView) => {
+    const choose = async () => {
+      const account = readOrangeCloudAccount();
+      if (!account.canSync || account.accountKey !== view.accountKey || account.sessionId !== view.sessionId) {
+        throw new Error("酸橙云账号或会话已改变。");
+      }
+      try {
+        return await state.requestConflictResolutions(changes.map(change => {
+          const remote = view.assets[orangeCloudAssetKey(change.collection, change.assetId)];
+          return { adapterId: change.collection, assetId: change.assetId,
+            localValue: change.value, localHash: createStableJsonHash(change.value),
+            remoteValue: remote?.value ?? null, remoteHash: remote?.contentHash ?? null,
+            remoteDeletedAt: remote?.deletedAt ?? null, remoteUpdatedAt: remote?.committedAt ?? null };
+        }), true);
+      } finally { state.finishConflictWorkflow(); }
+    };
+    const result = choosingOrangeConflict.then(choose, choose);
+    choosingOrangeConflict = result.catch(() => undefined);
+    return result;
+  };
+  const pauseOrangeConflicts = () => {
+    setOrangeCloudSyncEnabled(false);
+    reportOrangeCloudError("已暂停酸橙云同步，尚未解决的冲突和本机修改已保留。");
+  };
+  const orange = createOrangeCloudBusiness({sources: orangeSources, choose: chooseOrangeConflicts, pause: pauseOrangeConflicts});
+  disposers.push(orange.dispose, registerOrangeBusinessAccess(orange), bindOrangeBlueprintConflicts(chooseOrangeConflicts, pauseOrangeConflicts));
+  let orangeGeneration = 0;
+  let activeOrangeSession: string | null | undefined;
+  let derivedSettingsRefresh = Promise.resolve();
+  const refreshOrange = async (startup: boolean): Promise<void> => {
+    const generation = ++orangeGeneration;
+    const account = readOrangeCloudAccount();
+    if (!account.canSync) return;
+    if (startup) state.setStatus({ ...state.status, phase: "downloading", currentRunReason: "startup",
+      canvasLocked: true, initialSyncStage: "canvas", hasCompletedInitialFeatureSync: false, lastError: null });
+    try {
+      const download = await orange.activate().catch(async error => {
+        if (generation === orangeGeneration) await checkOrangeCloudQuotaAfterSync();
+        throw error;
+      });
+      if (generation !== orangeGeneration) return;
+      if (startup) state.setStatus({ ...state.status, phase: "idle", currentRunReason: null, canvasLocked: false,
+        initialSyncStage: "ready", hasCompletedInitialFeatureSync: true, lastDownloadAt: new Date().toISOString() });
+      await orange.syncNow(download);
+      if (generation === orangeGeneration) state.setStatus({ ...state.status, phase: "idle", lastError: null, lastDownloadAt: new Date().toISOString() });
+    } catch (error) {
+      if (generation === orangeGeneration && readOrangeCloudAccount().canSync) {
+        const message = error instanceof Error ? error.message : String(error);
+        state.setStatus({ ...state.status, phase: "error", lastError: message });
+        reportOrangeCloudError(message);
+      }
+      throw error;
+    }
+  };
+  const changeOrangeSession = (): void => {
+    const account = readOrangeCloudAccount();
+    const next = account.canSync ? account.sessionId : null;
+    if (next === activeOrangeSession) return;
+    const restoreLocalCopy = () => {
+      const recovery = orange.activate().then(() => undefined);
+      settleOrangeLocalCopy(recovery);
+      void recovery.catch(error => reportOrangeCloudError(error instanceof Error ? error.message : String(error)));
+    };
+    if (activeOrangeSession === undefined && next === null) {
+      activeOrangeSession = null;
+      restoreLocalCopy();
+      return;
+    }
+    state.cancelConflictWorkflow();
+    ++orangeGeneration;
+    activeOrangeSession = next;
+    if (next) {
+      void refreshOrange(true).catch(() => { /* 已在账号入口显示原因。 */ });
+    } else {
+      state.setStatus({ ...state.status, phase: "idle", saveState: "idle", saveError: null, lastError: null,
+        currentRunReason: null, canvasLocked: false, initialSyncStage: "ready", hasCompletedInitialFeatureSync: false, lastUploadAt: null });
+      restoreLocalCopy();
+    }
+  };
+  disposers.push(subscribeOrangeCloudCommits((_id, view) => {
+    if (readOrangeCloudAccount().sessionId === view.sessionId) state.setStatus({ ...state.status, lastUploadAt: new Date().toISOString() });
+  }));
+  disposers.push(subscribeOrangeCloudWrites(() => {
+    if (!readOrangeCloudAccount().canSync) return;
+    const write = readOrangeCloudWriteState();
+    state.setStatus({ ...state.status, saveState: write.phase, saveError: write.error,
+      pendingLocalChangeCount: write.phase === "idle" ? 0 : 1 });
+  }));
   state.setSettings(currentSettings);
   // AI-REMOVED 2026-07-29:
   // Reason: SyncHost 构造发生在编辑器文档 hydration 之前，提前切到 canvas 会把客户端初始化时间错误计入全屏锁定。
@@ -795,6 +919,7 @@ export async function createSyncHost(
       // state.setRemoteDevices(await listRemoteDevices(client));
     },
     onStatusChange: (nextStatus) => {
+      if (readOrangeCloudAccount().modeEnabled) return;
       state.setStatus(nextStatus);
       if (
         nextStatus.currentRunReason === null
@@ -836,6 +961,10 @@ export async function createSyncHost(
       // }
     },
     syncNow: async () => {
+      if (readOrangeCloudAccount().modeEnabled) {
+        await refreshOrange(state.status.initialSyncStage === "canvas");
+        return;
+      }
       await service.syncNow(
         state.status.initialSyncStage === "ready" ? "manual" : "foreground",
       );
@@ -1034,8 +1163,12 @@ export async function createSyncHost(
   };
 
   workspace.sync = host;
+  disposers.push(subscribeToOrangeCloudAccount(() => {
+    if (syncStarted) changeOrangeSession();
+    void refreshDerivedEnabled().catch(() => { /* 配置保存失败由设置入口处理。 */ });
+  }));
   disposers.push(subscribeToStorageChanges((event) => {
-    if (event.origin === "remote-sync") {
+    if (event.origin === "remote-sync" || readOrangeCloudAccount().modeEnabled) {
       return;
     }
 
@@ -1097,6 +1230,7 @@ export async function createSyncHost(
   const editorDocument = workspace.editor?.document;
   if (editorDocument !== undefined) {
     let editorDocumentHydrated = false;
+    let lastSelectedOrangeBase: string | undefined;
     disposers.push(createSnapshotSelector(editorDocument, selectDocumentContent, sameDocumentRemoteContent).subscribe((
       documentSnapshot,
       changeContext?: SnapshotChangeContext,
@@ -1104,6 +1238,8 @@ export async function createSyncHost(
       const nextEditorDocumentHash = createStableJsonHash(
         createWorldDocumentRemoteValue(documentSnapshot),
       );
+      const changedBase = lastSelectedOrangeBase !== documentSnapshot.baseId;
+      lastSelectedOrangeBase = documentSnapshot.baseId;
       if (!editorDocumentHydrated) {
         editorDocumentHydrated = true;
         recordWorldDocumentProjectionHashChange(
@@ -1112,6 +1248,7 @@ export async function createSyncHost(
           nextEditorDocumentHash,
         );
         syncStarted = true;
+        changeOrangeSession();
         // AI-CORRECTION 2026-08-24: pending/disabled 状态不启动定时器或 startup sync；激活后由设置订阅启动。
         if (currentSettings.enabled) {
           service.start();
@@ -1126,6 +1263,13 @@ export async function createSyncHost(
         documentSnapshot.baseId,
         nextEditorDocumentHash,
       )) {
+        return;
+      }
+      if (readOrangeCloudAccount().modeEnabled) {
+        if (!changedBase && changeContext?.origin !== "remote-sync" && readOrangeCloudAccount().canSync) {
+          void orange.save([{ collection: "world-documents", assetId: documentSnapshot.baseId,
+            value: createWorldDocumentRemoteValue(documentSnapshot) }]).catch(() => { /* 账号气泡与待写队列显示状态。 */ });
+        }
         return;
       }
       if (changeContext?.origin === "remote-sync") {
@@ -1153,6 +1297,7 @@ export async function createSyncHost(
     }));
   } else {
     syncStarted = true;
+    changeOrangeSession();
     // AI-CORRECTION 2026-08-24: 没有编辑器时也只启动已确认的同步目标。
     if (currentSettings.enabled) {
       service.start();
@@ -1204,8 +1349,8 @@ export async function createSyncHost(
       }
     }
   }));
-  let derivedSettingsRefresh = Promise.resolve();
-  const refreshDerivedEnabled = (): Promise<void> => {
+
+  function refreshDerivedEnabled(): Promise<void> {
     const refresh = async (): Promise<void> => {
       const enabled = deriveEnabled(
         currentSettings,
@@ -1528,6 +1673,7 @@ function createWorldDocumentAdapter(
     baseId: string,
     document: WorldDocument | null,
   ) => void,
+  registerOrangeSource: (source: OrangeBusinessSource) => void,
   // AI-REMOVED 2026-08-12:
   // Reason: editor snapshot 现在直接携带 remote-sync origin。
   // Trigger: 当前画布远端覆盖不应依赖 withRemoteApply 释放时机。
@@ -1539,7 +1685,7 @@ function createWorldDocumentAdapter(
   // Original code:
   // withRemoteApply: <TValue>(task: () => Promise<TValue>) => Promise<TValue>,
 ): SyncAdapter {
-  return createPatchCollectionWithRevisionAdapter<WorldDocument>({
+  const descriptor: PatchCollectionWithRevisionAdapterOptions<WorldDocument> = {
     id: "world-documents",
     recoverUnavailableRemote: true,
     isRemoteVersionUnsupported: isUnsupportedDocumentSchema,
@@ -1756,7 +1902,13 @@ function createWorldDocumentAdapter(
         : createWorldDocumentRemoteValue(document);
     },
     resolveConflict,
+  };
+  registerOrangeSource({
+    id: descriptor.id, listLocal: descriptor.listLocal,
+    normalizeRemote: descriptor.normalizeRemote, isRemoteVersionUnsupported: descriptor.isRemoteVersionUnsupported,
+    writeLocal: entry => descriptor.writeLocal({ ...entry, value: entry.value as WorldDocument }),
   });
+  return createPatchCollectionWithRevisionAdapter(descriptor);
 }
 
 export function createWorldDocumentRemoteValue(

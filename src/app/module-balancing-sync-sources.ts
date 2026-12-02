@@ -1,4 +1,4 @@
-import { runInAction } from "mobx";
+import { applyStoredModuleBalancingState } from "@/app/state/storage-hook";
 
 import type { AppHost } from "@/app/host/app-host";
 import type {
@@ -11,7 +11,8 @@ import {
   listModuleBalancingCustomModuleEntries,
   listModuleBalancingFolderEntries,
   loadModuleBalancingState,
-  normalizeModuleBalancingState,
+  normalizeRemoteModule,
+  normalizeRemoteModuleCanvas,
   writeModuleBalancingCanvasEntry,
   writeModuleBalancingCustomModuleEntry,
   writeModuleBalancingFolderEntry,
@@ -42,9 +43,7 @@ export function createModuleBalancingSyncSources(
       return;
     }
 
-    runInAction(() => {
-      appHost.internalState.workbench.toolbox.moduleBalancing = nextState;
-    });
+    applyStoredModuleBalancingState(appHost, nextState);
   };
 
   return [
@@ -55,9 +54,7 @@ export function createModuleBalancingSyncSources(
       remotePath: (moduleId) => `assets/custom-modules/${moduleId}.json`,
       listLocal: listModuleBalancingCustomModuleEntries,
       isRemoteVersionUnsupported: isUnsupportedModuleBalancingCustomModuleVersion,
-      normalizeRemote: (value) => normalizeModuleBalancingState({
-        customModules: [value],
-      }).customModules[0] ?? null,
+      normalizeRemote: normalizeRemoteModule,
       writeLocal: async (entry) => {
         await writeModuleBalancingCustomModuleEntry(
           entry as SyncAssetEntry<ModuleBalancingCustomModuleReadWrite>,
@@ -112,9 +109,7 @@ export function createModuleBalancingSyncSources(
         );
         await refreshState();
       },
-      normalizeRemote: (value) => normalizeModuleBalancingState({
-        canvases: [value],
-      }).canvases[0] ?? null,
+      normalizeRemote: normalizeRemoteModuleCanvas,
       subscribe,
     },
   ];

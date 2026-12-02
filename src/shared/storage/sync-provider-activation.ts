@@ -3,6 +3,7 @@ import {
   trySaveToLocalStorage,
 } from "./browser-storage";
 
+import { readOrangeCloudSettings } from "./orange-cloud-settings";
 import { readNetworkRegistrySettings } from "./network-registry-settings";
 
 export type SyncProviderId = "none" | "webdav" | "cloudflare" | "yituliu";
@@ -36,15 +37,21 @@ export type SyncProviderActivationChangeListener = (
 const activationChangeListeners = new Set<SyncProviderActivationChangeListener>();
 
 export function readSyncProviderActivation(): SyncProviderActivation {
-  if (readNetworkRegistrySettings().enabled) return { schemaVersion: 1, state: "disabled" };
   const stored = normalizeSyncProviderActivation(
     readFromLocalStorage<unknown>(SYNC_PROVIDER_ACTIVATION_STORAGE_KEY),
   );
+  const legacyProvider = readLegacySyncProvider();
+  if ((stored && stored.state !== "disabled" && (stored.provider === "yituliu" || readOrangeCloudSettings().modeEnabled))
+    || (!stored && (legacyProvider === "yituliu" || (legacyProvider !== "none" && readOrangeCloudSettings().modeEnabled)))) {
+    const disabled = { schemaVersion: 1, state: "disabled" } as const;
+    persistSyncProviderActivation(disabled);
+    return disabled;
+  }
+  if (readNetworkRegistrySettings().enabled || readOrangeCloudSettings().modeEnabled) return { schemaVersion: 1, state: "disabled" };
   if (stored !== null) {
     return stored;
   }
 
-  const legacyProvider = readLegacySyncProvider();
   return legacyProvider === "none"
     ? { schemaVersion: 1, state: "disabled" }
     : {
@@ -171,7 +178,7 @@ export function subscribeToSyncProviderActivationChanges(
 function persistSyncProviderActivation(
   activation: SyncProviderActivation,
 ): boolean {
-  if (activation.state !== "disabled" && readNetworkRegistrySettings().enabled) return false;
+  if (activation.state !== "disabled" && (activation.provider === "yituliu" || readNetworkRegistrySettings().enabled || readOrangeCloudSettings().modeEnabled)) return false;
   if (!trySaveToLocalStorage(SYNC_PROVIDER_ACTIVATION_STORAGE_KEY, activation)) {
     return false;
   }
@@ -189,7 +196,7 @@ function persistSyncProviderActivation(
 function readLegacySyncProvider(): SyncProviderId {
   try {
     const provider = globalThis.localStorage?.getItem(SYNC_PROVIDER_STORAGE_KEY);
-    return provider === "webdav" || provider === "cloudflare" ? provider : "none";
+    return provider === "webdav" || provider === "cloudflare" || provider === "yituliu" ? provider : "none";
   } catch {
     return "none";
   }

@@ -20,6 +20,7 @@ import {
   TOOLBOX_DIALOG_TAB_IDS,
   type ToolboxDialogTabId,
 } from "@/app/state/state-impl";
+import { OrangeBusinessPanel } from "@/app/shell/shared/orange-cloud-business-panel";
 import { WorkbenchIcon } from "@/app/shell/shared/workbench-icons";
 import styles from "@/app/shell/app-shell.module.scss";
 import { cm } from "@/app/shell/shared/css-module-class";
@@ -118,23 +119,23 @@ function createToolboxTabs(options: {
       appHost,
       feature: "toolbox",
       content: (
-        <ProductionPlanningPanel
+        <OrangeBusinessPanel host={appHost} area="planner"><ProductionPlanningPanel
           appHost={appHost}
           isTouch={isTouch}
           onOpenGeneratedModuleEditor={onOpenGeneratedModuleEditor}
-        />
+        /></OrangeBusinessPanel>
       ),
     }),
     [TOOLBOX_DIALOG_TAB_IDS[2]]: renderInitialSyncLockedContent({
       appHost,
       feature: "modules",
       content: (
-        <ModuleBalancingPanel
+        <OrangeBusinessPanel host={appHost} area="modules"><ModuleBalancingPanel
           appHost={appHost}
           isTouch={isTouch}
           onPendingCustomModuleDraftConsumed={onPendingCustomModuleDraftConsumed}
           pendingCustomModuleDraft={pendingCustomModuleDraft}
-        />
+        /></OrangeBusinessPanel>
       ),
     }),
   };

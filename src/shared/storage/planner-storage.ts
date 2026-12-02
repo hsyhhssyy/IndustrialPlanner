@@ -4,7 +4,8 @@ import {
   saveToIndexedDbWithVersion,
   type StorageMigration,
 } from "./migration";
-import type { IndexedDbStorageLocation } from "./browser-storage";
+import { deleteFromIndexedDb, type IndexedDbStorageLocation } from "./browser-storage";
+import { saveOrangeBusiness } from "./orange-cloud-business-access";
 import {
   emitStorageChange,
   type StorageWriteOptions,
@@ -195,6 +196,9 @@ export async function savePlannerState(
   state: PlannerPersistedState,
   options: StorageWriteOptions = {},
 ): Promise<void> {
+  if (options.origin !== "remote-sync") {
+    if (await saveOrangeBusiness([{ collection: "production-planning", assetId: "single", value: state }])) return;
+  }
   await saveToIndexedDbWithVersion(
     PLANNER_STORE_LOCATION,
     CURRENT_VERSION,
@@ -206,6 +210,11 @@ export async function savePlannerState(
     origin: options.origin ?? "local",
     timestamp: Date.now(),
   });
+}
+
+export async function clearLocalPlannerState(): Promise<void> {
+  if (!await deleteFromIndexedDb(PLANNER_STORE_LOCATION)) throw new Error("产线规划本地副本无法删除。");
+  emitStorageChange({ assetType: "production-planning", assetId: "v3", origin: "remote-sync", timestamp: Date.now() });
 }
 
 export async function loadPlannerState(): Promise<PlannerPersistedState | null> {

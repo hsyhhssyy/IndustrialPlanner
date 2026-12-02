@@ -1,5 +1,11 @@
 import type { BlueprintDocument } from "@/domain/document/blueprint-document";
 
+export const ORANGE_BLUEPRINT_ROOT = "orange-cloud://blueprints";
+
+export function isOrangeBlueprintFolder(id: string | null | undefined): boolean {
+  return id === ORANGE_BLUEPRINT_ROOT || id?.startsWith(ORANGE_BLUEPRINT_ROOT + "/") === true;
+}
+
 export type BlueprintLibraryKind = "system" | "user";
 
 export interface BlueprintLibraryDescriptor {

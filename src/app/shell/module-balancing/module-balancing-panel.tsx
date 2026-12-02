@@ -20,6 +20,11 @@ import LucideTrash2 from "~icons/lucide/trash-2";
 import LucideUpload from "~icons/lucide/upload";
 import LucideX from "~icons/lucide/x";
 
+import { useOrangeBusinessAction } from "@/app/shell/shared/orange-cloud-business-panel";
+import { refreshOrangeBusiness } from "@/shared/storage/orange-cloud-business-access";
+import { readOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
+import { cloneModuleBalancingState, saveModuleBalancingState } from "@/app/storage/module-balancing-storage";
+import { waitForModuleBalancingSave } from "@/app/state/storage-hook";
 import type { AppHost } from "@/app/host/app-host";
 import { createPublicAssetUrl } from "@/shared/browser/public-asset-url";
 import { resolveEffectiveActivityIds } from "@/shared/registry/activity-availability";
@@ -38,6 +43,7 @@ import type {
   ModuleBalancingIOPortReadWrite,
   ModuleBalancingLibraryUiStateReadWrite,
   ModuleBalancingStageReadWrite,
+  ModuleBalancingStateReadWrite,
 } from "@/app/state/state-impl";
 import {
   createDefaultModuleBalancingCanvas,
@@ -200,7 +206,31 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
   pendingCustomModuleDraft: ModuleBalancingCustomModule | null;
 }) {
   const t = appHost.actions.translate;
+  const runBusiness = useOrangeBusinessAction();
+  const afterSave = (finish: () => void) => runBusiness(() => waitForModuleBalancingSave(appHost), finish, "save", async () => {
+    const sync = appHost.workspace.sync;
+    if (sync) await sync.actions.syncNow();
+    else await waitForModuleBalancingSave(appHost);
+  });
   const balancingState = appHost.internalState.workbench.toolbox.moduleBalancing;
+  const editModules = (change: (state: ModuleBalancingStateReadWrite) => void, complete: () => void = () => {}) => {
+    const account = readOrangeCloudAccount();
+    if (!account.canSync) {
+      runInAction(() => change(balancingState));
+      afterSave(complete);
+      return;
+    }
+    const previous = cloneModuleBalancingState(balancingState);
+    const draft = cloneModuleBalancingState(previous);
+    change(draft);
+    runBusiness(() => saveModuleBalancingState(draft, {}, previous), () => {
+      const current = appHost.internalState.workbench.toolbox.moduleBalancing;
+      if (previous.activeCanvasId !== draft.activeCanvasId && current.canvases.some(canvas => canvas.id === draft.activeCanvasId)) {
+        runInAction(() => { current.activeCanvasId = draft.activeCanvasId; });
+      }
+      complete();
+    }, "save");
+  };
   const libraryUiState = appHost.internalState.workbench.toolbox.moduleBalancingLibraryUi;
   const showAllActivityContent = appHost.internalState.settings.toolboxShowAllActivityContent;
   const activeActivityIds = resolveEffectiveActivityIds({
@@ -235,6 +265,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
   const [expandedBalanceIds, setExpandedBalanceIds] = useState<Set<string>>(() => new Set());
   const [quantityDraft, setQuantityDraft] = useState<QuantityDraft | null>(null);
   const [customModuleForm, setCustomModuleForm] = useState<CustomModuleFormState | null>(null);
+  const creatingModuleId = useRef<string | null>(null);
   const [moduleImportPlan, setModuleImportPlan] = useState<ModuleCollectionImportPlan | null>(null);
   const libraryLayer = useOverlayStackLayer({
     layerId: "module-balancing:library",
@@ -405,6 +436,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
   };
 
   const openNewCustomModuleForm = () => {
+    creatingModuleId.current = null;
     setCustomModuleForm({
       id: null,
       name: "",
@@ -444,6 +476,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
   ]);
 
   const openStageAsCustomModuleForm = (stage: ModuleBalancingStageReadWrite) => {
+    creatingModuleId.current = null;
     if (activeCanvas === null) {
       return;
     }
@@ -494,7 +527,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
 
     const nextModule: ModuleBalancingCustomModuleReadWrite = {
       schemaVersion: MODULE_BALANCING_CUSTOM_MODULE_SCHEMA_VERSION,
-      id: draft.id ?? createModuleBalancingId(),
+      id: draft.id ?? (creatingModuleId.current ??= createModuleBalancingId()),
       name: normalizedName,
       color: draft.color,
       iconItemIds,
@@ -505,15 +538,14 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
       sourceType: "custom",
     };
 
-    runInAction(() => {
-      const existingIndex = balancingState.customModules.findIndex((module) => module.id === nextModule.id);
+    editModules(next => {
+      const existingIndex = next.customModules.findIndex((module) => module.id === nextModule.id);
       if (existingIndex >= 0) {
-        balancingState.customModules.splice(existingIndex, 1, nextModule);
+        next.customModules.splice(existingIndex, 1, nextModule);
       } else {
-        balancingState.customModules.push(nextModule);
+        next.customModules.push(nextModule);
       }
-    });
-    closeCustomModuleForm();
+    }, closeCustomModuleForm);
   };
 
   const handleConfirmQuantity = () => {
@@ -626,14 +658,14 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
       name: `${t("moduleBalancing.stage")} 1`,
       entries: [],
     };
-    runInAction(() => {
-      balancingState.canvases.push(nextCanvas);
-      balancingState.activeCanvasId = nextCanvas.id;
+    editModules(next => {
+      next.canvases.push(nextCanvas);
+      next.activeCanvasId = nextCanvas.id;
+    }, () => {
+      setSelectedStageId(nextCanvas.stages[0]?.id ?? null);
+      setActivePage({ kind: "canvas" });
+      setNewCanvasName(""); setNewCanvasDialogOpen(false);
     });
-    setSelectedStageId(nextCanvas.stages[0]?.id ?? null);
-    setActivePage({ kind: "canvas" });
-    setNewCanvasName("");
-    setNewCanvasDialogOpen(false);
   };
 
   const createFolder = () => {
@@ -642,39 +674,39 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
       id: createModuleBalancingId(),
       name: normalizedName || `${t("moduleBalancing.newFolder")} ${balancingState.folders.length + 1}`,
     };
-    runInAction(() => {
-      balancingState.folders.push(folder);
-    });
-    setNewFolderName("");
-    setNewFolderDialogOpen(false);
+    editModules(next => {
+      next.folders.push(folder);
+    }, () => { setNewFolderName(""); setNewFolderDialogOpen(false); });
   };
 
-  const selectCanvas = (canvasId: string) => {
-    runInAction(() => {
-      balancingState.activeCanvasId = canvasId;
-    });
+  const openCanvasLibrary = () => runBusiness(() => refreshOrangeBusiness(["module-canvas-folders", "module-canvases"]),
+    () => setCanvasLibraryDialogOpen(true), "open");
+  const openModuleLibrary = () => runBusiness(() => refreshOrangeBusiness(["custom-module-folders", "custom-modules"]),
+    () => setLibraryOpen(true), "open");
+  const selectCanvas = (canvasId: string) => runBusiness(() => refreshOrangeBusiness(["module-canvases"], canvasId), () => {
+    const current = appHost.internalState.workbench.toolbox.moduleBalancing;
+    if (!current.canvases.some(canvas => canvas.id === canvasId)) throw new Error("模块画布已删除。");
+    runInAction(() => { current.activeCanvasId = canvasId; });
     setSelectedStageId(null);
     setActivePage({ kind: "canvas" });
     setCanvasLibraryDialogOpen(false);
-  };
+  }, "open");
 
   const deleteCanvas = (canvasId: string) => {
-    runInAction(() => {
-      const indexToDelete = balancingState.canvases.findIndex((canvas) => canvas.id === canvasId);
-      if (indexToDelete < 0 || balancingState.canvases.length <= 1) {
+    editModules(next => {
+      const indexToDelete = next.canvases.findIndex((canvas) => canvas.id === canvasId);
+      if (indexToDelete < 0 || next.canvases.length <= 1) {
         return;
       }
 
-      const deletingActiveCanvas = balancingState.activeCanvasId === canvasId;
-      balancingState.canvases.splice(indexToDelete, 1);
+      const deletingActiveCanvas = next.activeCanvasId === canvasId;
+      next.canvases.splice(indexToDelete, 1);
       if (deletingActiveCanvas) {
-        balancingState.activeCanvasId = balancingState.canvases[
+        next.activeCanvasId = next.canvases[
           Math.max(0, indexToDelete - 1)
         ]?.id ?? null;
       }
-    });
-    setSelectedStageId(null);
-    setActivePage({ kind: "canvas" });
+    }, () => { setSelectedStageId(null); setActivePage({ kind: "canvas" }); });
   };
 
   const handleExportCanvas = () => {
@@ -682,8 +714,13 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
       return;
     }
 
-    const exportData = buildCanvasExportData(activeCanvas, balancingState.customModules);
-    downloadCanvasExportJson(exportData, activeCanvas.name);
+    runBusiness(() => refreshOrangeBusiness(["module-canvases", "custom-modules"]), () => {
+      const current = appHost.internalState.workbench.toolbox.moduleBalancing;
+      const verified = current.canvases.find(canvas => canvas.id === activeCanvas.id);
+      if (!verified) throw new Error("模块画布已删除。");
+      const exportData = buildCanvasExportData(verified, current.customModules);
+      downloadCanvasExportJson(exportData, verified.name);
+    }, "open");
   };
 
   const exportModuleCollection = (options: {
@@ -696,37 +733,35 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
   };
 
   const handleExportCustomModule = (customModule: ModuleBalancingCustomModule) => {
-    exportModuleCollection({
-      name: customModule.name,
-      folders: [],
-      modules: [customModule],
-    });
+    runBusiness(() => refreshOrangeBusiness(["custom-modules"], customModule.id), () => {
+      const current = appHost.internalState.workbench.toolbox.moduleBalancing.customModules.find(module => module.id === customModule.id);
+      if (!current) throw new Error("自定义模块已删除。");
+      exportModuleCollection({ name: current.name, folders: [], modules: [current] });
+    }, "open");
   };
 
   const handleExportCustomModuleFolder = (folder: ModuleBalancingFolderReadWrite) => {
-    exportModuleCollection({
-      name: folder.name,
-      folders: [folder],
-      modules: balancingState.customModules.filter((module) => module.folderId === folder.id),
-    });
+    runBusiness(() => refreshOrangeBusiness(["custom-module-folders", "custom-modules"]), () => {
+      const current = appHost.internalState.workbench.toolbox.moduleBalancing;
+      const verified = current.folders.find(item => item.id === folder.id);
+      if (!verified) throw new Error("模块文件夹已删除。");
+      exportModuleCollection({ name: verified.name, folders: [verified], modules: current.customModules.filter(module => module.folderId === folder.id) });
+    }, "open");
   };
 
-  const handleExportCustomModuleRoot = () => {
-    exportModuleCollection({
-      name: t("moduleBalancing.customModules"),
-      folders: balancingState.folders,
-      modules: balancingState.customModules,
-    });
-  };
+  const handleExportCustomModuleRoot = () => runBusiness(() => refreshOrangeBusiness(["custom-module-folders", "custom-modules"]), () => {
+    const current = appHost.internalState.workbench.toolbox.moduleBalancing;
+    exportModuleCollection({ name: t("moduleBalancing.customModules"), folders: current.folders, modules: current.customModules });
+  }, "open");
 
-  const applyPendingModuleCollectionImport = (plan: ModuleCollectionImportPlan) => {
-    runInAction(() => {
+  const applyPendingModuleCollectionImport = (plan: ModuleCollectionImportPlan, done?: () => void) => {
+    editModules(next => {
       applyModuleCollectionImport(
         plan,
-        balancingState.customModules,
-        balancingState.folders,
+        next.customModules,
+        next.folders,
       );
-    });
+    }, done);
   };
 
   const handleImportModuleCollection = (file: File) => {
@@ -767,8 +802,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
     if (moduleImportPlan === null) {
       return;
     }
-    applyPendingModuleCollectionImport(moduleImportPlan);
-    setModuleImportPlan(null);
+    applyPendingModuleCollectionImport(moduleImportPlan, () => setModuleImportPlan(null));
   };
 
   const [importPlan, setImportPlan] = useState<CanvasImportPlan | null>(null);
@@ -791,17 +825,15 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
 
       // 无冲突，直接导入
       const moduleIdMapping = plan.moduleIdMapping;
-      runInAction(() => {
+      editModules(next => {
         const newCanvasId = applyCanvasImport(
           data,
           new Map(moduleIdMapping),
-          balancingState.customModules,
-          balancingState.canvases,
+          next.customModules,
+          next.canvases,
         );
-        balancingState.activeCanvasId = newCanvasId;
-      });
-      setSelectedStageId(null);
-      setActivePage({ kind: "canvas" });
+        next.activeCanvasId = newCanvasId;
+      }, () => { setSelectedStageId(null); setActivePage({ kind: "canvas" }); });
     };
     reader.onerror = () => {
       // 文件读取失败，静默忽略
@@ -814,29 +846,27 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
       return;
     }
 
-    const resolvedMapping = new Map(importPlan.moduleIdMapping);
-    for (const action of importPlan.moduleActions) {
-      if (action.kind === "conflict") {
-        resolvedMapping.set(action.importId, action.importId);
-        // 覆盖本地模块
-        runInAction(() => {
-          const localIndex = balancingState.customModules.findIndex(
+    editModules(next => {
+      const resolvedMapping = new Map(importPlan.moduleIdMapping);
+      for (const action of importPlan.moduleActions) {
+        if (action.kind === "conflict") {
+          resolvedMapping.set(action.importId, action.importId);
+          // 覆盖本地模块
+          const localIndex = next.customModules.findIndex(
             (m) => m.id === action.importId,
           );
           if (localIndex >= 0) {
-            balancingState.customModules[localIndex] = {
+            next.customModules[localIndex] = {
               ...action.importModule,
               iconItemIds: [...action.importModule.iconItemIds],
-              folderId: balancingState.customModules[localIndex]!.folderId,
+              folderId: next.customModules[localIndex]!.folderId,
               inputs: action.importModule.inputs.map((p) => ({ ...p })),
               outputs: action.importModule.outputs.map((p) => ({ ...p })),
             };
           }
-        });
+        }
       }
-    }
 
-    runInAction(() => {
       const newCanvasId = applyCanvasImport(
         {
           // AI-REMOVED 2026-09-01:
@@ -866,82 +896,78 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
             .map((a) => a.module),
         },
         resolvedMapping,
-        balancingState.customModules,
-        balancingState.canvases,
+        next.customModules,
+        next.canvases,
       );
-      balancingState.activeCanvasId = newCanvasId;
-    });
-    setSelectedStageId(null);
-    setActivePage({ kind: "canvas" });
-    setImportPlan(null);
+      next.activeCanvasId = newCanvasId;
+    }, () => { setSelectedStageId(null); setActivePage({ kind: "canvas" }); setImportPlan(null); });
   };
 
   const cancelImport = () => {
     setImportPlan(null);
   };
 
-  const createCanvasFolder = (): string => {
+  const createCanvasFolder = (done: (id: string) => void) => {
     const folderId = createModuleBalancingId();
     const folder: ModuleBalancingFolderReadWrite = {
       id: folderId,
       name: `${t("moduleBalancing.newFolder")} ${balancingState.canvasFolders.length + 1}`,
     };
-    runInAction(() => {
-      balancingState.canvasFolders.push(folder);
-    });
-    return folderId;
+    editModules(next => {
+      next.canvasFolders.push(folder);
+    }, () => done(folderId));
   };
 
-  const renameCanvasFolder = (folderId: string, name: string) => {
+  const renameCanvasFolder = (folderId: string, name: string, done: () => void) => {
     const normalizedName = name.trim();
     if (normalizedName.length === 0) {
       return;
     }
 
-    runInAction(() => {
-      const folder = balancingState.canvasFolders.find((entry) => entry.id === folderId);
+    editModules(next => {
+      const folder = next.canvasFolders.find((entry) => entry.id === folderId);
       if (folder !== undefined) {
         folder.name = normalizedName;
       }
-    });
+    }, done);
   };
 
   const deleteCanvasFolder = (folderId: string) => {
-    runInAction(() => {
-      for (const canvas of balancingState.canvases) {
+    editModules(next => {
+      for (const canvas of next.canvases) {
         if (canvas.folderId === folderId) {
           canvas.folderId = null;
         }
       }
-      balancingState.canvasFolders = balancingState.canvasFolders.filter((folder) => folder.id !== folderId);
+      next.canvasFolders = next.canvasFolders.filter((folder) => folder.id !== folderId);
     });
   };
 
-  const moveCanvasToFolder = (canvasId: string, folderId: string | null) => {
-    runInAction(() => {
-      const canvas = balancingState.canvases.find((entry) => entry.id === canvasId);
+  const moveCanvasToFolder = (canvasId: string, folderId: string | null, done?: () => void) => {
+    editModules(next => {
+      const canvas = next.canvases.find((entry) => entry.id === canvasId);
       const safeFolderId = folderId !== null
-        && balancingState.canvasFolders.some((folder) => folder.id === folderId)
+        && next.canvasFolders.some((folder) => folder.id === folderId)
         ? folderId
         : null;
       if (canvas !== undefined) {
         canvas.folderId = safeFolderId;
       }
-    });
+    }, done);
   };
 
-  const renameCanvas = (canvasId: string, name: string) => {
+  const renameCanvas = (canvasId: string, name: string, done: () => void) => {
     const normalizedName = name.trim();
     if (normalizedName.length === 0) {
       return;
     }
 
-    runInAction(() => {
-      const canvas = balancingState.canvases.find((entry) => entry.id === canvasId);
+    editModules(next => {
+      const canvas = next.canvases.find((entry) => entry.id === canvasId);
       if (canvas !== undefined) {
         canvas.name = normalizedName;
       }
-    });
+    }, done);
   };
 
   const loadRecommendedCanvas = (recommendedCanvas: RecommendedCanvasRecord) => {
@@ -957,13 +983,14 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
       })),
       warehouseCapacity: recommendedCanvas.warehouseCapacity,
     };
-    runInAction(() => {
-      balancingState.canvases.push(nextCanvas);
-      balancingState.activeCanvasId = nextCanvas.id;
+    editModules(next => {
+      next.canvases.push(nextCanvas);
+      next.activeCanvasId = nextCanvas.id;
+    }, () => {
+      setSelectedStageId(nextCanvas.stages[0]?.id ?? null);
+      setActivePage({ kind: "canvas" });
+      setCanvasLibraryDialogOpen(false);
     });
-    setSelectedStageId(nextCanvas.stages[0]?.id ?? null);
-    setActivePage({ kind: "canvas" });
-    setCanvasLibraryDialogOpen(false);
   };
 
   const canvasLibraryDialog = canvasLibraryDialogOpen ? (
@@ -992,12 +1019,12 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
       <div className={cm(styles, "toolbox-dialog-content module-balancing-panel")}>
         <div className={cm(styles, "module-balancing-filtered-empty")}>
           <h3>{t("toolboxDialog.tab.moduleBalancing")}</h3>
-          <p>{t("moduleBalancing.filteredCanvasesEmpty")}</p>
+          {balancingState.canvases.length > 0 && <p>{t("moduleBalancing.filteredCanvasesEmpty")}</p>}
           <div className={cm(styles, "module-balancing-filtered-empty-actions")}>
             <button
               className={cm(styles, "module-balancing-icon-text-button")}
               type="button"
-              onClick={() => setCanvasLibraryDialogOpen(true)}
+              onClick={openCanvasLibrary}
             >
               <LucideDownload aria-hidden="true" />
               <span>{t("moduleBalancing.loadOtherCanvas")}</span>
@@ -1006,7 +1033,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
               <LucidePlus aria-hidden="true" />
               <span>{t("moduleBalancing.newCanvas")}</span>
             </button>
-            <button
+            {balancingState.canvases.length > 0 && <button
               className={cm(styles, "module-balancing-icon-text-button")}
               type="button"
               onClick={() => {
@@ -1016,7 +1043,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
               }}
             >
               <span>{t("settingsField.other-toolbox-show-all-activity-content")}</span>
-            </button>
+            </button>}
           </div>
         </div>
         {canvasLibraryDialog}
@@ -1026,22 +1053,22 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
 
   const stageBalanceByStageId = new Map(computation.stageBalances.map((balance) => [balance.stageId, balance]));
   const deleteCustomModule = (moduleId: string) => {
-    runInAction(() => {
-      balancingState.customModules = balancingState.customModules.filter((module) => module.id !== moduleId);
-      for (const canvas of balancingState.canvases) {
+    editModules(next => {
+      next.customModules = next.customModules.filter((module) => module.id !== moduleId);
+      for (const canvas of next.canvases) {
         for (const stage of canvas.stages) {
           stage.entries = stage.entries.filter((entry) => entry.moduleId !== moduleId);
         }
       }
     });
   };
-  const moveCustomModuleToFolder = (moduleId: string, folderId: string | null) => {
-    runInAction(() => {
-      const customModule = balancingState.customModules.find((module) => module.id === moduleId);
+  const moveCustomModuleToFolder = (moduleId: string, folderId: string | null, done?: () => void) => {
+    editModules(next => {
+      const customModule = next.customModules.find((module) => module.id === moduleId);
       if (customModule !== undefined) {
         customModule.folderId = folderId;
       }
-    });
+    }, done);
   };
   const addModuleToSelectedStage = (moduleId: string) => {
     if (selectedStage === null) {
@@ -1059,7 +1086,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
         isTouch={isTouch}
         libraryOpen={libraryOpen}
         onAddStage={addStage}
-        onToggleLibrary={() => setLibraryOpen((prev) => !prev)}
+        onToggleLibrary={() => { if (libraryOpen) setLibraryOpen(false); else openModuleLibrary(); }}
         onSelectPage={(page) => {
           setActivePage(page);
           if (page.kind === "stage") {
@@ -1081,7 +1108,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
             onDeleteCanvas={() => deleteCanvas(activeCanvas.id)}
             onExportCanvas={handleExportCanvas}
             onImportCanvas={handleImportCanvas}
-            onOpenCanvasLibrary={() => setCanvasLibraryDialogOpen(true)}
+            onOpenCanvasLibrary={openCanvasLibrary}
             t={t}
           />
         ) : null}
@@ -1118,7 +1145,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
                 setLibraryHighlight(true);
                 setTimeout(() => setLibraryHighlight(false), 2500);
               } else {
-                setLibraryOpen(true);
+                openModuleLibrary();
               }
             }}
             onAddStage={addStage}
@@ -1185,7 +1212,11 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
           setNewFolderDialogOpen(true);
         }}
         onDeleteCustomModule={deleteCustomModule}
-        onEditCustomModule={openEditCustomModuleForm}
+        onEditCustomModule={module => runBusiness(() => refreshOrangeBusiness(["custom-modules"], module.id), () => {
+          const latest = appHost.internalState.workbench.toolbox.moduleBalancing.customModules.find(item => item.id === module.id);
+          if (!latest) throw new Error("自定义模块已删除。");
+          openEditCustomModuleForm(latest);
+        }, "open")}
         onExportCustomModule={handleExportCustomModule}
         onExportCustomModuleFolder={handleExportCustomModuleFolder}
         onExportCustomModuleRoot={handleExportCustomModuleRoot}
@@ -1532,12 +1563,13 @@ function ModuleLibrary({
   onExportCustomModuleFolder: (folder: ModuleBalancingFolderReadWrite) => void;
   onExportCustomModuleRoot: () => void;
   onImportModuleCollection: (file: File) => void;
-  onMoveCustomModule: (moduleId: string, folderId: string | null) => void;
+  onMoveCustomModule: (moduleId: string, folderId: string | null, done?: () => void) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   showActivityIcons: boolean;
   t: (key: string) => string;
 }) {
+  const runBusiness = useOrangeBusinessAction();
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const isSearching = normalizedQuery.length > 0;
   const [expandedSections, setExpandedSections] = useState<Record<ModuleLibrarySectionId, boolean>>(
@@ -1591,7 +1623,7 @@ function ModuleLibrary({
   // }, [isSearching]);
 
   const toggleSection = (sectionId: ModuleLibrarySectionId) => {
-    setExpandedSections((current) => {
+    const toggle = () => setExpandedSections((current) => {
       const next = {
         ...current,
         [sectionId]: !current[sectionId],
@@ -1603,6 +1635,9 @@ function ModuleLibrary({
       }
       return next;
     });
+    if (sectionId === "custom" && !expandedSections.custom) {
+      runBusiness(() => refreshOrangeBusiness(["custom-module-folders", "custom-modules"]), toggle, "open");
+    } else toggle();
   };
   const updateCollapsedFolderIds = (
     updater: (current: ReadonlySet<string>) => Set<string>,
@@ -1624,12 +1659,11 @@ function ModuleLibrary({
       return;
     }
 
-    onMoveCustomModule(moduleId, folderId);
-    updateCollapsedFolderIds((current) => {
+    onMoveCustomModule(moduleId, folderId, () => updateCollapsedFolderIds((current) => {
       const next = new Set(current);
       next.delete(folderId);
       return next;
-    });
+    }));
     activeDragModuleIdRef.current = null;
     setDropTargetFolderId(null);
   };
@@ -1815,9 +1849,11 @@ function ModuleLibrary({
                         aria-expanded={expanded}
                         className={cm(styles, "module-balancing-section-toggle")}
                         type="button"
-                        onClick={() => updateCollapsedFolderIds(
-                          (current) => toggleSetValue(current, folder.id),
-                        )}
+                        onClick={() => {
+                          const toggle = () => updateCollapsedFolderIds(current => toggleSetValue(current, folder.id));
+                          if (expanded) toggle();
+                          else runBusiness(() => refreshOrangeBusiness(["custom-module-folders", "custom-modules"]), toggle, "open");
+                        }}
                       >
                         {expanded ? <LucideChevronDown aria-hidden="true" /> : <LucideChevronRight aria-hidden="true" />}
                         <span>{expanded ? t("moduleBalancing.collapseSection") : t("moduleBalancing.expandSection")}</span>
@@ -2471,18 +2507,20 @@ function CanvasLibraryDialog({
   canvasFolders: readonly ModuleBalancingFolderReadWrite[];
   canvases: readonly ModuleBalancingCanvasReadWrite[];
   onClose: () => void;
-  onCreateFolder: () => string;
+  onCreateFolder: (done: (id: string) => void) => void;
   onDeleteCanvas: (canvasId: string) => void;
   onDeleteFolder: (folderId: string) => void;
   onLoadRecommendedCanvas: (canvas: RecommendedCanvasRecord) => void;
-  onMoveCanvas: (canvasId: string, folderId: string | null) => void;
-  onRenameCanvas: (canvasId: string, name: string) => void;
-  onRenameFolder: (folderId: string, name: string) => void;
+  onMoveCanvas: (canvasId: string, folderId: string | null, done?: () => void) => void;
+  onRenameCanvas: (canvasId: string, name: string, done: () => void) => void;
+  onRenameFolder: (folderId: string, name: string, done: () => void) => void;
   onSelectCanvas: (canvasId: string) => void;
   recommendedCanvasLoadFailed: boolean;
   recommendedCanvases: readonly RecommendedCanvasRecord[];
   t: (key: string) => string;
 }) {
+  const runBusiness = useOrangeBusinessAction();
+  const movingRequest = useRef(false);
   const [collapsedRootIds, setCollapsedRootIds] = useState<Set<string>>(() => new Set());
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<string>>(() => new Set());
   const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
@@ -2502,12 +2540,10 @@ function CanvasLibraryDialog({
   const recommendedExpanded = !collapsedRootIds.has("recommended");
 
   const commitFolderRename = (folderId: string) => {
-    onRenameFolder(folderId, folderNameDraft);
-    setEditingFolderId(null);
+    onRenameFolder(folderId, folderNameDraft, () => setEditingFolderId(null));
   };
   const commitCanvasRename = (canvasId: string) => {
-    onRenameCanvas(canvasId, canvasNameDraft);
-    setEditingCanvasId(null);
+    onRenameCanvas(canvasId, canvasNameDraft, () => setEditingCanvasId(null));
   };
   const moveDraggedCanvas = (event: DragEvent<HTMLElement>, folderId: string | null) => {
     event.preventDefault();
@@ -2518,14 +2554,14 @@ function CanvasLibraryDialog({
       return;
     }
 
-    onMoveCanvas(canvasId, folderId);
-    if (folderId !== null) {
+    onMoveCanvas(canvasId, folderId, () => {
+      if (folderId === null) return;
       setCollapsedFolderIds((current) => {
         const next = new Set(current);
         next.delete(folderId);
         return next;
       });
-    }
+    });
     activeDragCanvasIdRef.current = null;
     setDropTargetFolderId(null);
   };
@@ -2588,10 +2624,11 @@ function CanvasLibraryDialog({
               autoFocus
               aria-label={t("moduleBalancing.moveCanvas")}
               value={canvas.folderId ?? ""}
-              onBlur={() => setMovingCanvasId(null)}
+              onBlur={() => { if (!movingRequest.current) setMovingCanvasId(null); }}
+              onKeyDown={event => { if (event.key === "Escape") { movingRequest.current = false; setMovingCanvasId(null); } }}
               onChange={(event) => {
-                onMoveCanvas(canvas.id, event.currentTarget.value || null);
-                setMovingCanvasId(null);
+                movingRequest.current = true;
+                onMoveCanvas(canvas.id, event.currentTarget.value || null, () => { movingRequest.current = false; setMovingCanvasId(null); });
               }}
             >
               <option value="">{t("moduleBalancing.userCanvases")}</option>
@@ -2697,7 +2734,11 @@ function CanvasLibraryDialog({
                     aria-expanded={userExpanded}
                     className={cm(styles, "module-balancing-canvas-library-root-toggle")}
                     type="button"
-                    onClick={() => setCollapsedRootIds(toggleSetValue(collapsedRootIds, "user"))}
+                    onClick={() => {
+                      const toggle = () => setCollapsedRootIds(current => toggleSetValue(current, "user"));
+                      if (userExpanded) toggle();
+                      else runBusiness(() => refreshOrangeBusiness(["module-canvas-folders", "module-canvases"]), toggle, "open");
+                    }}
                   >
                     {userExpanded ? <LucideChevronDown aria-hidden="true" /> : <LucideChevronRight aria-hidden="true" />}
                     <LucideFolder aria-hidden="true" />
@@ -2708,8 +2749,7 @@ function CanvasLibraryDialog({
                     <button
                       className={cm(styles, "module-balancing-icon-text-button")}
                       type="button"
-                      onClick={() => {
-                        const folderId = onCreateFolder();
+                      onClick={() => onCreateFolder(folderId => {
                         setCollapsedRootIds((current) => {
                           const next = new Set(current);
                           next.delete("user");
@@ -2721,8 +2761,8 @@ function CanvasLibraryDialog({
                           return next;
                         });
                         setEditingFolderId(folderId);
-                        setFolderNameDraft(`${t("moduleBalancing.newFolder")} ${canvasFolders.length}`);
-                      }}
+                        setFolderNameDraft(`${t("moduleBalancing.newFolder")} ${canvasFolders.length + 1}`);
+                      })}
                     >
                       <LucideFolderPlus aria-hidden="true" />
                       <span>{t("moduleBalancing.newFolder")}</span>
@@ -2768,7 +2808,11 @@ function CanvasLibraryDialog({
                               aria-expanded={expanded}
                               className={cm(styles, "module-balancing-canvas-library-folder-toggle")}
                               type="button"
-                              onClick={() => setCollapsedFolderIds(toggleSetValue(collapsedFolderIds, folder.id))}
+                              onClick={() => {
+                                const toggle = () => setCollapsedFolderIds(current => toggleSetValue(current, folder.id));
+                                if (expanded) toggle();
+                                else runBusiness(() => refreshOrangeBusiness(["module-canvas-folders", "module-canvases"]), toggle, "open");
+                              }}
                             >
                               {expanded ? <LucideChevronDown aria-hidden="true" /> : <LucideChevronRight aria-hidden="true" />}
                               <LucideFolder aria-hidden="true" />

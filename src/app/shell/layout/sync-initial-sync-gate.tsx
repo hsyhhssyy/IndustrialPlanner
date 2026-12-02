@@ -1,3 +1,4 @@
+import { readOrangeCloudAccount, setOrangeCloudSyncEnabled } from "@/shared/storage/orange-cloud-account";
 import type {
   SyncContract,
   SyncInitialSyncStage,
@@ -59,7 +60,8 @@ export const SyncInitialSyncGate = observer(function SyncInitialSyncGate({
     state.status.canvasLocked
     && state.pendingConflict === null;
   if (
-    !state.settings.enabled
+    (!state.settings.enabled && !readOrangeCloudAccount().canSync)
+    || (readOrangeCloudAccount().canSync && state.pendingConflict !== null)
     || (
       state.status.initialSyncStage !== "canvas"
       && !locksCanvasForIntervalDownload
@@ -134,7 +136,7 @@ export const SyncInitialSyncGate = observer(function SyncInitialSyncGate({
               <div className={cm(styles, "sync-initial-sync-gate-actions")}>
                 <button
                   onClick={() => {
-                    void sync.actions.syncNow();
+                    void sync.actions.syncNow().catch(() => { /* 同步状态展示错误。 */ });
                   }}
                   type="button"
                 >
@@ -142,7 +144,8 @@ export const SyncInitialSyncGate = observer(function SyncInitialSyncGate({
                 </button>
                 <button
                   onClick={() => {
-                    sync.actions.updateSettings({ enabled: false });
+                    if (readOrangeCloudAccount().canSync) setOrangeCloudSyncEnabled(false);
+                    else void sync.actions.updateSettings({ enabled: false });
                   }}
                   type="button"
                 >

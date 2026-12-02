@@ -9,6 +9,8 @@ import { BLUEPRINT_STYLE_SETTINGS } from "@/shared/blueprint-style-settings";
 // Original code:
 // import { pausePlannerStorageForMigration, refreshPlannerStorageAfterMigration } from "../shell";
 import { reaction, runInAction } from "mobx";
+import { waitForOrangeLocalCopy } from "@/shared/storage/orange-cloud-business-access";
+import { readOrangeCloudAccount, reportOrangeCloudError, subscribeToOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
 import { isDataMigrationFrozen } from "@/shared/data-migration";
 import { reportStorageFailure, runStorageEffect } from "@/shared/storage/storage-failure";
 
@@ -77,6 +79,19 @@ export const WORKBENCH_STATE_LOCAL_STORAGE_KEY = "v3-workbench-state";
 // const migrationLifecycles = new WeakMap<AppHost, { pause: () => Promise<void>; refresh: () => Promise<void> }>();
 // export async function pauseAppStorageForMigration(host: AppHost): Promise<void> { await migrationLifecycles.get(host)?.pause(); }
 // export async function refreshAppStorageAfterMigration(host: AppHost): Promise<void> { await migrationLifecycles.get(host)?.refresh(); }
+const moduleWrites = new WeakMap<AppHost, Promise<void>>();
+const applyingModuleCopies = new WeakSet<AppHost>();
+
+export function waitForModuleBalancingSave(host: AppHost): Promise<void> {
+  return moduleWrites.get(host) ?? Promise.resolve();
+}
+
+export function applyStoredModuleBalancingState(host: AppHost, next: ModuleBalancingStateReadWrite): void {
+  applyingModuleCopies.add(host);
+  try { runInAction(() => { host.internalState.workbench.toolbox.moduleBalancing = next; }); }
+  finally { applyingModuleCopies.delete(host); }
+}
+
 export function hookLocalstorage(appHost: AppHost): () => void {
   let disposed = false;
   let moduleBalancingHydrated = false;
@@ -90,13 +105,21 @@ export function hookLocalstorage(appHost: AppHost): () => void {
 // Human Review: Required
 // Original code:
 //   let writeError: unknown = null;
-  const persistModuleBalancing = (): void => {
-    if (disposed || !moduleBalancingHydrated || isDataMigrationFrozen()) return;
+  const persistModuleBalancing = (previous?: ModuleBalancingStateReadWrite, restoring = false): void => {
+    if (disposed || !moduleBalancingHydrated || applyingModuleCopies.has(appHost) || isDataMigrationFrozen()) return;
     // 排队前冻结数据，避免异步读取期间收到后续编辑，旧任务写入新的可变对象。
     const snapshot = JSON.parse(JSON.stringify(appHost.internalState.workbench.toolbox.moduleBalancing)) as ModuleBalancingStateReadWrite;
-    moduleBalancingWriteQueue = moduleBalancingWriteQueue
-      .then(async () => { await saveModuleBalancingState(snapshot); })
-      .catch(error => { reportStorageFailure("module-balancing", error); });
+    const account = readOrangeCloudAccount();
+    const task = moduleBalancingWriteQueue.then(async () => {
+      const now = readOrangeCloudAccount();
+      if (account.sessionId !== now.sessionId || account.canSync !== now.canSync) throw new Error("酸橙云同步状态已变更。");
+      await saveModuleBalancingState(snapshot, restoring ? { origin: "remote-sync" } : {}, previous);
+    });
+    moduleWrites.set(appHost, task);
+    moduleBalancingWriteQueue = task.catch(error => {
+      if (account.canSync) reportOrangeCloudError(error instanceof Error ? error.message : String(error));
+      else reportStorageFailure("module-balancing", error);
+    });
   };
   const persistedAppSettings = readFromLocalStorage<AppSettingsReadWrite>(
     APP_SETTINGS_LOCAL_STORAGE_KEY,
@@ -141,8 +164,33 @@ export function hookLocalstorage(appHost: AppHost): () => void {
     });
   }
 
+  let accountAtLoad = readOrangeCloudAccount();
+  let cloudSessionUsed = accountAtLoad.canSync;
+  let moduleReadVersion = 0;
+  const stopAccount = subscribeToOrangeCloudAccount(() => {
+    const next = readOrangeCloudAccount();
+    cloudSessionUsed ||= next.canSync;
+    if (next.sessionId === accountAtLoad.sessionId && next.canSync === accountAtLoad.canSync) return;
+    accountAtLoad = next;
+    const generation = ++moduleReadVersion;
+    const atStart = JSON.stringify(appHost.internalState.workbench.toolbox.moduleBalancing);
+    void Promise.resolve().then(async () => {
+      // 账号变化广播完成后，SyncHost 已登记这次停用对应的本机副本恢复。
+      if (!next.canSync) await waitForOrangeLocalCopy();
+      return loadModuleBalancingState();
+    }).then(stored => {
+      if (!disposed && generation === moduleReadVersion &&
+          atStart === JSON.stringify(appHost.internalState.workbench.toolbox.moduleBalancing)) {
+        const fallback = createDefaultModuleBalancingState();
+        applyStoredModuleBalancingState(appHost, stored ?? (next.canSync ? { ...fallback, canvases: [], activeCanvasId: null } : fallback));
+      }
+    }).catch(error => { if (!disposed && generation === moduleReadVersion) reportStorageFailure("module-balancing load", error); });
+  });
   const moduleBalancingHydrationBaseline = JSON.stringify(appHost.internalState.workbench.toolbox.moduleBalancing);
-  void loadModuleBalancingState().then((persistedModuleBalancingState) => {
+  void Promise.resolve().then(async () => {
+    if (!readOrangeCloudAccount().canSync) await waitForOrangeLocalCopy();
+    return loadModuleBalancingState();
+  }).then((persistedModuleBalancingState) => {
     if (disposed) return;
     moduleBalancingHydrated = true;
     const currentModuleBalancingState = appHost.internalState.workbench.toolbox.moduleBalancing;
@@ -152,13 +200,15 @@ export function hookLocalstorage(appHost: AppHost): () => void {
     }
 
     if (persistedModuleBalancingState !== null) {
-      runInAction(() => {
-        appHost.internalState.workbench.toolbox.moduleBalancing = persistedModuleBalancingState;
-      });
+      applyStoredModuleBalancingState(appHost, persistedModuleBalancingState);
       return;
     }
 
-    persistModuleBalancing();
+    const legacyModules = isRecord(persistedWorkbenchState) && isRecord(persistedWorkbenchState.toolbox)
+      && isRecord(persistedWorkbenchState.toolbox.moduleBalancing);
+    if (readOrangeCloudAccount().canSync && !legacyModules) {
+      applyStoredModuleBalancingState(appHost, { ...createDefaultModuleBalancingState(), canvases: [], activeCanvasId: null });
+    } else persistModuleBalancing(undefined, true);
   }).catch(error => {
 // AI-REMOVED 2026-10-09:
 // Reason: 迁移只在页面启动执行，运行期通过刷新重建工作台。
@@ -174,8 +224,14 @@ export function hookLocalstorage(appHost: AppHost): () => void {
   });
 
   const disposeWorkbenchReaction = reaction(
-    () => JSON.stringify(appHost.internalState.workbench),
     () => {
+      const workbench = appHost.internalState.workbench;
+      if (!cloudSessionUsed) return JSON.stringify(workbench);
+      // 工作台偏好不是账号隔离的草稿存储，已确认模块保存在业务 IndexedDB 中。
+      const { moduleBalancing: _modules, ...toolbox } = workbench.toolbox;
+      return JSON.stringify({ ...workbench, toolbox });
+    },
+    serialized => {
       if (isDataMigrationFrozen()) return;
       const toolboxState = appHost.internalState.workbench.dialogState.toolbox;
       console.debug(
@@ -184,6 +240,7 @@ export function hookLocalstorage(appHost: AppHost): () => void {
       runStorageEffect("workbench", () => saveToLocalStorage<WorkbenchStateReadWrite>(
         WORKBENCH_STATE_LOCAL_STORAGE_KEY,
         appHost.internalState.workbench,
+        { serialize: () => serialized },
       ));
     },
   );
@@ -219,8 +276,8 @@ export function hookLocalstorage(appHost: AppHost): () => void {
   );
   const disposeModuleBalancingReaction = reaction(
     () => JSON.stringify(appHost.internalState.workbench.toolbox.moduleBalancing),
-    () => {
-      persistModuleBalancing();
+    (_next, previous) => {
+      persistModuleBalancing(JSON.parse(previous) as ModuleBalancingStateReadWrite);
     },
   );
 
@@ -263,6 +320,7 @@ export function hookLocalstorage(appHost: AppHost): () => void {
 // Original code:
 //     migrationLifecycles.delete(appHost);
     disposed = true;
+    stopAccount();
     disposeWorkbenchReaction();
     disposeAppSettingsReaction();
     disposeForceFlattenBlueprintVersionReaction();
@@ -644,7 +702,8 @@ function normalizePersistedModuleBalancingState(
     persistedModuleBalancingState.canvases,
     new Set(canvasFolders.map((folder) => folder.id)),
   );
-  const safeCanvases = canvases.length > 0 ? canvases : fallbackClone.canvases;
+  const explicitlyEmpty = Array.isArray(persistedModuleBalancingState.canvases) && persistedModuleBalancingState.canvases.length === 0;
+  const safeCanvases = canvases.length > 0 || explicitlyEmpty ? canvases : fallbackClone.canvases;
   const activeCanvasId = typeof persistedModuleBalancingState.activeCanvasId === "string"
     && safeCanvases.some((canvas) => canvas.id === persistedModuleBalancingState.activeCanvasId)
     ? persistedModuleBalancingState.activeCanvasId
