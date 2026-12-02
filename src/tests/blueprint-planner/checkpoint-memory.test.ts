@@ -12,7 +12,7 @@ it.each([false, true])("慢速存储不积压分片快照，最终检查点不�
   const saved: BlueprintPlannerTaskFile[] = [];
   let release!: () => void;
   const blocked = new Promise<void>(resolve => { release = resolve; });
-  let taskId = "", snapshots = 0, activeWrites = 0, maximumWrites = 0, calls = 0;
+  let taskId = "", snapshots = 0, activeWrites = 0, maximumWrites = 0, calls = 0, settledBuilds = 0;
   const nativeClone = globalThis.structuredClone;
   // 只观察实际克隆；Worker、任务状态机及检查点校验均执行生产实现。
   const clone = vi.spyOn(globalThis, "structuredClone").mockImplementation(value => {
@@ -21,7 +21,9 @@ it.each([false, true])("慢速存储不积压分片快照，最终检查点不�
     return nativeClone(value);
   });
   const host = createBlueprintPlannerHost(session.workspace, {
-    roundLimit: () => 160_000,
+    // AI-CORRECTION 2026-11-30：真实 160,000 授权原运行约 120 秒；仅限制本轮物理执行，仍检验多批阻塞合并及全量额度结转。
+    // Original code: roundLimit: () => 160_000,
+    roundLimit: () => 20_000,
     storage: {
       load: async () => [],
       save: async file => {
@@ -39,7 +41,8 @@ it.each([false, true])("慢速存储不积压分片快照，最终检查点不�
     worker: {
       build: (request, variant, budgetMs, evaluations, signal, update, seed, continuationStep, maximumArea, targetOutline, originSeed, sessionKey, attemptStrategy) =>
         session.planner.build(request, variant, budgetMs,
-          { maxEvaluations: evaluations, seed, continuationStep, maximumArea, targetOutline, originSeed, sessionKey, attemptStrategy }, update, signal),
+          { maxEvaluations: evaluations, seed, continuationStep, maximumArea, targetOutline, originSeed, sessionKey, attemptStrategy }, update, signal)
+          .finally(() => { settledBuilds++; }),
       dispose: () => { void session.planner.dispose(); },
     },
   });
@@ -52,9 +55,13 @@ it.each([false, true])("慢速存储不积压分片快照，最终检查点不�
       expect(host.queries.getTask(taskId)?.evaluatedProposals).toBeGreaterThan(0);
     }, { timeout: 60_000, interval: 20 });
     expect(calls).toBe(1);
+    expect(settledBuilds).toBeGreaterThanOrEqual(3);
     // 首份快照可能在 start 返回前创建；阻塞期间不得再克隆每个批次的完整任务。
     expect(snapshots).toBeLessThanOrEqual(1);
     const point = host.queries.exportTask(taskId).checkpoint as ReturnType<typeof parsePlannerTaskFile>["checkpoint"];
+    expect(point.evaluations).toBeGreaterThan(0);
+    expect(point.evaluations).toBeLessThanOrEqual(20_000);
+    expect(point.unspentEvaluations).toBeGreaterThanOrEqual(140_000);
     expect(point.evaluations + (point.unspentEvaluations ?? 0)).toBe(160_000);
     expect(host.state.activeTaskId).toBe(taskId);
     release();
@@ -63,6 +70,8 @@ it.each([false, true])("慢速存储不积压分片快照，最终检查点不�
     expect(maximumWrites).toBe(1);
     const final = parsePlannerTaskFile(saved.at(-1), session.workspace.registry);
     expect(final.checkpoint.evaluations + (final.checkpoint.unspentEvaluations ?? 0)).toBe(160_000);
+    expect(final.checkpoint.evaluations).toBe(point.evaluations);
+    expect(final.checkpoint.unspentEvaluations).toBe(point.unspentEvaluations);
     expect(final.checkpoint.parallel!.shards.reduce((sum, shard) => sum + shard.evaluations, 0)).toBe(final.checkpoint.evaluations);
     expect(final.progress).toMatchObject({ status: "waiting", evaluatedProposals: final.checkpoint.evaluations, roundEvaluatedProposals: final.checkpoint.evaluations });
     if (!failFirst) expect(saved[0]?.progress.evaluatedProposals).toBe(0);

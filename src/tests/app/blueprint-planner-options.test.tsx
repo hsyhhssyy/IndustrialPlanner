@@ -971,7 +971,7 @@ it.each([false, true])("损坏任务包含非法人工朝向和边关联时保�
     await clickTestElement(buttonWithText(view.container, "下一步"));
     expect(controller.wizard.draft.step).toBe("manual-options");
     // 2026-11-20：REQ-051 开关和兼容性提示前置到人工介入选项，保留原防崩与原文断言。
-    const manual = view.container.querySelector('section[aria-label="人工介入选项"]')!;
+    const manual = view.container.querySelector('section[aria-label="高级模式"]')!;
     expect(manual.querySelector('[role="alert"]')?.textContent).toContain("人工布局格式不兼容");
     expect(manual.querySelector<HTMLInputElement>('[role="switch"]')).toMatchObject({ checked: enabled, disabled: true });
     expect(manual.querySelector("canvas")).toBeNull();
@@ -1033,7 +1033,7 @@ it.each([false, true])("旧人工草稿补齐默认值后能修改尺寸并继�
     expect(controller.wizard.draft.step).toBe("manual-options");
     expect(controller.manual.hasCurrentLayoutFormat).toBe(true);
     expect(controller.getRequest().manualLayout).toMatchObject({ enabled, orientation: "fixed", boundary: { rotation: null, assignments: [] } });
-    expect(view.container.querySelector('section[aria-label="人工介入选项"] [role="alert"]')).toBeNull();
+    expect(view.container.querySelector('section[aria-label="高级模式"] [role="alert"]')).toBeNull();
     await act(async () => { await controller.manual.prepare(controller.getRequest()); });
     await clickTestElement(buttonWithText(view.container, "下一步"));
     expect(controller.wizard.draft.step).toBe(enabled ? "boundary" : "result");

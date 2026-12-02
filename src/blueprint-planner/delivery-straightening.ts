@@ -178,7 +178,7 @@ export async function straightenVerifiedDelivery(
         );
         const edits =
           stage === "warehouse"
-            ? warehouseEdits(registry, layout)
+            ? warehouseEdits(registry, layout, initial.candidate.search.outline)
             : stage === "relocate" ? relocateSplitters(registry, layout)
             : stage === "split"
               ? splitEdits(registry, layout)
@@ -306,7 +306,10 @@ export async function straightenVerifiedDelivery(
             }));
             const candidate: PlannerCandidate = {
               ...initial.candidate,
-              seed: { ...capturePlannerSeed(resolved, net, nextWires, routes, width, height), unitKey: seed.unitKey },
+              manualTransform: net.manualTransform && { rotation: net.manualTransform.rotation,
+                translation: { x: net.manualTransform.translation.x + origin.x, y: net.manualTransform.translation.y + origin.y } },
+              seed: { ...capturePlannerSeed(resolved, net, nextWires, routes, width, height),
+                unitKey: seed.unitKey, groupPoseVisit: seed.groupPoseVisit },
               supplyAudit,
               metrics: {
                 ...initial.candidate.metrics,

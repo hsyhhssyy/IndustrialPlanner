@@ -348,8 +348,11 @@ it.each([0, null] as const)("精确定位任务方向%s初始化、分片合并�
   expect(merged.request.manualLayout!.boundary.rotation).toBe(rotation);
   const schedule = merged.checkpoint.parallel!.dimensionSchedule!;
   expect(schedule.manualPosition).toEqual(first.checkpoint.parallel!.dimensionSchedule!.manualPosition);
+  // AI-CORRECTION 2026-11-29：分片只关心显式几何边约束，整个设备组是否可放交给候选。
+  // Original code: schedule.minimum, schedule.warehousePorts, schedule.inclusive, schedule.boundaryLength, schedule.limits, schedule.manualSpans, schedule.manualPosition));
   expect(merged.checkpoint.parallel!.shards.map(shard => shard.dimensions)).toEqual(partitionPlannerDimensions(schedule.targetArea,
-    schedule.minimum, schedule.warehousePorts, schedule.inclusive, schedule.boundaryLength, schedule.limits, schedule.manualSpans, schedule.manualPosition));
+    schedule.minimum, schedule.warehousePorts, schedule.inclusive, schedule.boundaryLength, schedule.limits,
+    schedule.manualPosition, schedule.warehouseSides, schedule.boundaryMinimum));
   expect(merged.checkpoint.unspentEvaluations).toBe(2);
   const continued = await initialize(JSON.parse(JSON.stringify(merged)), 0, 32);
   expect(continued.checkpoint.unspentEvaluations).toBe(3);
@@ -357,19 +360,28 @@ it.each([0, null] as const)("精确定位任务方向%s初始化、分片合并�
 });
 
 it.each([
-  { orientation: "free" as const, rotation: 0 as const },
-  { orientation: "fixed" as const, rotation: null },
-])("离线合并入口校验固定朝向，未选旧方向不阻断：%j", async ({ orientation, rotation }) => {
+  { orientation: "free" as const, rotation: 0 as const, withGroup: true, message: "按边界定位要求" },
+  { orientation: "fixed" as const, rotation: null, withGroup: true, message: "任务没有分片检查点。" },
+  { orientation: "free" as const, rotation: 0 as const, withGroup: false, message: "任务没有分片检查点。" },
+])("离线合并入口只校验真实设备组的定位朝向：%j", async ({ orientation, rotation, withGroup, message }) => {
   const file = originalTask();
-  const request = file.request as BlueprintPlannerRequest;
-  const manualLayout = { enabled: true, mode: "recipe" as const, orientation,
-    boundary: { rotation, assignments: [], position: { base: 20, left: null, right: null } },
-    facilities: [], placements: [], preparation: { sourceKey: "", nodes: [], connections: [], facilityTemplates: [], placementIssues: [] } };
+  // AI-CORRECTION 2026-11-29：使用同一产线的真实预摆生产设备，另测空画布单边进入通用检查。
+  // Original code: const request = file.request as BlueprintPlannerRequest;
+  const request = structuredClone(narrowTerminal) as BlueprintPlannerRequest;
+  const draft = request.manualLayout!;
+  const production = draft.placements.find(entry => entry.referenceNode.purpose === "production")!;
+  // AI-CORRECTION 2026-11-29：保留真实准备清单和摆位实例，只有空画布没有设备组。
+  // Original code: facilities: [], placements: [], preparation: { sourceKey: "", nodes: [], connections: [], facilityTemplates: [], placementIssues: [] } };
+  const manualLayout = { ...draft, orientation, placements: withGroup ? [production] : [],
+    boundary: { rotation, assignments: [], position: { base: 20, left: null, right: null } } };
   const invalid = { ...file, request: { ...request, manualLayout } };
   // 没有调度／成果时也必须先检查模式，不能等算法或UI替它发现非法条件。
   // 订正 2026-11-21：固定设备组直接采用草稿实际朝向，rotation:null不再是缺失条件。
   // Original code: await expect(mergePlannerTaskFiles([invalid], createRegistryContract())).rejects.toThrow("绝对定位要求");
-  if (orientation === "free") await expect(mergePlannerTaskFiles([invalid], createRegistryContract())).rejects.toThrow("按边界定位要求");
+  // AI-CORRECTION 2026-11-29：旧条件把任意 free 单边布局都当作设备组；空画布只校验边界自身。
+  // Original code: if (orientation === "free") await expect(mergePlannerTaskFiles([invalid], createRegistryContract())).rejects.toThrow("按边界定位要求");
   // 原夹具刻意没有分片检查点；fixed/null必须通过方向门禁并进入下一层检查。
-  else await expect(mergePlannerTaskFiles([invalid], createRegistryContract())).rejects.toThrow("任务没有分片检查点。");
+  // AI-CORRECTION 2026-11-29：没有设备的 free 情形也必须到达同一个通用检查。
+  // Original code: else await expect(mergePlannerTaskFiles([invalid], createRegistryContract())).rejects.toThrow("任务没有分片检查点。");
+  await expect(mergePlannerTaskFiles([invalid], createRegistryContract())).rejects.toThrow(message);
 });

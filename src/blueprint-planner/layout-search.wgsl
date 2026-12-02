@@ -37,6 +37,54 @@ fn rnd()->u32 {
 fn dim(n:i32,field:i32)->i32{
   return geometry[(n*4+pose[n].z)*80+field];
 }
+// 2026-11-29：与 layout-backend.ts 的手摆刚体字段共用根坐标和旋转域。
+const GROUP_X=8;
+const GROUP_Y=9;
+const GROUP_MIN_X=10;
+const GROUP_MIN_Y=11;
+const GROUP_MAX_X=12;
+const GROUP_MAX_Y=13;
+const GROUP_ALLOWED=14;
+const GROUP_MEMBER=15;
+const GROUP_LEADER=16;
+
+fn proposeManualGroup(node:i32,n:i32){
+  let savedTurn=(pose[node].z-dim(node,GROUP_MEMBER)+5)%4;
+  let base=node*4*80;
+  let savedFrame=base+savedTurn*80;
+  var root=pose[node].xy-vec2<i32>(geometry[savedFrame+GROUP_X],geometry[savedFrame+GROUP_Y]);
+  var turn=savedTurn;
+  if(rnd()%5u==0u){
+    let requested=i32(rnd()%4u);
+    if(geometry[base+requested*80+GROUP_ALLOWED]!=0){ turn=requested; }
+  }
+  let frame=base+turn*80;
+  let minimum=vec2<i32>(geometry[frame+GROUP_MIN_X],geometry[frame+GROUP_MIN_Y]);
+  let maximum=vec2<i32>(geometry[frame+GROUP_MAX_X],geometry[frame+GROUP_MAX_Y]);
+  if(rnd()%4u==0u){
+    let x=i32(rnd()%u32(maximum.x-minimum.x+1));
+    let y=i32(rnd()%u32(maximum.y-minimum.y+1));
+    root=minimum+vec2<i32>(x,y);
+  } else {
+    let dx=i32(rnd()%7u)-3;
+    let dy=i32(rnd()%7u)-3;
+    root=clamp(root+vec2<i32>(dx,dy),minimum,maximum);
+  }
+  for(var member=0;member<n;member++){
+    let data=(member*4+turn)*80;
+    let memberTurn=geometry[data+GROUP_MEMBER];
+    if(memberTurn==0){ continue; }
+    let point=root+vec2<i32>(geometry[data+GROUP_X],geometry[data+GROUP_Y]);
+    pose[member]=vec3<i32>(point,(turn+memberTurn-1)%4);
+  }
+}
+
+fn manualGroupChanged()->bool {
+  let node=dim(0,GROUP_LEADER)-1;
+  if(node<0){ return false; }
+  return any(pose[node]!=bestPose[node]);
+}
+
 fn inside(q:vec2<i32>,n:i32)->bool{
   let a=pose[n];
   return q.x>=a.x&&q.y>=a.y&&q.x<a.x+dim(n,0)&&q.y<a.y+dim(n,1);
@@ -411,7 +459,9 @@ fn connections(lane:u32,n:i32,edgeCount:i32,width:i32,height:i32)->f32 {
         else { chosen=movable[rnd()%u32(movableCount)]; }
       }
       saved=pose[chosen];
-      if(dim(chosen,40)==0){
+      if(dim(chosen,40)==0&&dim(chosen,GROUP_MEMBER)!=0){
+        proposeManualGroup(chosen,n);
+      } else if(dim(chosen,40)==0){
       var a=saved;
       if(rnd()%5u==0u){
         a.z=i32(rnd()%4u);
@@ -459,7 +509,7 @@ fn connections(lane:u32,n:i32,edgeCount:i32,width:i32,height:i32)->f32 {
       }
       if(rnd()%8u==0u){
         let partner=i32(rnd()%u32(n));
-        if(dim(partner,40)==0){
+        if(dim(partner,40)==0&&dim(partner,GROUP_MEMBER)==0){
           let old=pose[partner];
           pose[partner]=vec3<i32>(saved.xy,old.z);
           a.x=old.x;
@@ -484,7 +534,7 @@ fn connections(lane:u32,n:i32,edgeCount:i32,width:i32,height:i32)->f32 {
       //       }
       pose[chosen]=a;
       for(var child=0;child<n;child++){
-        if(dim(child,6)==chosen+1&&dim(child,40)==0){
+        if(dim(child,6)==chosen+1&&dim(child,40)==0&&dim(child,GROUP_MEMBER)==0){
           let old=previousPose[child];
           let dx=old.x-saved.x;
           let dy=old.y-saved.y;
@@ -510,7 +560,7 @@ fn connections(lane:u32,n:i32,edgeCount:i32,width:i32,height:i32)->f32 {
     }
     if(step>=0&&lane==0u&&dim(chosen,40)==0){
       for(var node=0;node<n;node++){
-        if(dim(node,40)!=0){ continue; }
+        if(dim(node,40)!=0||dim(node,GROUP_MEMBER)!=0){ continue; }
         if(dim(node,72)>0&&dim(node,74)>0){
           let required=dim(node,74)-1;
           for(var turn=0;turn<4;turn++){ if(geometry[(node*4+turn)*80+2]==required){ pose[node].z=turn; break; } }
@@ -566,7 +616,7 @@ fn connections(lane:u32,n:i32,edgeCount:i32,width:i32,height:i32)->f32 {
     }
     if(lane==0u){
       let cost=sums[0];
-      if(cost<best){
+      if(cost<best||(cost==best&&manualGroupChanged())){
         best=cost;
         for(var i=0;i<n;i++){
           bestPose[i]=pose[i];

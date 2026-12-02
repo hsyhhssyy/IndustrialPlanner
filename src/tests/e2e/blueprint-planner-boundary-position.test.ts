@@ -24,8 +24,8 @@ for (const profile of SCREEN_PROFILES) {
         const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return x.width>0&&Math.abs(x.left-y.left)<=1&&Math.abs(x.right-y.right)<=1;
       });
       await length.fill('24');await next();
-      const options=dialog.getByRole('region',{name:'人工介入选项',exact:true});
-      await options.getByRole('switch',{name:'人工摆放预设建筑',exact:true}).check();
+      const options=dialog.getByRole('region',{name:'高级模式',exact:true});
+      await options.getByRole('switch',{name:'开启高级模式',exact:true}).check();
       // AI-REMOVED 2026-11-21:
       // Reason: 两组联动改为单组三态；Trigger: REQ-051；Evidence: placementMode接口。
       // Replacement: 下方摆放模式选择；Risk: Low；Human Review: Required

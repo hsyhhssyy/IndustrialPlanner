@@ -19,9 +19,14 @@ import { resolveRegistryDisplayName } from "@/shared/i18n";
 // import { resolveEntityGridRect } from "@/shared/geometry/power-range";
 
 import { createManualProductionNetwork, stabilizeManualNodes } from "./manual-layout";
-import { assertManualFrameOutline, configureManualFrame, manualFrameSpans, manualPositionOutlineConstraint, matchesManualPositionOutline } from "./manual-frame";
+import { assertManualFrameOutline, configureManualFrame, manualPositionOutlineConstraint, manualWarehouseMask, matchesManualPositionOutline } from "./manual-frame";
 import { transformManualPlacement } from "@/shared/geometry/manual-layout-transform";
-import { assertManualEntities, bindManualPositions, frozenManualTopology } from "./manual-constraints";
+// AI-REMOVED 2026-11-29: Reason: 候选只在自动准备前绑定一次；恢复依据种子中的组位姿。Trigger: 统一高级自动 EDA。
+// Evidence: 末尾重新分配职责可能挪动已占位置。Replacement: production-preparation.ts。Risk: Low。Human Review: Required。
+// Original code: import { assertManualEntities, bindManualPositions, frozenManualTopology } from "./manual-constraints";
+import { assertManualEntities, frozenManualTopology } from "./manual-constraints";
+import { manualNeedsPreparation } from "@/shared/planner-manual-binding";
+import { refreshDeliveryLines } from "./delivery-routing";
 import { assertManualTopology } from "./manual-verification";
 import { createPlainNode, PlannerPlacement, redundantEnvironmentStations } from "./placement";
 // AI-REMOVED 2026-10-10: 统一排空装配后原导入 getPlannerStashDrainPorts, opposite, resolveTransportPose 不再使用。
@@ -32,9 +37,12 @@ import { connectMaterialCycleStartups, isPlantStartupDevice, materialCycleStartu
 import { completePlannerPowerRouting } from "./power-routing-repair";
 import { wireProductionNetwork, restrictPort, placedReactorTransit } from "./wiring";
 import { PlannerRouter } from "./router";
+import { negotiatePlannerRoutes } from "./network-routing-repair";
+import { hasEqualSupplyExchangeCandidates, PlannerSupplyExchangeSearch } from "./equal-supply-exchange";
+import type { PlannerRoutingBottleneck } from "./routing-bottleneck";
 import { getPlannerPorts, opposite, transportCapacity } from "./geometry";
 import { buildLayoutGraph } from "./layout-graph";
-import { PlannerCandidateError, type PlannerNode } from "./model";
+import { PlannerCandidateError, PlannerOutlineInfeasibleError, type PlannerNode } from "./model";
 import { CompactLayoutSearch } from "./compact-layout";
 import { PartitionLayoutSearch } from "./partition-layout";
 import { plannerAttemptStrategy } from "./strategy-schedule";
@@ -85,7 +93,10 @@ export async function createPlannerCandidate(
   routing?: PlannerRoutingBackend, layoutBackend?: PlannerLayoutBackend, sessions?: PlannerSearchSessions,
 ): Promise<PlannerCandidate> {
   const attemptStrategy = options.attemptStrategy ?? plannerAttemptStrategy(variant);
-  variant = attemptStrategy.preparationVariant ?? variant;
+  // AI-REMOVED 2026-11-29: Reason: 几何访问游标与真实候选编号独立，不能以旧人工模式重写整次候选身份。
+  // Trigger: 统一尺寸和候选轮转。Evidence: preparationVariant 是旧分流字段。
+  // Replacement: 组使用 groupPoseVisit。Risk: 高级布局初排顺序变化。Human Review: Required。
+  // Original code: variant = attemptStrategy.preparationVariant ?? variant;
   options = { ...options, attemptStrategy };
   if (request.blueprintSource) return createBlueprintCandidate(registry, request, variant, checkBudget, update, options, reportEvaluations, routing, layoutBackend, sessions);
   request = resolvePlannerAttempt(request, attemptStrategy.outputSeed).request;
@@ -339,7 +350,17 @@ async function createPlannerAttempt(
   //     const rect = resolveEntityGridRect({ entity: node.entity, definition: node.definition });
   //     return { width: Math.max(bounds.width, rect.x + rect.width), height: Math.max(bounds.height, rect.y + rect.height) };
   //   }, { width: 1, height: 1 });
-  const fixedMinimum = fixedOutlineMinimum(registry, network.nodes, request.manualLayout);
+  const fixedMinimum = fixedOutlineMinimum(registry, network.nodes);
+  // AI-REMOVED 2026-11-29:
+  // Reason: 候选自行选择外框时也要使用自动规划的尺寸目录。
+  // Trigger: 底边精确、双轴上限和预摆设备应可独立组合。
+  // Evidence: 原过滤在分配设备组位姿之前删除外框，导致直接候选入口和宿主使用不同目录。
+  // Replacement: configureManualFrame 对选定外框检查整个设备组的合法位姿。
+  // Risk: Low。Human Review: Required。
+  // Original code:
+  // const groupSpans = manualFrameSpans(registry, request.manualLayout);
+  // const fitsGroup = (shape: { readonly width: number; readonly height: number }) => !groupSpans
+  //   || groupSpans.some(span => span.width <= shape.width && span.height <= shape.height);
   // 两倍约束用于初次紧凑搜索；失败后的工序重排保留更宽松的通道和辅助设施空间。
   const expandedScale = 1 + Math.floor(variant / 3) * 0.25;
   const expandedSide = Math.sqrt(bodyArea * 4) * expandedScale;
@@ -395,14 +416,14 @@ async function createPlannerAttempt(
   }
   const dimensionLimits = resolvePlannerDimensionConstraint(registry, request);
   if (dimensionLimits && hasPlannerAxisConstraints(dimensionLimits)) {
-    const preferredBase = outline.baseSide ?? restored?.network.baseSide ?? outline.warehouseSide ?? dimensionLimits.baseSide;
+    const preferredBase = outline.baseSide ?? restored?.network.baseSide ?? 2;
     if (!matchesPlannerDimensionConstraint(dimensionLimits, outline.width, outline.height, preferredBase)) {
       if (resumed || options.targetOutline) throw new PlannerCandidateError("指定候选尺寸不满足两轴尺寸约束（含精确底边长度）。");
-      const minimumArea = minimumPlannerExactBaseArea(fixedMinimum, dimensionLimits, manualFrameSpans(registry, request.manualLayout), positioning);
+      const minimumArea = minimumPlannerExactBaseArea(fixedMinimum, dimensionLimits, positioning);
       if (!Number.isFinite(minimumArea)) throw new PlannerCandidateError("两轴尺寸无法满足设备跨度与边长上限。");
       const area = !options.seed ? Math.max(outline.width * outline.height, minimumArea) : outline.width * outline.height;
       const shapes = partitionPlannerDimensions(Math.min(options.maximumArea ?? PLANNER_MAX_SIDE ** 2, area), fixedMinimum,
-        undefined, true, 0, dimensionLimits, manualFrameSpans(registry, request.manualLayout), positioning).flat()
+        undefined, true, 0, dimensionLimits, positioning).flat()
         .filter(shape => shape.width * shape.height >= bodyArea
           && (preferredBase === undefined || shape.baseSide === preferredBase)
           && (!options.outline || shape.width <= options.outline.width && shape.height <= options.outline.height));
@@ -418,35 +439,44 @@ async function createPlannerAttempt(
   // AI-REMOVED 2026-11-21: Reason: 存取线物理方向独立于固定世界底边。Trigger: REQ051。Evidence: 用户批准 busEdges。Replacement: 下方独立映射校验。Risk: Low。Human Review: Required。
   // Original code:
   //     if (outline.baseSide !== undefined && outline.baseSide !== 2 || outline.warehouseSide !== undefined && outline.warehouseSide !== 2) {
-    if (outline.baseSide !== undefined && outline.baseSide !== 2
-      || !request.manualLayout?.enabled && outline.warehouseSide !== undefined && outline.warehouseSide !== 2) {
-      throw new PlannerCandidateError("布局底边必须位于下方。");
+  // AI-CORRECTION 2026-11-29：尺寸底边保持南向；存取侧与普通规划共同使用物理边规则。
+    if (outline.baseSide !== undefined && outline.baseSide !== 2) throw new PlannerCandidateError("布局底边必须位于下方。");
+    if (outline.warehouseSide !== undefined && !(manualWarehouseMask(network) & 1 << outline.warehouseSide)) {
+      throw new PlannerCandidateError("当前候选的存取口边不满足物理边约束。");
     }
     outline = { ...outline, baseSide: 2 };
     network.baseSide = 2;
   }
   assertPlannerOutline(outline);
   if (!matchesManualPositionOutline(manualPositionOutlineConstraint(registry, request.manualLayout), outline)) throw new PlannerCandidateError("候选尺寸不满足人工精确边界定位。");
-  if (!resumed && request.manualLayout?.enabled) {
-    const previous = network.manualTransform;
-    configureManualFrame(registry, network, outline, variant, !!restored);
-    if (restored && previous) {
-      const dx = network.manualTransform!.translation.x - previous.translation.x;
-      const dy = network.manualTransform!.translation.y - previous.translation.y;
-      const shift = (point: { readonly x: number; readonly y: number }) => ({ x: point.x + dx, y: point.y + dy });
-      for (const node of network.nodes) {
-        node.entity.position = shift(node.entity.position);
-        if (node.manualPlacement) {
-          const source = request.manualLayout.placements.find(value => value.referenceNode.id === node.manualPlacement!.referenceNode.id)!;
-          node.manualPlacement = transformManualPlacement(source, node.definition, network.manualTransform!);
-        }
-      }
-      restored.wires = restored.wires.map(wire => ({ ...wire,
-        source: { ...wire.source, cell: shift(wire.source.cell), outside: shift(wire.source.outside) },
-        target: { ...wire.target, cell: shift(wire.target.cell), outside: shift(wire.target.outside) } }));
-      seedRoutes = seedRoutes.map(route => ({ ...route, cells: route.cells.map(shift) }));
-    } else bindManualPositions(registry, network, variant, false);
-  }
+  // AI-REMOVED 2026-11-29:
+  // Reason: 缩框时只重投影预摆的设备组；普通自动实体留在其布局状态。
+  // Trigger: 实际组允许整体转动、平移，空画布没有组。
+  // Evidence: 原实现平移所有节点、线路和缓存路径且无法更换组朝向。
+  // Replacement: 下面在本轮准备时应用合法组位姿，按 stable port ID 刷新端点。
+  // Risk: 缩框导致组变换改变时重新布线。
+  // Human Review: Required
+  // Original code:
+  //   if (!resumed && request.manualLayout?.enabled) {
+  //     const previous = network.manualTransform;
+  //     configureManualFrame(registry, network, outline, variant, !!restored);
+  //     if (restored && previous) {
+  //       const dx = network.manualTransform!.translation.x - previous.translation.x;
+  //       const dy = network.manualTransform!.translation.y - previous.translation.y;
+  //       const shift = (point: { readonly x: number; readonly y: number }) => ({ x: point.x + dx, y: point.y + dy });
+  //       for (const node of network.nodes) {
+  //         node.entity.position = shift(node.entity.position);
+  //         if (node.manualPlacement) {
+  //           const source = request.manualLayout.placements.find(value => value.referenceNode.id === node.manualPlacement!.referenceNode.id)!;
+  //           node.manualPlacement = transformManualPlacement(source, node.definition, network.manualTransform!);
+  //         }
+  //       }
+  //       restored.wires = restored.wires.map(wire => ({ ...wire,
+  //         source: { ...wire.source, cell: shift(wire.source.cell), outside: shift(wire.source.outside) },
+  //         target: { ...wire.target, cell: shift(wire.target.cell), outside: shift(wire.target.outside) } }));
+  //       seedRoutes = seedRoutes.map(route => ({ ...route, cells: route.cells.map(shift) }));
+  //     } else bindManualPositions(registry, network, variant, false);
+  //   }
   const freshStatistics: PlannerSearchStatistics = { seed: attemptStrategy.layoutSeed, attemptStrategy, evaluationLimit: options.maxEvaluations ?? 50_000,
     evaluations: 0, acceptedMoves: 0, routingAttempts: 0, initialWireLength: 0, finalWireLength: 0, outline, profile, strategy,
     resumedFromArea: options.seed ? options.seed.width * options.seed.height : undefined,
@@ -484,6 +514,35 @@ async function createPlannerAttempt(
   if (!Number.isInteger(statistics.evaluationLimit) || statistics.evaluationLimit <= 0 || !Number.isInteger(outline.width) || !Number.isInteger(outline.height)
     || outline.width <= 0 || outline.height <= 0) throw new Error("布局搜索预算和边界必须是正整数。");
   try {
+    if (!resumed && request.manualLayout?.placements.length && request.manualLayout.enabled) {
+      const previous = network.manualTransform;
+      const visit = attemptStrategy.groupPoseVisit ?? variant;
+      const sameVisit = options.seed?.unitKey === attemptStrategy.unitKey && (options.seed?.groupPoseVisit ?? 0) === visit;
+      // 相容种子可跨访次和尺寸约束复用。原访次和明确的参考解续搜保留姿态，收窄外框时投影到合法域。
+      const preserve = !!restored && (sameVisit || attemptStrategy.unitReference !== undefined || attemptStrategy.groupPoseVisit === undefined);
+      try {
+        configureManualFrame(registry, network, outline, visit, preserve);
+      } catch (error) {
+        if (options.targetOutline && error instanceof PlannerOutlineInfeasibleError) statistics.outlineInfeasible = true;
+        throw error;
+      }
+      const transform = network.manualTransform!;
+      if (restored && previous && (transform.rotation !== previous.rotation
+        || transform.translation.x !== previous.translation.x || transform.translation.y !== previous.translation.y)) {
+        const moved = new Set<string>();
+        for (const node of network.nodes) if (node.manualPlacement) {
+          const source = request.manualLayout.placements.find(value => value.referenceNode.id === node.manualPlacement!.referenceNode.id)!;
+          const pose = transformManualPlacement(source, node.definition, transform);
+          if (node.entity.position.x !== pose.position.x || node.entity.position.y !== pose.position.y
+            || node.entity.rotation !== pose.rotation) moved.add(node.entity.id);
+          node.manualPlacement = pose;
+          node.entity.position = { ...pose.position };
+          node.entity.rotation = pose.rotation;
+        }
+        // 其余路线仍由 Router 按当前障碍、端口和外框逐条验证，可继续复用。
+        seedRoutes = seedRoutes.filter(route => !moved.has(route.source) && !moved.has(route.target));
+      }
+    }
     const placement = new PlannerPlacement(registry, Math.max(1, outline.width - 2), 1, 1, profile.initialClearance, 1);
     placement.maximumX = outline.width;
     let startups: MaterialCycleStartup[] = [];
@@ -531,11 +590,18 @@ async function createPlannerAttempt(
     startups = await prepareProductionDevices(registry, network, placement, variant, profile,
       { ...options, strategy }, checkBudget, environmentLimits);
     }
-    if (!resumed && !restored && request.manualLayout?.enabled) {
-      stabilizeManualNodes(registry, network, request.manualLayout.preparation);
-      bindManualPositions(registry, network, variant);
-      placement.remove([...placement.placed]);
-      placement.reserve(network.nodes);
+    // AI-REMOVED 2026-11-29: Reason: 收尾不能重新匹配已实际放入候选的组成员。
+    // Trigger: 组先放及同一存取口的摆位和边关联。Evidence: 二次绑定可交换兼容节点，破坏前序避让。
+    // Replacement: 稳定未绑定身份并在边界安排后登记真实几何。Risk: Low。Human Review: Required。
+    // Original code:
+    //     if (!resumed && !restored && request.manualLayout?.enabled) {
+    //       stabilizeManualNodes(registry, network, request.manualLayout.preparation);
+    //       bindManualPositions(registry, network, variant);
+    //       placement.remove([...placement.placed]);
+    //       placement.reserve(network.nodes);
+    //     }
+    if (!resumed && !restored && manualNeedsPreparation(request.manualLayout)) {
+      stabilizeManualNodes(registry, network, request.manualLayout!.preparation);
     }
     if (outline.storageCount !== undefined && network.nodes.filter(node => node.entity.definitionId === "loader_1").length !== outline.storageCount) {
       throw new PlannerCandidateError("实际存货口数量与分片不一致。");
@@ -546,6 +612,13 @@ async function createPlannerAttempt(
       const node = network.nodes[entry.index]!, pose = { ...node.entity.position, rotation: node.entity.rotation };
       boundary.snap(entry.index, pose);
       node.entity.position = { x: pose.x, y: pose.y }; node.entity.rotation = pose.rotation;
+    }
+    if (restored) restored.wires = refreshDeliveryLines(registry, { network,
+      lines: restored.wires.map(wire => ({ wire, cells: [] })) }).map(line => line.wire);
+    if (!resumed && !restored) {
+      // 口位移动后按真实几何建立布线用的设备占地，普通和高级候选共用。
+      placement.remove([...placement.placed]);
+      placement.reserve(network.nodes);
     }
     checkBudget();
     // AI-REMOVED 2026-10-02:
@@ -586,7 +659,7 @@ async function createPlannerAttempt(
   //     outline.width = Math.max(outline.width, rect.x + rect.width); outline.height = Math.max(outline.height, rect.y + rect.height);
   //   }
   //   // 2026-09-30：新增固定存取口后可能撑大初始盒子；按实际固定边界重新选形状，不能突破全局面积上限。
-    const currentFixedMinimum = fixedOutlineMinimum(registry, network.nodes, request.manualLayout);
+    const currentFixedMinimum = fixedOutlineMinimum(registry, network.nodes);
     if (options.targetOutline && (outline.width < currentFixedMinimum.width || outline.height < currentFixedMinimum.height
       || (options.maximumArea !== undefined && outline.width * outline.height > options.maximumArea))) {
       throw new PlannerCandidateError("指定搜索盒子无法容纳固定设施或超过面积上限。", statistics);
@@ -695,7 +768,10 @@ async function createPlannerAttempt(
         * edges.reduce((rate, index) => rate + (wires[index]!.target.entityId === node.entity.id ? wires[index]!.perMinute : 0), 0) / 60, 0);
       return [{ edges, inventory: preload + admitted, processing }];
     });
-    const production = resumed?.production ?? { variant, circulationLimits, reusableRoutes: seedRoutes };
+    const production: NonNullable<PlannerSearchSession["production"]> = resumed?.production ?? {
+      variant, circulationLimits, reusableRoutes: seedRoutes,
+      supplyExchange: restored && options.seed?.supplyExchange && { ...options.seed.supplyExchange },
+    };
     if (session) session.store.set(options.sessionKey, { fingerprint: session.fingerprint, network, wires, search, production });
     const fixtures: WorldEntity[] = [];
     let external = network.nodes.filter(node => node.external);
@@ -704,7 +780,8 @@ async function createPlannerAttempt(
     const travelSeconds: number[] = [];
     let failure = "当前预算内尚未找到符合边界的合法布局";
     let reusableRoutes = production.reusableRoutes;
-    let inspectSeed = !resumed && restored !== undefined && !(attemptStrategy.unitKey && options.seed?.unitKey === attemptStrategy.unitKey);
+    let inspectSeed = production.supplyExchange !== undefined
+      || !resumed && restored !== undefined && !(attemptStrategy.unitKey && options.seed?.unitKey === attemptStrategy.unitKey);
     // GPU 批内的其他候选已经扣过次数，即使预算用尽也要完成其有界布线验收。
     while (statistics.evaluations < statistics.evaluationLimit || search.hasPendingLayouts) {
       update("optimization", "正在优化布局");
@@ -768,14 +845,50 @@ async function createPlannerAttempt(
       const order = wires.map((_, index) => index).sort((a, b) => lengths[a]! - lengths[b]!);
       const history = new Map<string, number>();
       let blockedIndex = 0;
-      for (let retry = 0; retry < 24; retry++) {
+      let bestPartial: { router: PlannerRouter; index: number } | undefined;
+      let bottleneck: PlannerRoutingBottleneck | undefined;
+      let originalSupplyRejection: {
+        bottleneck: PlannerRoutingBottleneck; index: number; message: string; router: PlannerRouter;
+        exchange: PlannerSupplyExchangeSearch;
+      } | undefined;
+      const makeRouter = (penalties: ReadonlyMap<string, number>) => new PlannerRouter(registry,
+        [...network.nodes.map(node => node.entity), ...fixtures], wires.flatMap(wire => [wire.source, wire.target]), {
+          minimumX: 0,
+          minimumY: 0,
+          maximumX: outline.width - 1, maximumY: outline.height - 1, escapeLength: 0, history: penalties,
+        }, routing);
+      const nextSupplyExchange = (original: NonNullable<typeof originalSupplyRejection>): boolean => {
+        let exchanged;
+        try {
+          exchanged = original.exchange.next(() => {
+            checkBudget();
+            if (statistics.evaluations >= statistics.evaluationLimit) return false;
+            statistics.evaluations++;
+            return true;
+          });
+        } finally {
+          production.supplyExchange = original.exchange.snapshot();
+        }
+        if (!exchanged) return false;
+        wires = exchanged;
+        for (const [index, { source, target }] of wires.entries()) {
+          lengths[index] = Math.abs(source.outside.x - target.outside.x) + Math.abs(source.outside.y - target.outside.y);
+        }
+        order.sort((a, b) => lengths[a]! - lengths[b]!);
+        bestPartial = undefined;
+        bottleneck = undefined;
+        history.clear();
+        return true;
+      };
+      // AI-CORRECTION 2026-11-30：原有重试上限按网表计算，换配失败后继续尝试同摆位的下一个已计费配对。
+      // Original code: for (let retry = 0; retry < 24; retry++) {
+      for (let retry = 0; ; retry++) {
+        if (retry === 24) {
+          if (!originalSupplyRejection || !nextSupplyExchange(originalSupplyRejection)) break;
+          retry = 0;
+        }
         enterPhase("routing");
-        let candidateRouter = new PlannerRouter(registry, [...network.nodes.map(node => node.entity), ...fixtures],
-          wires.flatMap(wire => [wire.source, wire.target]), {
-            minimumX: 0,
-            minimumY: 0,
-            maximumX: outline.width - 1, maximumY: outline.height - 1, escapeLength: 0, history,
-          }, routing);
+        let candidateRouter = makeRouter(history);
         if (retry === 0 && experiments.includes("constrained-routing")) {
           const freedom = wires.map(wire => candidateRouter.estimateEndpointFreedom(wire.source, wire.target));
           order.sort((a, b) => freedom[a]! - freedom[b]! || lengths[a]! - lengths[b]!);
@@ -784,22 +897,80 @@ async function createPlannerAttempt(
         travelSeconds.length = 0;
         let routedWireCount = 0;
         let rejectionPhase: "routing" | "power" | "supply" = "routing";
+        let repairedPrefix: { router: PlannerRouter; index: number; error: PlannerCandidateError } | undefined;
         try {
           // 先处理短线，失败边的代价反馈给后续摆位，而非反复扩大世界边界。
           // 订正 2026-09-17：constrained-routing 实验先处理端口自由空间较少的线，同分仍按短线优先。
-          for (const index of order) {
-            blockedIndex = index; checkBudget();
-            update("routing", `正在连接物流 ${index + 1}/${wires.length}`);
-            const wire = wires[index]!;
-            const cached = retry === 0 ? reusableRoutes.find(route => route.source === wire.source.entityId && route.target === wire.target.entityId
-              && route.sourcePort === `${wire.source.entityId}/${wire.source.groupIndex}/${wire.source.portIndex}`
-              && route.targetPort === `${wire.target.entityId}/${wire.target.groupIndex}/${wire.target.portIndex}`) : undefined;
-            const reused = cached !== undefined && candidateRouter.reuse(wire.source, wire.target, cached.cells, wire.minimumCells);
-            const length = reused ? cached!.cells.length : await candidateRouter.connect(wire.source, wire.target, checkBudget, wire.minimumCells);
-            if (reused) statistics.reusedRoutes = (statistics.reusedRoutes ?? 0) + 1;
-            routedWireCount++;
-            statistics.bestRoutedWireCount = Math.max(statistics.bestRoutedWireCount!, routedWireCount);
-            travelSeconds[index] = (length + 1) * 60 / transportCapacity(wire.source.kind);
+          // 订正 2026-11-30：首轮动态阻挡先保留合法线路做有界协商，仍受阻才走原重试与摆位反馈。
+          try {
+            for (const index of order) {
+              blockedIndex = index; checkBudget();
+              update("routing", `正在连接物流 ${index + 1}/${wires.length}`);
+              const wire = wires[index]!;
+              const cached = retry === 0 ? reusableRoutes.find(route => route.source === wire.source.entityId && route.target === wire.target.entityId
+                && route.sourcePort === `${wire.source.entityId}/${wire.source.groupIndex}/${wire.source.portIndex}`
+                && route.targetPort === `${wire.target.entityId}/${wire.target.groupIndex}/${wire.target.portIndex}`) : undefined;
+              const reused = cached !== undefined && candidateRouter.reuse(wire.source, wire.target, cached.cells, wire.minimumCells);
+              const length = reused ? cached!.cells.length : await candidateRouter.connect(wire.source, wire.target, checkBudget, wire.minimumCells);
+              if (reused) statistics.reusedRoutes = (statistics.reusedRoutes ?? 0) + 1;
+              routedWireCount++;
+              statistics.bestRoutedWireCount = Math.max(statistics.bestRoutedWireCount!, routedWireCount);
+              travelSeconds[index] = (length + 1) * 60 / transportCapacity(wire.source.kind);
+            }
+          } catch (error) {
+            if (!(error instanceof PlannerCandidateError) || retry !== 0 || !candidateRouter.conflicts.size) throw error;
+            // 小网也可按已证割尝试等量换配；没有合法换配时仍走原有的有界拆线。
+            // AI-CORRECTION 2026-11-30：大网证书可直接回到布局，小网先保留已支持的路由协商。
+            // Original code: if (wires.length >= 24) {
+            const allowSupplyExchange = !transit && !network.request.blueprintSource && !frozenManualTopology(network)
+              && (wires.length >= 24 || hasEqualSupplyExchangeCandidates(registry, network, wires));
+            if (wires.length >= 24 || allowSupplyExchange) {
+              bottleneck = candidateRouter.staticBottleneck(wires, wires[blockedIndex]!.source.kind, checkBudget);
+              if (bottleneck) {
+                const earlier = new Set(order.slice(0, order.indexOf(blockedIndex)));
+                const representative = bottleneck.wireIndices.find(index => !earlier.has(index)) ?? blockedIndex;
+                // AI-REMOVED 2026-11-30:
+                // Reason: 当前跨区需求受整个窄道割集限制。Trigger: 两边容量证书。
+                // Evidence: 北仓五条管线共同争抢两条边。Replacement: 下方输出全部通道边。
+                // Risk: 布线诊断增加多边坐标。Human Review: Required。
+                // Original code:
+                // const [left, right] = bottleneck.cells;
+                // throw new PlannerCandidateError(`${bottleneck.wireIndices.length} 条同族物流必须通过单条通道 (${left.x},${left.y}) ↔ (${right.x},${right.y})`);
+                const edges = bottleneck.edges.map(([left, right]) => `(${left.x},${left.y}) ↔ (${right.x},${right.y})`);
+                const message = `${bottleneck.wireIndices.length} 条同族物流必须通过 ${edges.length} 条通道 ${edges.join("、")}`;
+                if (allowSupplyExchange) {
+                  const layoutKey = JSON.stringify([outline, network.nodes.map(({ entity }) => [entity.id, entity.position, entity.rotation]),
+                    layoutWires.map(({ source, target }) => [source.entityId, source.groupIndex, source.portIndex, target.entityId, target.groupIndex, target.portIndex])]);
+                  const original = originalSupplyRejection ?? { bottleneck, index: representative, message, router: candidateRouter,
+                    exchange: new PlannerSupplyExchangeSearch(registry, network, layoutKey, layoutWires, bottleneck,
+                      (next, cut) => candidateRouter.staticBottleneck(next, cut.kind, checkBudget, cut.edges), production.supplyExchange) };
+                  if (originalSupplyRejection) original.exchange.refine(wires, bottleneck);
+                  if (nextSupplyExchange(original)) {
+                    reject("routing", message);
+                    originalSupplyRejection = original;
+                    retry = -1;
+                    continue;
+                  }
+                  if (originalSupplyRejection) throw new PlannerCandidateError(message);
+                }
+                if (wires.length >= 24) {
+                  blockedIndex = representative;
+                  throw new PlannerCandidateError(message);
+                }
+                bottleneck = undefined;
+              }
+            }
+            const repair = await negotiatePlannerRoutes(wires, order, candidateRouter, blockedIndex, penalties => {
+              statistics.routingAttempts++;
+              return makeRouter(penalties);
+            }, checkBudget, index => update("routing", `正在重新连接物流 ${index + 1}/${wires.length}`));
+            statistics.bestRoutedWireCount = Math.max(statistics.bestRoutedWireCount!, repair.router.routes.length);
+            if (repair.failure) {
+              bestPartial = { router: repair.router, index: repair.failure.index };
+              throw error;
+            }
+            repairedPrefix = { router: candidateRouter, index: blockedIndex, error };
+            candidateRouter = repair.router;
           }
           if (diagnostics) diagnostics.fullyRoutedAttempts++;
           summary.fullyRoutedAttempts++;
@@ -807,7 +978,11 @@ async function createPlannerAttempt(
           const coverage = await completePlannerPowerRouting(registry, network, wires, fixtures, outline, candidateRouter, statistics, checkBudget, routing);
           if (coverage === null) {
             failure = "候选布局没有足够的合法供电桩位置"; reject("power", failure);
-            if (experiments.includes("power-dedup")) break;
+            if (repairedPrefix) {
+              rejectionPhase = "routing";
+              throw repairedPrefix.error;
+            }
+            if (experiments.includes("power-dedup")) { retry = 23; continue; }
             continue;
           }
           candidateRouter = coverage.router;
@@ -824,7 +999,12 @@ async function createPlannerAttempt(
             blockedIndex = starved.edges.reduce((longest, index) => travelSeconds[index]! > travelSeconds[longest]! ? index : longest);
             failure = "植物回路过长，固定启动库存不足以维持目标流量";
             reject("circulation", failure);
-            break;
+            if (repairedPrefix) {
+              rejectionPhase = "routing";
+              throw repairedPrefix.error;
+            }
+            retry = 23;
+            continue;
           }
           // 2026-11-05：原补电步骤移到上方真实时延计算之前；供电失败去重仍由同一分支处理。
           enterPhase("supply"); rejectionPhase = "supply";
@@ -835,20 +1015,42 @@ async function createPlannerAttempt(
           if (!(error instanceof PlannerCandidateError)) throw error;
           failure = error.message;
           reject(rejectionPhase, failure);
-          statistics.routeSnapshot = candidateRouter.entities;
-          statistics.blockedWire = wires[blockedIndex];
-          if (strategy === "compact") production.reusableRoutes = reusableRoutes = candidateRouter.routes;
+          if (repairedPrefix) {
+            candidateRouter = repairedPrefix.router;
+            blockedIndex = repairedPrefix.index;
+            rejectionPhase = "routing";
+          }
+          if (rejectionPhase === "routing" && (!bestPartial || candidateRouter.routes.length > bestPartial.router.routes.length)) {
+            bestPartial = { router: candidateRouter, index: blockedIndex };
+          }
+          const partial = bestPartial?.router ?? candidateRouter;
+          statistics.routeSnapshot = partial.entities;
+          statistics.blockedWire = wires[bestPartial?.index ?? blockedIndex];
+          if (strategy === "compact") production.reusableRoutes = reusableRoutes = partial.routes;
           // 对实际阻挡线路累计历史拥塞成本，让它们下一轮主动绕开争抢的格子。
           for (const [route, cells] of candidateRouter.conflicts) for (const cell of cells) {
             const key = `${route}|${cell}`; history.set(key, (history.get(key) ?? 0) + 3);
           }
           // 静态设备或缓冲空间阻塞无法靠重复布线顺序修复，直接反馈给布局搜索。
-          if (candidateRouter.conflicts.size === 0) break;
+          if (bottleneck || candidateRouter.conflicts.size === 0) { retry = 23; continue; }
           const position = order.indexOf(blockedIndex);
           order.splice(position, 1); order.unshift(blockedIndex);
         }
       }
-      if (router !== null) { statistics.wireCount = wires.length; break; }
+      if (router !== null) { production.supplyExchange = undefined; statistics.wireCount = wires.length; break; }
+      if (bestPartial) {
+        blockedIndex = bestPartial.index;
+        statistics.blockedWire = wires[blockedIndex];
+      }
+      if (originalSupplyRejection) {
+        wires = layoutWires;
+        bottleneck = originalSupplyRejection.bottleneck;
+        blockedIndex = originalSupplyRejection.index;
+        failure = originalSupplyRejection.message;
+        statistics.blockedWire = wires[blockedIndex];
+        statistics.routeSnapshot = originalSupplyRejection.router.entities;
+        if (strategy === "compact") production.reusableRoutes = reusableRoutes = originalSupplyRejection.router.routes;
+      }
       if (transit) {
         if (blockedIndex === layoutWires.length) blockedIndex = transit.index;
         network = layoutNetwork;
@@ -856,6 +1058,10 @@ async function createPlannerAttempt(
         statistics.wireCount = wires.length;
         statistics.bestRoutedWireCount = Math.min(statistics.bestRoutedWireCount ?? 0, wires.length);
         statistics.blockedWire = wires[blockedIndex];
+        if (bottleneck) {
+          const wireIndices = bottleneck.wireIndices.filter(index => index !== transit.index && index < layoutWires.length);
+          bottleneck = wireIndices.length > 1 ? { ...bottleneck, wireIndices } : undefined;
+        }
       }
       update("routing", "正在尝试当前摆位的其他供气关系");
       const adaptive = attemptStrategy.unitKey ? null : await routeConverterAlternatives(registry, network, wires, statistics, attemptStrategy.converterSeed, fixtures, checkBudget,
@@ -889,7 +1095,8 @@ async function createPlannerAttempt(
       // Human Review: Required
       // Original code:
       // const blocked = wires[blockedIndex]!;
-      search.penalize(blockedIndex);
+      if (production.supplyExchange && statistics.evaluations >= statistics.evaluationLimit) continue;
+      search.penalize(blockedIndex, bottleneck);
     }
     if (router === null) {
       // AI-REMOVED 2026-10-10:
@@ -967,7 +1174,8 @@ async function createPlannerAttempt(
     const boundaryResult = finalBoundary.resolve(network.nodes.map(node => ({ ...node.entity.position, rotation: node.entity.rotation })));
     if (boundaryResult.violations || boundaryResult.busMask === null) throw new PlannerCandidateError("最终布局违反边界接入约束。", statistics);
     fixtures.push(...finalBoundary.fixtures(boundaryResult.busMask));
-    const seed = { ...capturePlannerSeed(request, network, wires, router.routes, width, height), unitKey: attemptStrategy.unitKey };
+    const seed = { ...capturePlannerSeed(request, network, wires, router.routes, width, height), unitKey: attemptStrategy.unitKey,
+      groupPoseVisit: network.manualTransform ? attemptStrategy.groupPoseVisit : undefined };
     const connections: BlueprintPlannerConnection[] = [];
     for (const source of external) {
       const flow = source.outputs[0]!;

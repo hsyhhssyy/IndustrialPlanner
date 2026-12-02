@@ -646,7 +646,7 @@ const getConfiguredRequest = () => controller.getRequest();
     try {
       const manualStep = step === "manual-options" || step === "boundary" || step === "manual";
       if (plan && !controller.blueprintRequest && controller.manual.layout?.enabled
-        && (destination === "result" || manualStep && canConfirmStep())) {
+        && (destination === "result" ? controller.manual.needsPreparation : manualStep && canConfirmStep())) {
         await controller.manual.prepare(getConfiguredRequest());
       }
       const confirm = canConfirmStep();
@@ -985,7 +985,7 @@ const getConfiguredRequest = () => controller.getRequest();
                 } else if (!controller.blueprintRequest && !planningStarted) {
                   setFileBusy(true);
                   try {
-                    await controller.manual.prepare(getConfiguredRequest());
+                    if (controller.manual.needsPreparation) await controller.manual.prepare(getConfiguredRequest());
                     if (controller.manual.blocked(appHost.workspace.registry)) { draft.setStep("manual"); return; }
                     await controller.saveProductionTask(getConfiguredRequest());
                     await controller.selectTask(progress.taskId, planner.queries.getLastRequest(progress.taskId) ?? undefined);

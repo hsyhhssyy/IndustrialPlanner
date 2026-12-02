@@ -85,6 +85,8 @@ export interface PlannerSearchStatistics {
   layoutInitialCost?: number;
   layoutBestCost?: number;
   preparationRejected?: boolean;
+  /** 固定外框中没有任何满足输入约束的整体姿态，可在当前目录跳过此框。 */
+  outlineInfeasible?: true;
   constructiveEvaluations?: number;
   constructivePlaced?: boolean;
   restartEvaluations?: number;

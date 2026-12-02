@@ -3,7 +3,15 @@ import { normalizePlannerProductionDimensionOptions } from "@/shared/planner-pro
 import { hasPlannerAxisConstraints } from "@/shared/planner-dimension-limits";
 import { validateBlueprintPlannerDimensionOptions } from "@/shared/planner-dimension-limits";
 import { resolvePlannerDimensionConstraint } from "@/shared/planner-dimension-limits";
-import { manualFrameSpans, manualBoundaryMinimumLengths, manualPositionOutlineConstraint, plannerWarehouseSides } from "./manual-frame";
+// AI-REMOVED 2026-11-29:
+// Reason: 设备组跨度移出公共尺寸调度。
+// Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+// Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+// Replacement: 保留绝对边界尺寸、逐口长度和物理存取边。
+// Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+// Original code:
+// import { manualFrameSpans, manualBoundaryMinimumLengths, manualPositionOutlineConstraint, plannerWarehouseSides } from "./manual-frame";
+import { manualBoundaryMinimumLengths, manualPositionOutlineConstraint, plannerWarehouseSides } from "./manual-frame";
 // AI-REMOVED 2026-10-09:
 // Reason: 迁移只在页面启动执行，运行期通过刷新重建工作台。
 // Trigger: 用户要求迁移仅做 JSON 转换，移除仿真验收与运行态恢复。
@@ -98,7 +106,7 @@ import { breadthOutlineKey, fixedOutlineMinimum, plannerDeviceArea, PLANNER_MAX_
 // Human Review: Required
 // Original code:
 // import { findNextPlannerDimensionIndex, minimumPlannerExactBaseArea, plannerDimensionIdentity, partitionPlannerDimensions, plannerDimensionUnitCursor, PLANNER_SHARD_COUNT, PLANNER_DIMENSION_ATTEMPTS } from "./dimension-schedule";
-import { minimumPlannerExactBaseArea, partitionPlannerDimensions, PLANNER_SHARD_COUNT, PLANNER_DIMENSION_ATTEMPTS, type PlannerDimensionSchedule } from "./dimension-schedule";
+import { minimumPlannerExactBaseArea, partitionPlannerDimensions, plannerDimensionIdentity, PLANNER_SHARD_COUNT, PLANNER_DIMENSION_ATTEMPTS, type PlannerDimensionSchedule } from "./dimension-schedule";
 import { initialPlannerArea, plannerAttemptBudget } from "./search-policy";
 import { prepareProductionDevices } from "./production-preparation";
 import { PlannerPlacement } from "./placement";
@@ -775,12 +783,21 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         //   secondary: point.best.candidate.search.quality?.secondary ?? point.best.candidate.metrics.score }) < 0) {
         if (canImprove(candidate)) {
           point.best = { candidate, report };
+          scheduler.resetProposalCoverage();
           // 立即停止旧目标派发，Worker 协作取消后结算实际提案；不取消任务或其他候选的在途验收。
           // AI-CORRECTION 2026-10-26：显式首解停止由 Host 执行；普通模式仍按 beta1 严格缩面积。
           if (terminationReached()) {
             cancelSearch();
-            rebuildDimensions(candidate.metrics.area, candidate.seed
-              ? fixedOutlineMinimum(workspace.registry, candidate.seed.network.nodes, task.file.request.manualLayout) : parallel.dimensionSchedule!.minimum);
+            // AI-REMOVED 2026-11-29:
+            // Reason: 已验收结果决定后续面积目标，单个成果的尺寸下界不能替换公共生产目录基准。
+            // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+            // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+            // Replacement: 保持当前调度的最小宽高。
+            // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+            // Original code:
+            //             rebuildDimensions(candidate.metrics.area, candidate.seed
+            //               ? fixedOutlineMinimum(workspace.registry, candidate.seed.network.nodes, task.file.request.manualLayout) : parallel.dimensionSchedule!.minimum);
+            rebuildDimensions(candidate.metrics.area, parallel.dimensionSchedule!.minimum);
           } else if (oldArea === null || candidate.metrics.area < oldArea) {
             cancelSearch();
             // AI-REMOVED 2026-11-29:
@@ -795,8 +812,16 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
             //   pendingVerifications--; verifying.delete(queued.index);
             // }
             // 已派发和待验收的候选仍按原选择记录结算。
-            rebuildDimensions(candidate.metrics.area, candidate.seed
-              ? fixedOutlineMinimum(workspace.registry, candidate.seed.network.nodes, task.file.request.manualLayout) : parallel.dimensionSchedule!.minimum);
+            // AI-REMOVED 2026-11-29:
+            // Reason: 已验收结果决定后续面积目标，单个成果的尺寸下界不能替换公共生产目录基准。
+            // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+            // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+            // Replacement: 保持当前调度的最小宽高。
+            // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+            // Original code:
+            //             rebuildDimensions(candidate.metrics.area, candidate.seed
+            //               ? fixedOutlineMinimum(workspace.registry, candidate.seed.network.nodes, task.file.request.manualLayout) : parallel.dimensionSchedule!.minimum);
+            rebuildDimensions(candidate.metrics.area, parallel.dimensionSchedule!.minimum);
             searchAbort = new AbortController();
           }
           wake?.();
@@ -899,21 +924,37 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
     // Human Review: Required。Original code:
     // const zeroAttempts = new Map<number, number>();
     let preflightExhausted = false;
+    // 一个反馈短轮可容纳不同组合与分片；累计已结算但未推进搜索的批次。
+    // AI-REMOVED 2026-11-30:
+    // Reason: 反馈短轮只用于发布评分，不能作为初排已覆盖的证据。
+    // Trigger: 连续 32 个零提案后，第 33 个合法组合实际产生提案。
+    // Evidence: Host 复现测试验证未领取的新组合仍可启动搜索。
+    // Replacement: PlannerDeterministicBranchScheduler 的实际组合覆盖。
+    // Risk: 合法目录很大时，完成一次全覆盖仍可能耗时。Human Review: Required。
+    // Original code:
+    // let zeroProposalBatches = 0;
     const deferredSelections = new Set<number>();
     let dispatchDeferred = false;
     let selectionsWithoutLease = 0;
     const boundaryMinimum = manualBoundaryMinimumLengths(workspace.registry, task.file.request.manualLayout, task.file.request.options.warehouseBus);
-    const boundaryFits = (dimension: { readonly width: number; readonly height: number; readonly baseSide?: number }) => {
-      if (!boundaryMinimum) return true;
-      const manual = task.file.request.manualLayout!;
-      const fixed = task.file.request.blueprintSource ? dimension.baseSide ?? (manual.orientation === "fixed" && manual.boundary.rotation !== null
-        ? (2 + manual.boundary.rotation / 90) % 4 : undefined) : 2;
-      return (fixed === undefined ? [0, 1] : [fixed]).some(side => {
-        const base = side % 2 === 0 ? dimension.width : dimension.height;
-        const depth = side % 2 === 0 ? dimension.height : dimension.width;
-        return base >= boundaryMinimum.base && depth >= Math.max(boundaryMinimum.left, boundaryMinimum.right);
-      });
-    };
+    // AI-REMOVED 2026-11-29:
+    // Reason: 逐口长度已按世界物理边计算，再旋转一次会错误排除合法框。
+    // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+    // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+    // Replacement: 下方直接匹配世界宽高。
+    // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+    // Original code:
+    //     const boundaryFits = (dimension: { readonly width: number; readonly height: number; readonly baseSide?: number }) => {
+    //       if (!boundaryMinimum) return true;
+    //       const manual = task.file.request.manualLayout!;
+    //       const fixed = task.file.request.blueprintSource ? dimension.baseSide ?? (manual.orientation === "fixed" && manual.boundary.rotation !== null
+    //         ? (2 + manual.boundary.rotation / 90) % 4 : undefined) : 2;
+    //       return (fixed === undefined ? [0, 1] : [fixed]).some(side => {
+    //         const base = side % 2 === 0 ? dimension.width : dimension.height;
+    //         const depth = side % 2 === 0 ? dimension.height : dimension.width;
+    //         return base >= boundaryMinimum.base && depth >= Math.max(boundaryMinimum.left, boundaryMinimum.right);
+    //       });
+    //     };
     // 一条通道在任何评估前用尽执行时限时，本轮让其他通道继续；下轮仍可重新启用。
     const unavailableLanes = new Map<number, boolean>();
     const leased = new Set<number>();
@@ -985,8 +1026,15 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
     const configureScheduler = (schedule: PlannerDimensionSchedule) => {
       if (!schedule.units) throw new Error("确定性分支缺少参数目录。");
       const configuration = { units: schedule.units, shards: parallel.shards, owned,
-        baseQuota: schedule.attemptsPerTask, randomSeed: point.randomSeed!, generation: schedule.generation,
-        acceptsDimension: boundaryFits, manualPreparationVariants: task.file.request.manualLayout?.enabled };
+        baseQuota: schedule.attemptsPerTask, randomSeed: point.randomSeed!, generation: schedule.generation };
+        // AI-REMOVED 2026-11-29:
+        // Reason: 摆位是否开启不参与分支策略和调度身份。
+        // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+        // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+        // Replacement: 统一由分支执行访次派生局部姿态。
+        // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+        // Original code:
+        //         acceptsDimension: boundaryFits, manualPreparationVariants: task.file.request.manualLayout?.enabled };
       task.scheduler ??= new PlannerDeterministicBranchScheduler({ ...configuration, checkpoint: point.branches,
         onChange: () => { if (!disposed && tasks.get(task.file.taskId) === task) persist(task); } });
       scheduler = task.scheduler;
@@ -1000,12 +1048,19 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         seed: knownSeed,
       } : undefined };
       const limits = resolvePlannerDimensionConstraint(workspace.registry, task.file.request);
-      const manualSpans = manualFrameSpans(workspace.registry, task.file.request.manualLayout);
+      // AI-REMOVED 2026-11-29:
+      // Reason: 摆放既有设备不应裁剪公共外框目录。
+      // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+      // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+      // Replacement: 候选在收到固定外框后校验组跨度。
+      // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+      // Original code:
+      //       const manualSpans = manualFrameSpans(workspace.registry, task.file.request.manualLayout);
       const manualPosition = manualPositionOutlineConstraint(workspace.registry, task.file.request.manualLayout);
       const warehouseSides = plannerWarehouseSides(task.file.request);
-      const dimensions = partitionPlannerDimensions(targetArea, minimum, warehousePorts, inclusive, boundaryLength, limits, manualSpans, manualPosition, warehouseSides);
+      const dimensions = partitionPlannerDimensions(targetArea, minimum, warehousePorts, inclusive, boundaryLength, limits, manualPosition, warehouseSides, boundaryMinimum);
       parallel.dimensionSchedule = { generation: (parallel.dimensionSchedule?.generation ?? -1) + 1,
-        targetArea, warehousePorts, warehouseSides, deviceArea, boundaryLength, inclusive, limits, manualSpans, manualPosition, minimum: { ...minimum }, units: unitCatalog,
+        targetArea, warehousePorts, warehouseSides, deviceArea, boundaryLength, boundaryMinimum, inclusive, limits, manualPosition, minimum: { ...minimum }, units: unitCatalog,
         attemptsPerTask: deviceArea === undefined ? PLANNER_DIMENSION_ATTEMPTS : plannerAttemptBudget(deviceArea) };
       for (const shard of parallel.shards) {
         shard.dimensions = dimensions[shard.index]!;
@@ -1032,8 +1087,9 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       parallel.nextShard = 0;
       configureScheduler(parallel.dimensionSchedule);
       preflightExhausted = false;
+      deferredSelections.clear();
       selectionsWithoutLease = 0;
-      if (task.file.progress.initialArea === undefined && point.evaluations === 0) publish(task, { initialArea: targetArea });
+      if (task.file.progress.initialArea === undefined && !point.best) publish(task, { initialArea: targetArea });
     };
     // AI-REMOVED 2026-10-15:
     // Reason: 首次规划与恢复最优成果重复计算清单，缺失种子的旧成果漏算辅助设备及入口。
@@ -1155,7 +1211,9 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       const request = task.file.request.options.warehousePortPlacement === "full-side"
         ? warehouseMaximumRequest(task.file.request) : resolvePlannerAttempt(task.file.request, 0).request;
       const prepare = async (input: BlueprintPlannerRequest) => {
-        const network = createManualProductionNetwork(workspace.registry, input);
+        // 调度台账需要完整设备清单。坐标只供候选使用，避免几何布置改变计划设备与辅助设施的计数。
+        const network = createManualProductionNetwork(workspace.registry, input.manualLayout
+          ? { ...input, manualLayout: { ...input.manualLayout, placements: [] } } : input);
         const profile = resolveSearchProfile({ areaWeight: 0.4, congestionWeight: 2, fluidGroupSize: 2 });
         const placement = new PlannerPlacement(workspace.registry, PLANNER_MAX_SIDE - 2, 1, 1, profile.initialClearance, 1);
         placement.maximumX = PLANNER_MAX_SIDE;
@@ -1190,12 +1248,25 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       // Original code:
       // const initialSpan = request.options.warehouseBus === "straight"
       //   ? boundaryLength + ports.automatic.reduce((sum, entry) => sum + entry.count * ports.storageLength, 0) : 0;
-      const minimum = fixedOutlineMinimum(workspace.registry, network.nodes, task.file.request.manualLayout);
+      // AI-REMOVED 2026-11-29:
+      // Reason: 摆位与相对边距不应提高默认起始面积。
+      // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+      // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+      // Replacement: 按共同设备清单与显式绝对尺寸推导起始面积。
+      // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+      // Original code:
+      //       const minimum = fixedOutlineMinimum(workspace.registry, network.nodes, task.file.request.manualLayout);
+      //       const limits = resolvePlannerDimensionConstraint(workspace.registry, task.file.request);
+      //       const minimumArea = !limits || !hasPlannerAxisConstraints(limits) ? minimum.width * minimum.height
+      //         : minimumPlannerExactBaseArea(minimum, limits, manualFrameSpans(workspace.registry, task.file.request.manualLayout),
+      //           manualPositionOutlineConstraint(workspace.registry, task.file.request.manualLayout));
+      //       if (!Number.isFinite(minimumArea)) throw new Error("两轴尺寸无法满足当前设备跨度与边长上限。");
+      const minimum = fixedOutlineMinimum(workspace.registry, network.nodes);
       const limits = resolvePlannerDimensionConstraint(workspace.registry, task.file.request);
-      const minimumArea = !limits || !hasPlannerAxisConstraints(limits) ? minimum.width * minimum.height
-        : minimumPlannerExactBaseArea(minimum, limits, manualFrameSpans(workspace.registry, task.file.request.manualLayout),
-          manualPositionOutlineConstraint(workspace.registry, task.file.request.manualLayout));
-      if (!Number.isFinite(minimumArea)) throw new Error("两轴尺寸无法满足当前设备跨度与边长上限。");
+      const position = manualPositionOutlineConstraint(workspace.registry, task.file.request.manualLayout);
+      const minimumArea = position || hasPlannerAxisConstraints(limits)
+        ? minimumPlannerExactBaseArea(minimum, limits, position) : minimum.width * minimum.height;
+      if (!Number.isFinite(minimumArea)) throw new Error("两轴尺寸无法满足当前设备下界与边长限制。");
       rebuildDimensions(point.best?.candidate.metrics.area ?? task.file.request.options.initialArea
         ?? Math.max(initialPlannerArea(deviceArea), minimumArea), minimum, point.best === null);
       persist(task);
@@ -1585,7 +1656,8 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         const continuation = candidate?.seed ?? partialSeed;
         if (!scheduler.settle(lease, { used: count, outcome, statistics,
           seed: continuation?.unitKey === strategy.unitKey ? continuation : undefined,
-          complete: outcome === "failed" && (count === 0 || statistics?.preparationRejected === true) })) return;
+          complete: outcome === "failed" && (count === 0 || statistics?.preparationRejected === true)
+            || outcome === "candidate" && count === 0 })) return;
         point.branches = scheduler.checkpoint;
         recordPlannerSearch(failures, shard.index, outcome, count, performance.now() - batchStarted, targetOutline, statistics, message);
         // 批次摘要已归入唯一统计块，待验收和最优候选不重复持久化，避免按分片复制诊断样本。
@@ -1607,6 +1679,12 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
           else portfolio.restore(before);
           if ((outcome === "error" || outcome === "timeout") && used === 0) deferredSelections.add(branch.sequence);
           // 零提案的正常初排失败只结束本次选择。合法组合下次覆盖时仍可尝试新轨迹。
+          // 真实尝试和新外框证明都推进了搜索。旧代结算只归还实际用量。
+          // AI-CORRECTION 2026-11-30：真证明缩小待试域，保留其余外框已有的软失败实绩。
+          if (!signal.aborted && outcome === "failed" && used === 0 && statistics?.outlineInfeasible
+            && plannerDimensionIdentity(statistics.outline) === plannerDimensionIdentity(branch.dimension)) {
+            scheduler.rejectOutline(branch.sequence);
+          }
         }
         if (candidate) {
           shard.pendingCandidate = candidate;
@@ -1618,6 +1696,16 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         persist(task);
       };
       try {
+        // AI-REMOVED 2026-11-29:
+        // Reason: 搜索池的兼容网表和自由设备应随种子继续使用。
+        // Trigger: 同一自动规划保留已有兼容续算种子。
+        // Evidence: 旧续算路径丢弃刚体种子中的兼容网表和自由设备。
+        // Replacement: 候选按种子中的姿态访次只调整刚体。
+        // Risk: 刚体变换后必须重新校验旧线路。Human Review: Required。
+        // Original code:
+        // 组姿态由选中记录确定；只有该切片的续算种子可以沿用其组姿态。
+        //         const portfolioSeed = !selection.seed?.network.manualTransform
+        //           && plannerUnitsCompatible(selection.seed?.unitKey, strategy.unitKey) ? selection.seed : undefined;
         const portfolioSeed = plannerUnitsCompatible(selection.seed?.unitKey, strategy.unitKey) ? selection.seed : undefined;
         const candidate = await laneWorker.build(selection.request, variant, null, quota, signal, (phase, message, count) => {
           if (!Number.isSafeInteger(count) || count < observed || count > quota) {
@@ -1664,6 +1752,7 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
     try {
       await verifyManualPreparation(workspace.registry, task.file.request, task.abort.signal);
       await initializeDimensions();
+      task.scheduler?.resetProposalCoverage();
       preparationComplete = true;
       for (const index of owned) {
         const shard = parallel.shards[index]!;
@@ -1783,7 +1872,7 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       const claim = () => {
         // 队列有界，背压只暂停新批次；不把串行验收误报为整机 CPU 满载。
         // 订正 2026-10-06：验证已可并行；高水位跟随共享上限，两个阶段分别测量吞吐。
-        if (preflightExhausted || available <= 0 || searchAbort.signal.aborted
+        if (preflightExhausted || scheduler.exhaustedBySoftFailures || available <= 0 || searchAbort.signal.aborted
           || pendingVerifications >= Math.max(2, maximum)) return undefined;
         const order = Array.from({ length: parallel.count }, (_, step) => (parallel.nextShard + step) % parallel.count)
           .filter(owner => owned.includes(owner) && !leased.has(owner) && !verifying.has(owner)
@@ -1803,12 +1892,15 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
           if (job) return job;
         }
         // 尾额不足时保存任务预算。已开跑的选择仍可使用小尾额续算。
-        if (available < parallel.dimensionSchedule!.attemptsPerTask
-          || order.some(owner => scheduler.hasPending(owner, deferredSelections))) return undefined;
+        // AI-CORRECTION 2026-11-30：有超额记录时继续登记目录尚未覆盖的组合，首发仍须领取完整核定额。
+        // Original code: if (available < parallel.dimensionSchedule!.attemptsPerTask
+        //   || order.some(owner => scheduler.hasPending(owner, deferredSelections))) return undefined;
+        if (available < scheduler.minimumSelectionQuota) return undefined;
         // 每次同步最多登记一个短轮；小额跳过让出事件循环后继续，不把它当作预算耗尽。
         const scanLimit = scheduler.checkpoint.roundSize;
         if (deferredSelections.size > 0 && selectionsWithoutLease >= scanLimit) return undefined;
         for (let scanned = 0; scanned < scanLimit; scanned++) {
+          if (!scheduler.hasUnscheduledCombinations) return undefined;
           const branch = scheduler.select();
           if (!branch) return undefined;
           point.branches = scheduler.checkpoint;
@@ -1817,7 +1909,14 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
           if (branch.quota > 0 && order.includes(branch.owner)) {
             const job = acquire(branch.owner);
             if (job) return job;
-            if (branch.quota > available) return undefined;
+            // AI-REMOVED 2026-11-30:
+            // Reason: 单笔核定额度超出可用预算只阻止该记录首次领取。
+            // Trigger: 已登记 10000 的 A 挡住待登记 5000 的 B。
+            // Evidence: Host 探针在 5000 可用时零次派发。
+            // Replacement: 上方判定当前目录是否仍有可登记组合。
+            // Risk: 预算受限时登记更多记录以满足公平覆盖。Human Review: Required。
+            // Original code:
+            // if (branch.quota > available && scheduler.hasPending(branch.owner, deferredSelections)) return undefined;
           }
         }
         dispatchDeferred = deferredSelections.size === 0;
@@ -1888,12 +1987,13 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
           continue;
         }
         if (active.size === 0 && pendingVerifications === 0) {
-          const noBoundaryFrame = boundaryMinimum && !parallel.shards.some(shard => shard.dimensions?.some(boundaryFits));
+          const noBoundaryFrame = boundaryMinimum && !parallel.shards.some(shard => shard.dimensions?.length);
           if (noBoundaryFrame) {
             lastFailure = "当前候选外框无法容纳已指定同边的存取口完整占地";
             if (point.best) preflightExhausted = true;
             else throw new Error(`连续初排未能启动搜索：${lastFailure}`);
           }
+          if (task.scheduler?.exhaustedByOutlineProofs) preflightExhausted = true;
           // 2026-11-14：全部可派发通道均在零进度时限下退出后才暂停；不取消仍在执行的健康通道。
           if (available > 0 && unavailableLanes.size > 0) {
             executionUnavailable = [...unavailableLanes.values()].some(Boolean);
@@ -1947,7 +2047,13 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         : task.abort.signal.aborted ? "计算已暂停，可以继续。"
         : areaTargetReached() ? `已找到面积小于 ${task.file.request.options.stopAreaBelow} 的合格布局，计算已停止。`
         : terminationReached() ? "已找到首个合格布局，计算已停止。"
-        : preflightExhausted ? "当前候选尺寸无法继续启动搜索；已保留最佳成果和未消费预算，可调整规则或继续尝试。"
+        : preflightExhausted ? (point.best ? "当前候选尺寸无法继续启动搜索；已保留最佳成果和未消费预算，可调整规则或继续尝试。"
+          : "当前候选尺寸无法继续启动搜索；已保留未消费预算，可调整规则后继续。")
+        // AI-CORRECTION 2026-11-30：准备阶段可以在安装任务调度器之前结束，只有已安装时才比较无进展批次。
+        // Original code: : zeroProposalBatches >= scheduler.checkpoint.roundSize
+        // AI-CORRECTION 2026-11-30：在已有调度器上检查实际结算的组合覆盖。
+        : task.scheduler?.exhaustedBySoftFailures
+          ? "当前可派发的搜索组合均已尝试，本轮未继续产生提案；已保留检查点和剩余预算，可以继续计算。"
         : available > 0 ? `本轮剩余 ${available} 次尝试预算已保留，可以继续计算。`
           : point.best ? "本轮计算完成，可以预览、保存蓝图或继续计算。" : `本轮计算结束；${lastFailure}。可以继续计算。` });
     } catch (error) {

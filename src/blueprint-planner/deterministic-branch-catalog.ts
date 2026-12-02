@@ -5,7 +5,15 @@ import { PLANNER_BRANCH_CONDUITS, PLANNER_BRANCH_DOMAIN_RULES, plannerIndexedBra
 import { PLANNER_BRANCH_AXES, isPlannerBranchFact, plannerBranchPriority, type PlannerBranchAxis, type PlannerBranchRange, type PlannerBranchRanges, type PlannerBranchResidues, type PlannerBranchValues,
   type PlannerBranchRuleParameters, type PlannerBranchVersion } from "./deterministic-branch-rules";
 import { plannerRandomSeed } from "./search-random";
-import { plannerUnitInitialOrdinal, plannerUnitRandomFields, type PlannerUnitCatalog } from "./search-unit";
+// AI-REMOVED 2026-11-29:
+// Reason: 分支内姿态不再从尺寸分片位置推导。
+// Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+// Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+// Replacement: 统一由实际执行访次决定候选的组姿态。
+// Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+// Original code:
+// import { plannerUnitInitialOrdinal, plannerUnitRandomFields, type PlannerUnitCatalog } from "./search-unit";
+import { plannerUnitRandomFields, type PlannerUnitCatalog } from "./search-unit";
 import { plannerAttemptStrategy, type PlannerAttemptStrategy } from "./strategy-schedule";
 
 export interface PlannerBranchCatalogOptions {
@@ -13,8 +21,22 @@ export interface PlannerBranchCatalogOptions {
   readonly shards: readonly { readonly index: number; readonly dimensions?: readonly PlannerDimension[] }[];
   readonly owned: readonly number[];
   readonly extraDomainRules?: readonly PlannerBranchDomainRule[];
-  readonly manualPreparationVariants?: boolean;
-  readonly acceptsDimension?: (dimension: PlannerDimension) => boolean;
+  // AI-REMOVED 2026-11-29:
+  // Reason: 移除人工摆放开启时才启用的分支策略。
+  // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+  // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+  // Replacement: 组合策略使用标准执行访次。
+  // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+  // Original code:
+  //   readonly manualPreparationVariants?: boolean;
+  // AI-REMOVED 2026-11-29:
+  // Reason: 分支目录与离线合并不应各自裁剪公共尺寸。
+  // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+  // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+  // Replacement: dimension-schedule.ts 在归属前应用显式物理边约束。
+  // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+  // Original code:
+  //   readonly acceptsDimension?: (dimension: PlannerDimension) => boolean;
 }
 
 export interface PlannerBranchCombination {
@@ -102,7 +124,16 @@ export class PlannerDeterministicBranchCatalog {
   private readonly units: PlannerUnitCatalog;
   private readonly domains: readonly PlannerBranchAxisDomain[];
   private readonly extents: readonly bigint[];
-  private readonly preparationOwners?: Map<string, { readonly index: number; readonly position: number; readonly span: number }[]>;
+  private readonly infeasible = new Map<string, Frame>();
+  private infeasibleCount = 0n;
+  // AI-REMOVED 2026-11-29:
+  // Reason: 移除人工摆放开启时才启用的分支策略。
+  // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+  // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+  // Replacement: 策略直接读取实际执行访次，无需第二种工作归属。
+  // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+  // Original code:
+  //   private readonly preparationOwners?: Map<string, { readonly index: number; readonly position: number; readonly span: number }[]>;
 
   constructor(options: PlannerBranchCatalogOptions) {
     this.units = options.units;
@@ -113,19 +144,34 @@ export class PlannerDeterministicBranchCatalog {
       throw new Error("确定性分支的分片范围无效。");
     }
     const outlines = new Map<string, PlannerDimension>();
-    if (options.manualPreparationVariants) this.preparationOwners = new Map();
-    for (const [index, shard] of options.shards.entries()) {
+    // AI-REMOVED 2026-11-29:
+    // Reason: 移除人工摆放开启时才启用的分支策略。
+    // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+    // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+    // Replacement: 所有任务共用相同的分支目录。
+    // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+    // Original code:
+    //     if (options.manualPreparationVariants) this.preparationOwners = new Map();
+    for (const shard of options.shards) {
       const dimensions = shard.dimensions ?? [];
-      for (const [position, dimension] of dimensions.entries()) {
-        if (options.acceptsDimension && !options.acceptsDimension(dimension)) continue;
-        const identity = plannerDimensionIdentity(dimension);
-        outlines.set(identity, dimension);
-        if (this.preparationOwners) {
-          const owners = this.preparationOwners.get(identity) ?? [];
-          owners.push({ index, position, span: dimensions.length });
-          this.preparationOwners.set(identity, owners);
-        }
-      }
+      // AI-REMOVED 2026-11-29:
+      // Reason: 尺寸目录不需要额外记录人工摆位的旧分片位置。
+      // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+      // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+      // Replacement: 下方仅记录共有的外框集合。
+      // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+      // Original code:
+      //       for (const [position, dimension] of dimensions.entries()) {
+      //         if (options.acceptsDimension && !options.acceptsDimension(dimension)) continue;
+      //         const identity = plannerDimensionIdentity(dimension);
+      //         outlines.set(identity, dimension);
+      //         if (this.preparationOwners) {
+      //           const owners = this.preparationOwners.get(identity) ?? [];
+      //           owners.push({ index, position, span: dimensions.length });
+      //           this.preparationOwners.set(identity, owners);
+      //         }
+      //       }
+      for (const dimension of dimensions) outlines.set(plannerDimensionIdentity(dimension), dimension);
     }
     const maxStorageCount = [...outlines.values()].reduce((largest, dimension) => Math.max(largest, dimension.storageCount ?? 0), 0);
     const outputs = plannerOutputBranches(this.units, maxStorageCount);
@@ -217,7 +263,32 @@ export class PlannerDeterministicBranchCatalog {
     };
   }
 
-  hasEligibleOwner(owner: number): boolean { return this.eligibleOwners.has(owner); }
+  get dispatchableCount(): bigint { return this.count - this.infeasibleCount; }
+
+  get hasDispatchableDimensions(): boolean { return this.dispatchableCount > 0n; }
+
+  hasEligibleOwner(owner: number): boolean {
+    return this.eligibleOwners.has(owner) && (!this.infeasible.size || this.frames.some(frame => !this.infeasible.has(frame.identity)
+      && (frame.referenceOwner === owner || frame.total > BigInt((owner + this.shardCount - frame.shift) % this.shardCount))));
+  }
+
+  isOutlineInfeasible(dimension: PlannerDimension): boolean {
+    return this.infeasible.has(plannerDimensionIdentity(dimension));
+  }
+
+  rejectOutline(dimension: PlannerDimension): boolean {
+    const key = plannerDimensionIdentity(dimension), frame = this.framesById.get(key);
+    if (!frame || this.infeasible.has(key)) return false;
+    this.infeasible.set(key, frame);
+    this.infeasibleCount += this.ownedBefore(frame, frame.total) + BigInt(frame.referenceOwner !== undefined && this.owners.has(frame.referenceOwner));
+    return true;
+  }
+
+  coversDispatchableDimensions(selected: number): boolean {
+    let covered = BigInt(selected) + this.infeasibleCount;
+    for (const frame of this.infeasible.values()) covered -= (frame.selected?.count ?? 0n) + BigInt(frame.referenceSelected);
+    return covered === this.count;
+  }
 
   accepts(combination: PlannerBranchCombination): boolean {
     const frame = this.framesById.get(plannerDimensionIdentity(combination.dimension));
@@ -294,6 +365,7 @@ export class PlannerDeterministicBranchCatalog {
       }
     };
     const roots = (frame: Frame): Ranked[] => {
+      if (this.infeasible.has(frame.identity)) return [];
       const reference: Bound[] = frame.referenceOwner === undefined || !this.owners.has(frame.referenceOwner) || frame.referenceSelected ? []
         : [{ first: -1n, end: 0n, ranges: { ...frame.facts, source: fixed(0n) } }];
       return rank(frame, [...reference, ...frame.generated]);
@@ -322,7 +394,7 @@ export class PlannerDeterministicBranchCatalog {
       const reference = this.units.reference!;
       const fixed = plannerAttemptStrategy(plannerRandomSeed(seed + "/reference/" + reference.id));
       return { ...fixed, reactorCursor: undefined, unitKey: choice.combinationId, unitReference: reference.id,
-        unitReduction: [], reduce: false, restart: false,
+        unitReduction: [], reduce: false, restart: false, groupPoseVisit: visit,
         layoutSeed: plannerRandomSeed(`${seed}/${plannerDimensionIdentity(choice.dimension)}/${reference.id}/${visit}`) };
     }
     // 借池的既有游标在每个实际可运行的重访推进，且保留普通接法作为独立的合法分支。
@@ -341,32 +413,46 @@ export class PlannerDeterministicBranchCatalog {
     const extra = this.domains.flatMap(domain => (PLANNER_BRANCH_AXES as readonly string[]).includes(domain.axis)
       ? [] : [`/${domain.axis}=${facts[domain.axis]}`]).join("");
     const random = plannerUnitRandomFields(seed, structure + extra, structure + reactor + partition + extra, visit);
-    const preparationVariant = this.preparationVariant(choice, seed, visit, typeof output === "number" ? output : undefined, mask, conduitTopology);
-    const strategy = { ...random, unitKey: choice.combinationId + reactor, preparationVariant,
+    // AI-REMOVED 2026-11-29:
+    // Reason: 分支访次与摆位草稿无关。
+    // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+    // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+    // Replacement: 下方将统一的执行访次传入候选。
+    // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+    // Original code:
+    //     const preparationVariant = this.preparationVariant(choice, seed, visit, typeof output === "number" ? output : undefined, mask, conduitTopology);
+    //     const strategy = { ...random, unitKey: choice.combinationId + reactor, preparationVariant,
+    const strategy = { ...random, unitKey: choice.combinationId + reactor, groupPoseVisit: visit,
       reactorCursor, unitReduction, partitionDepth: Number(facts.partitionDepth), outputSeed: indexedOutput ?? choice.outputSeed,
       branchOutput: this.units.outputBranches ? facts.output : undefined, packingSeed: 0, branchPacking: facts.packing,
       converterSeed: Number(facts.converter), conduitTopology, restart: true, reduce: unitReduction.length > 0 };
     return this.domains.reduce<PlannerAttemptStrategy>((selected, domain) => domain.apply?.(selected, facts) ?? selected, strategy);
   }
 
-  private preparationVariant(choice: PlannerBranchChoice, seed: number, visit: number,
-    output: number | undefined, reduction: bigint, conduit: PlannerUnitCatalog["conduits"][number]): number | undefined {
-    const owners = this.preparationOwners?.get(plannerDimensionIdentity(choice.dimension));
-    if (!owners?.length) return undefined;
-    const { values } = choice;
-    const ordinal = output === undefined ? undefined : plannerUnitInitialOrdinal(this.units, output, BigInt(values.packing!),
-      conduit, Number(values.converter), reduction, Number(values.partition), Number(values.reactor));
-    let start = BigInt(plannerRandomSeed(`${seed}/${choice.combinationId}/preparation`));
-    if (ordinal !== undefined) {
-      const lanes = BigInt(owners.length);
-      const owner = owners[Number(ordinal % lanes)]!;
-      const passes = ordinal / lanes * BigInt(owner.span) + BigInt(owner.position);
-      start = BigInt(owner.index) + passes * BigInt(this.shardCount);
-    }
+  // AI-REMOVED 2026-11-29:
+  // Reason: 不再根据旧分片与任务类型选择初始准备编号。
+  // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+  // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+  // Replacement: 所有任务的候选都使用 visit，刚体以组合内顺序遍历合法姿态。
+  // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+  // Original code:
+  //   private preparationVariant(choice: PlannerBranchChoice, seed: number, visit: number,
+  //     output: number | undefined, reduction: bigint, conduit: PlannerUnitCatalog["conduits"][number]): number | undefined {
+  //     const owners = this.preparationOwners?.get(plannerDimensionIdentity(choice.dimension));
+  //     if (!owners?.length) return undefined;
+  //     const { values } = choice;
+  //     const ordinal = output === undefined ? undefined : plannerUnitInitialOrdinal(this.units, output, BigInt(values.packing!),
+  //       conduit, Number(values.converter), reduction, Number(values.partition), Number(values.reactor));
+  //     let start = BigInt(plannerRandomSeed(`${seed}/${choice.combinationId}/preparation`));
+  //     if (ordinal !== undefined) {
+  //       const lanes = BigInt(owners.length);
+  //       const owner = owners[Number(ordinal % lanes)]!;
+  //       const passes = ordinal / lanes * BigInt(owner.span) + BigInt(owner.position);
+  //       start = BigInt(owner.index) + passes * BigInt(this.shardCount);
+  //     }
     // 派发身份仍由当前分片计数；摆位独立逐次步进，避免固定步长锁住偏移余数。
-    return Number(BigInt.asUintN(32, start + BigInt(visit)));
-  }
-
+  //     return Number(BigInt.asUintN(32, start + BigInt(visit)));
+  //   }
   private ownershipRanges(shift: number): { ownership: ReadonlyMap<string, readonly bigint[]>; residues: ReadonlyMap<string, PlannerBranchResidues> } {
     const ownership = new Map<string, readonly bigint[]>();
     const residues = new Map<string, PlannerBranchResidues>();

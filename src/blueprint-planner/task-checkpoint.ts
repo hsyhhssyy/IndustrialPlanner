@@ -1,7 +1,15 @@
 import { validateBlueprintPlannerDimensionOptions } from "@/shared/planner-dimension-limits";
 import { plannerDimensionIdentity } from "./dimension-schedule";
 import { resolvePlannerDimensionConstraint, validatePlannerDimensionOptions } from "@/shared/planner-dimension-limits";
-import { manualFrameSpans, manualPositionOutlineConstraint, plannerWarehouseSides } from "./manual-frame";
+// AI-REMOVED 2026-11-29:
+// Reason: 尺寸检查点不再保存或验证设备组跨度。
+// Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+// Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+// Replacement: 保留绝对边界与物理存取边检查。
+// Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+// Original code:
+// import { manualFrameSpans, manualPositionOutlineConstraint, plannerWarehouseSides } from "./manual-frame";
+import { manualBoundaryMinimumLengths, manualPositionOutlineConstraint, plannerWarehouseSides } from "./manual-frame";
 import { validateManualLayout } from "./manual-constraints";
 import { PlannerItemRules, collectPlannerItemBoundaries, invalidBlueprintWarehouseSupplies } from "@/shared/planner-item-policy";
 import { PlannerSupplyRules } from "@/shared/planner-supply";
@@ -560,7 +568,16 @@ export function parsePlannerTaskFile(value: unknown, registry: RegistryContract)
       if (parallel.dimensionSchedule !== undefined) {
         if ((request.options.warehousePortPlacement === "full-side") !== !!parallel.dimensionSchedule.warehousePorts) throw new Error("尺寸调度与取货口规则不一致。");
         if (JSON.stringify(parallel.dimensionSchedule.limits) !== JSON.stringify(resolvePlannerDimensionConstraint(registry, request))) throw new Error("尺寸调度与任务限制不一致。");
-        if (JSON.stringify(parallel.dimensionSchedule.manualSpans) !== JSON.stringify(manualFrameSpans(registry, request.manualLayout))) throw new Error("尺寸调度与人工设备跨度不一致。");
+        // AI-REMOVED 2026-11-29:
+        // Reason: 设备组跨度归候选验证。
+        // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+        // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+        // Replacement: 下方绝对尺寸与显式物理边验证。
+        // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+        // Original code:
+        //         if (JSON.stringify(parallel.dimensionSchedule.manualSpans) !== JSON.stringify(manualFrameSpans(registry, request.manualLayout))) throw new Error("尺寸调度与人工设备跨度不一致。");
+        if (JSON.stringify(parallel.dimensionSchedule.boundaryMinimum) !== JSON.stringify(
+          manualBoundaryMinimumLengths(registry, request.manualLayout, request.options.warehouseBus))) throw new Error("尺寸调度与逐物理边存取口约束不一致。");
         if (JSON.stringify(parallel.dimensionSchedule.manualPosition) !== JSON.stringify(manualPositionOutlineConstraint(registry, request.manualLayout))) throw new Error("尺寸调度与人工精确定位不一致。");
         if (parallel.dimensionSchedule.warehouseSides !== undefined && JSON.stringify(parallel.dimensionSchedule.warehouseSides) !== JSON.stringify(plannerWarehouseSides(request))) throw new Error("尺寸调度与物理存取边不一致。");
         // 缺省字段只兼容旧版默认映射；旧调度不可能携带新增的非默认物理边配置。

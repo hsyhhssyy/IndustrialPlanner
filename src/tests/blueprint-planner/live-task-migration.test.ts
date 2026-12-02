@@ -40,8 +40,12 @@ it.each(["draft", "started", "best"] as const)("live v1.6.1.2 的 %s 任务保�
     expect(hasPlannerStarted(next.progress)).toBe(true);
     expect(next.progress.evaluatedProposals).toBeGreaterThan(file.progress.evaluatedProposals);
     // 测试主机将新增预算限制为 5000；live 的已有尾额必须全数结转，而非随搜索缓存丢弃。
+    // AI-CORRECTION 2026-11-30：REQ-004 将当轮执行上限与授权分开；保留历史尾额及本次授权全部 10,000 次。
+    // Original code: expect(next.progress.evaluatedProposals + (next.checkpoint.unspentEvaluations ?? 0))
+    //   .toBe(file.progress.evaluatedProposals + (file.checkpoint.unspentEvaluations ?? 0) + 5000);
+    expect(next.progress.roundEvaluatedProposals).toBeLessThanOrEqual(5000);
     expect(next.progress.evaluatedProposals + (next.checkpoint.unspentEvaluations ?? 0))
-      .toBe(file.progress.evaluatedProposals + (file.checkpoint.unspentEvaluations ?? 0) + 5000);
+      .toBe(file.progress.evaluatedProposals + (file.checkpoint.unspentEvaluations ?? 0) + 10000);
     expect(next.progress.candidateCount).toBeGreaterThanOrEqual(file.progress.candidateCount);
     expect(next.progress.elapsedMs).toBeGreaterThanOrEqual(file.progress.elapsedMs);
     expect(next.progress.areaHistory!.slice(0, file.progress.areaHistory!.length)).toEqual(file.progress.areaHistory);

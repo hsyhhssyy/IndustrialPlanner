@@ -79,8 +79,15 @@ it("真实Host导入旧无效尺寸正常产解，历史成果恢复只重建旧
     const original = structuredClone(legacy);
     const migrated = migrateTaskBlueprintSchemas(legacy), next = migrated.checkpoint as PlannerCheckpoint;
     expect(legacy).toEqual(original);
+    expect(point.branches?.sequence).toBeGreaterThan(0);
     expect(next.parallel!.dimensionSchedule).toBeUndefined();
-    expect(next.parallel!.shards.every(shard => shard.dimensions === undefined && shard.unitStates === undefined)).toBe(true);
+    expect(next.branches).toBeUndefined();
+    expect(next.branchOrigins).toBeUndefined();
+    expect(next.branchVersions).toBeUndefined();
+    expect(next.parallel!.branchFork).toBeUndefined();
+    expect(next.parallel!.ownedShards).toEqual(point.parallel!.ownedShards);
+    expect(next.parallel!.shards.every(shard => shard.dimensions === undefined && shard.unitStates === undefined
+      && shard.pendingBranch === undefined && shard.pendingCandidate === null)).toBe(true);
     expect(next.evaluations).toBe(point.evaluations); expect(next.unspentEvaluations).toBe(point.unspentEvaluations);
     expect(next.best!.candidate.execution).toEqual(candidate.execution); expect(next.result).toEqual(point.result);
     expect(parsePlannerTaskFile(migrated, registry).checkpoint.best).not.toBeNull();
@@ -91,6 +98,7 @@ it("真实Host导入旧无效尺寸正常产解，历史成果恢复只重建旧
     expect(host.queries.getResult(restoredId)).not.toBeNull();
     host.actions.continuePlanning(restoredId, 20_000, 1, false); await host.whenSettled();
     const restored = host.queries.exportTask(restoredId), restoredPoint = restored.checkpoint as PlannerCheckpoint;
+    expect(restoredPoint.branches?.generation).toBe(restoredPoint.parallel!.dimensionSchedule!.generation);
     expect(restoredPoint.evaluations).toBeGreaterThanOrEqual(point.evaluations);
     expect(restoredPoint.evaluations + (restoredPoint.unspentEvaluations ?? 0)).toBe(point.evaluations + (point.unspentEvaluations ?? 0) + 20_000);
     expect((restored.request as BlueprintPlannerRequest).options.dimensionLimits).toEqual(request.options.dimensionLimits);

@@ -8,7 +8,7 @@ import { EDGES, getPlannerPorts, opposite, ROTATIONS } from "./geometry";
 import { PlannerCandidateError, type PlannerNetwork, type PlannerNode } from "./model";
 import { createPlainNode } from "./placement";
 import { warehousePortViolations } from "./warehouse-ports";
-import { manualWarehouseMask } from "./manual-frame";
+import { hasManualWarehouseEdges, manualWarehouseMask } from "./manual-frame";
 import { plannerBusConflictCount } from "./layout-backend";
 import { matchesPlannerDimensionConstraint, resolvePlannerDimensionConstraint, type PlannerDimensionConstraint } from "@/shared/planner-dimension-limits";
 
@@ -76,7 +76,8 @@ export class PlannerBoundary {
   combinations(): number {
     const limits = this.dimensionLimits;
     // 人工存取线的物理边独立于尺寸底边；全部入口共享这套组合约束。
-    if (this.network.request.manualLayout?.enabled) {
+    // AI-CORRECTION 2026-11-29：高级开关不改变边组合，只有显式存取线物理边覆盖默认布局。
+    if (hasManualWarehouseEdges(this.network.request)) {
       const mask = this.warehouseMask();
       return BUS_MASKS.reduce<number>((allowed, value, index) => allowed | ((value & mask) === value ? 1 << index : 0), 0);
     }
@@ -243,6 +244,11 @@ export class PlannerBoundary {
         : this.network.nodes.map(node => ({ ...node.entity.position, rotation: node.entity.rotation }));
       const selected = new Set(this.entries.filter(entry => this.network.nodes[entry.index]!.manualPlacement
         || state && !state.movable.has(entry.index)).map(entry => entry.index));
+      const groupBodies = this.network.nodes.flatMap((node, index) => {
+        if (!node.manualPlacement || this.has(index)) return [];
+        const { x, y, rotation } = poses[index]!;
+        return [resolveEntityGridRect({ entity: { ...node.entity, position: { x, y }, rotation }, definition: node.definition })];
+      });
       if (this.resolve(poses, selected).violations) continue;
       if (this.entries.some(entry => selected.has(entry.index) && (entry.kind === "warehouse"
         ? !(mask & (1 << EDGES.indexOf(entry.geometry[poses[entry.index]!.rotation / 90]!.edge)))
@@ -268,10 +274,11 @@ export class PlannerBoundary {
         const pose = candidates.find(pose => {
           const bit = 1 << EDGES.indexOf(entry.geometry[pose.rotation / 90]!.edge);
           if (entry.kind === "warehouse" && !(mask & bit) || entry.kind === "belt" && (mask & bit)) return false;
-          return this.resolve(poses, selected, { index: entry.index, pose }).violations === 0
+          const rect = { ...pose, ...entry.geometry[pose.rotation / 90]! };
+          return groupBodies.every(body => !areGridRectsIntersecting(rect, body))
+            && this.resolve(poses, selected, { index: entry.index, pose }).violations === 0
             && this.entries.every(other => !selected.has(other.index) || other.index === entry.index
-              || !areGridRectsIntersecting({ ...pose, ...entry.geometry[pose.rotation / 90]! },
-                { ...poses[other.index]!, ...other.geometry[poses[other.index]!.rotation / 90]! }));
+              || !areGridRectsIntersecting(rect, { ...poses[other.index]!, ...other.geometry[poses[other.index]!.rotation / 90]! }));
         });
         if (!pose) { complete = false; break; }
         poses[entry.index] = pose;

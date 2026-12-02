@@ -1,6 +1,6 @@
 import { assertPlannerManualDimensionCompatibility } from "@/shared/planner-dimension-limits";
 import { assertManualBoundaryPositionReady, getManualBoundaryPosition, isRectWithinManualBoundary, manualBoundarySceneBounds } from "@/shared/geometry/manual-boundary-position";
-import { manualBindingKey, matchManualPlacements } from "@/shared/planner-manual-binding";
+import { manualBindingKey, manualNeedsPreparation, matchManualPlacements } from "@/shared/planner-manual-binding";
 import { isPlannerManualDeviceSupported, isPlannerManualBoundaryDevice, manualBoundarySides, assertManualBusEdges } from "@/shared/planner-manual-devices";
 export { matchManualPlacements } from "@/shared/planner-manual-binding";
 import type {
@@ -168,11 +168,11 @@ export function validateManualLayout(registry: RegistryContract, request: Bluepr
         : recipe?.machineId === definition.id && (recipe.powerOutput ?? 0) > 0)
       || !["environment", "power"].includes(facility.purpose)) throw new Error("只能额外添加合法的环境或电力设备。");
   }
-  const positions = new Set<string>();
+  const positions = new Map<string, BlueprintPlannerManualNode>();
   for (const placement of manual.placements) {
     const node = placement?.referenceNode;
     if (!validNode(node) || positions.has(node.id)) throw new Error("人工设备引用无效或重复摆放。");
-    positions.add(node.id);
+    positions.set(node.id, node);
     const definition = registry.queries.findEntityDefinition(node.definitionId);
     if (!definition || registry.queries.isGeneralLogisticsDevice(node.definitionId)
       || !Array.isArray(node.inputs) || !Array.isArray(node.outputs)
@@ -182,13 +182,19 @@ export function validateManualLayout(registry: RegistryContract, request: Bluepr
       throw new Error("人工摆放包含无效设备、配方、坐标或朝向。");
     }
   }
+  const assignedSides = new Set<string>();
   for (const assignment of manual.boundary.assignments) {
     const node = assignment?.referenceNode;
-    if (!validNode(node) || positions.has(node.id) || !["base", "left", "right"].includes(assignment.side)
+    if (!validNode(node) || assignedSides.has(node.id) || !["base", "left", "right"].includes(assignment.side)
       || !isPlannerManualBoundaryDevice(registry.queries.findEntityDefinition(node.definitionId)!)) {
       throw new Error("存取口边关联无效或重复。");
     }
-    positions.add(node.id);
+    const placed = positions.get(node.id);
+    if (placed && (placed.definitionId !== node.definitionId || placed.recipeId !== node.recipeId
+      || placed.purpose !== node.purpose || manualBindingKey(placed, "recipe") !== manualBindingKey(node, "recipe"))) {
+      throw new Error("同一存取口的摆位和所属边引用了不同职责。");
+    }
+    assignedSides.add(node.id);
   }
 }
 
@@ -201,6 +207,18 @@ export function manualPlacementIssues(request: BlueprintPlannerRequest, nodes = 
   return issues;
 }
 
+// AI-REMOVED 2026-11-29:
+// Reason: 编辑向导与规划器需要共用设备清单就绪条件。
+// Trigger: 单独设置高级选项时，空画布的预览加载曾阻挡普通规划。
+// Evidence: 向导 blocked 与规划器的判定分属两处。
+// Replacement: shared/planner-manual-binding.ts 的 manualNeedsPreparation。
+// Risk: Low。Human Review: Required。
+// Original code:
+// export function manualNeedsPreparation(request: BlueprintPlannerRequest): boolean {
+//   const manual = request.manualLayout;
+//   return !!manual?.enabled && (manual.mode === "topology" || manual.placements.length > 0 || manual.boundary.assignments.length > 0);
+// }
+
 export function assertManualLayoutReady(registry: RegistryContract, request: BlueprintPlannerRequest, checkSource = true): void {
   validateManualLayout(registry, request);
   const manual = request.manualLayout;
@@ -210,8 +228,8 @@ export function assertManualLayoutReady(registry: RegistryContract, request: Blu
     || manual.facilities.some(facility => !isPlannerManualDeviceSupported(facility.definitionId))) {
     throw new Error("人工布局不支持热能池、洒水机和田块，请移除这些设备。");
   }
-  if (checkSource && manual.preparation.sourceKey !== manualPreparationKey(request)) throw new Error("人工布局需要重新准备，请返回人工摆放步骤。");
-  if (manual.preparation.placementIssues.length || manualPlacementIssues(request).length) {
+  if (checkSource && manualNeedsPreparation(manual) && manual.preparation.sourceKey !== manualPreparationKey(request)) throw new Error("人工布局需要重新准备，请返回人工摆放步骤。");
+  if (manualNeedsPreparation(manual) && (manual.preparation.placementIssues.length || manualPlacementIssues(request).length)) {
     throw new Error("请先处理人工摆放中标红的设备。");
   }
   const rects = manual.placements.map(placement => resolveEntityGridRect({
@@ -243,7 +261,7 @@ export function assertManualLayoutReady(registry: RegistryContract, request: Blu
   // Original code: const limits = resolvePlannerDimensionConstraint(registry, request);
   const rotations = manualLayoutRotationCandidates(manual);
   // AI-CORRECTION 2026-11-21：跨度只需能被某个合法外框容纳，精确长度不要求人工设备群恰好铺满。
-  if (!rotations.some(rotation => canContainPlannerSpan(limits,
+  if (manual.placements.length && !rotations.some(rotation => canContainPlannerSpan(limits,
     rotation % 180 ? span.height : span.width, rotation % 180 ? span.width : span.height,
     2))) {
     throw new Error("人工设备群无法满足当前边长上限，请调整尺寸限制或人工布局。");
@@ -266,11 +284,13 @@ export function bindManualPosition(registry: RegistryContract, network: PlannerN
 }
 
 /** 每个独立候选可分配不同的兼容职责；固定位置本身不参加随机移动。 */
-export function bindManualPositions(registry: RegistryContract, network: PlannerNetwork, variant = 0, complete = true): void {
+// AI-CORRECTION 2026-11-29：该绑定固定的是组内的实例对应和相对姿态，允许整组移动。
+export function bindManualPositions(registry: RegistryContract, network: PlannerNetwork, variant = 0, complete = true,
+  reserved: readonly PlannerNode[] = []): void {
   const manual = network.request.manualLayout;
   if (!manual?.enabled || network.preparingManual) return;
-  if (!network.manualTransform) configureManualFrame(registry, network);
-  const nodes = network.nodes.filter(node => isManualNode(registry, node));
+  if (manual.placements.length && !network.manualTransform) configureManualFrame(registry, network);
+  const nodes = [...network.nodes.filter(node => isManualNode(registry, node)), ...reserved];
   const views = nodes.map(manualNodeView);
   const constraints = [...manual.placements, ...manual.boundary.assignments].filter(constraint => complete || views.some(node =>
     manualBindingKey(node, manual.mode) === manualBindingKey(constraint.referenceNode, manual.mode)));
@@ -303,10 +323,10 @@ export function bindManualPositions(registry: RegistryContract, network: Planner
 export function assertManualEntities(registry: RegistryContract, request: BlueprintPlannerRequest, entities: readonly WorldEntity[], transform: BlueprintPlannerManualTransform | undefined): void {
   const manual = request.manualLayout;
   if (!manual?.enabled) return;
-  assertManualTransform(manual, transform);
+  if (manual.placements.length > 0) assertManualTransform(manual, transform);
   const used = new Set<string>();
   for (const source of manual.placements) {
-    const placement = transformManualPlacement(source, registry.queries.findEntityDefinition(source.referenceNode.definitionId)!, transform);
+    const placement = transformManualPlacement(source, registry.queries.findEntityDefinition(source.referenceNode.definitionId)!, transform!);
     const reference = placement.referenceNode;
     const entity = entities.find(entity => !used.has(entity.id) && entity.definitionId === reference.definitionId
       && entity.position.x === placement.position.x && entity.position.y === placement.position.y && entity.rotation === placement.rotation

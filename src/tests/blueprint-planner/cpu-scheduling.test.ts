@@ -75,7 +75,10 @@ it("搜索和真实验证共用并发上限，乱序结束后计数与最优产�
     expect(file.progress.status).toBe("waiting");
     expect(file.progress.evaluatedProposals).toBe(80_000);
     // AI-CORRECTION 2026-10-10：首个 Dense 新最优使同代其他验证失效，只有胜出的验证提交计数。
-    expect(file.progress.validatedCandidateCount).toBe(1);
+    // AI-CORRECTION 2026-11-30：REQ-004 第 42、78 行规定已在途验收按原选中结算；保留四个真实验收。
+    // Original code: expect(file.progress.validatedCandidateCount).toBe(1);
+    expect(file.progress.validatedCandidateCount).toBe(4);
+    expect(point.parallel!.shards.reduce((count, shard) => count + shard.validatedCandidates, 0)).toBe(4);
     expect(test.stats.verified).toBe(4);
     expect(test.stats.peakVerifiers).toBe(4);
     expect(point.parallel!.shards.every(shard => shard.pendingCandidate === null)).toBe(true);
@@ -106,7 +109,9 @@ it("高频进度合并界面通知，但最终次数和真实验证结果立即�
     expect(test.host.queries.getTask(test.id)?.evaluatedProposals).toBe(20_000);
     expect(test.host.state.revision - initialRevision).toBeLessThan(50);
     test.release(); await test.idle();
-    expect(test.host.queries.getTask(test.id)?.validatedCandidateCount).toBe(1);
+    // AI-CORRECTION 2026-11-30：已启动的四个真实验收均结算，通知合并不能漏掉最终结果。
+    // Original code: expect(test.host.queries.getTask(test.id)?.validatedCandidateCount).toBe(1);
+    expect(test.host.queries.getTask(test.id)?.validatedCandidateCount).toBe(4);
     expect(test.host.queries.getResult(test.id)).not.toBeNull();
     const revision = test.host.state.revision;
     await new Promise(resolve => setTimeout(resolve, 300));
@@ -143,23 +148,29 @@ it.each(["pause", "failure"])("%s 按作用范围处理候选，后续计算不�
     else test.stats.fail = true;
     test.release(); await test.idle();
     const before = test.host.queries.exportTask(test.id);
+    const beforePoint = before.checkpoint as PlannerCheckpoint;
     expect(before.progress.status).toBe("waiting");
     expect(before.progress.evaluatedProposals).toBe(mode === "pause" ? 25_000 : 100_000);
-    expect((before.checkpoint as PlannerCheckpoint).parallel!.shards.filter(shard => shard.pendingCandidate !== null))
+    expect(beforePoint.parallel!.shards.filter(shard => shard.pendingCandidate !== null))
       .toHaveLength(mode === "pause" ? 5 : 0);
     if (mode === "pause") expect(test.stats.verified).toBe(1);
     else {
       expect(test.stats.verified).toBeGreaterThan(1);
       expect(before.progress.validatedCandidateCount).toBe(0);
-      expect((before.checkpoint as PlannerCheckpoint).best).toBeNull();
+      expect(beforePoint.best).toBeNull();
     }
     expect(test.stats.searches + test.stats.verifiers).toBe(0);
     test.stats.fail = false;
     test.host.actions.continuePlanning(test.id, 10_000, 2);
     await test.idle();
     const resumed = test.host.queries.exportTask(test.id);
+    const resumedPoint = resumed.checkpoint as PlannerCheckpoint;
     expect(resumed.progress.status).toBe("waiting");
-    expect(resumed.progress.evaluatedProposals).toBe(before.progress.evaluatedProposals! + 10_000);
+    // AI-CORRECTION 2026-11-30：REQ-004 用户暂停保留本轮未花额度，恢复后可连同新拨额度继续。
+    // Original code: expect(resumed.progress.evaluatedProposals).toBe(before.progress.evaluatedProposals! + 10_000);
+    expect(beforePoint.unspentEvaluations).toBe(mode === "pause" ? 75_000 : 0);
+    expect(resumed.progress.evaluatedProposals).toBe(before.progress.evaluatedProposals! + (beforePoint.unspentEvaluations ?? 0) + 10_000);
+    expect(resumedPoint.unspentEvaluations).toBe(0);
     // AI-REMOVED 2026-10-07:
     // Reason: 首个通过验收后，其余同排名排队候选已不可能改善，不再重复启动仿真。
     // Trigger: 用户要求全局改进立即重调度并淘汰旧候选。
@@ -167,7 +178,7 @@ it.each(["pause", "failure"])("%s 按作用范围处理候选，后续计算不�
     // Replacement: 下方检查至少一个完成验收且队列清空；Risk: Low；Human Review: Required。
     // Original code: expect(resumed.progress.validatedCandidateCount).toBeGreaterThanOrEqual(5);
     expect(resumed.progress.validatedCandidateCount).toBeGreaterThanOrEqual(1);
-    expect((resumed.checkpoint as PlannerCheckpoint).parallel!.shards.every(shard => shard.pendingCandidate === null)).toBe(true);
+    expect(resumedPoint.parallel!.shards.every(shard => shard.pendingCandidate === null)).toBe(true);
   } finally { await test.close(); }
 }, 30_000);
 

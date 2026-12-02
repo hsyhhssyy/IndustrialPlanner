@@ -1,4 +1,5 @@
 import { PlannerDeterministicBranchCatalog, type PlannerBranchCatalogOptions, type PlannerBranchCombination } from "./deterministic-branch-catalog";
+import { plannerDimensionIdentity } from "./dimension-schedule";
 import { PLANNER_BRANCH_RULES, assertPlannerBranchVersion, evaluatePlannerBranchVersion, isPlannerBranchFact, isPlannerBranchValues, plannerBranchDepth, plannerBranchVersion, type PlannerBranchAxis,
   type PlannerBranchFact, type PlannerBranchObservation, type PlannerBranchRule, type PlannerBranchRuleParameters, type PlannerBranchVersion } from "./deterministic-branch-rules";
 import type { PlannerSearchOutcome, PlannerVerificationOutcome } from "./failure-summary";
@@ -28,6 +29,7 @@ export interface PlannerBranchSelectionRecord {
   readonly selection: PlannerBranchSelection;
   used: number;
   closed: boolean;
+  outlineInfeasibleGeneration?: number;
   observation: PlannerBranchObservation;
   verifications: Record<string, PlannerVerificationOutcome>;
 }
@@ -38,7 +40,22 @@ export interface PlannerBranchProgress {
   executions: number;
   cursor: number;
   seed?: PlannerSearchSeed;
-  seedPreparationVariant?: number;
+  // AI-REMOVED 2026-11-29:
+  // Reason: 续算种子通过已选切片的访次确认姿态。
+  // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+  // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+  // Replacement: seedGroupPoseVisit 对应策略 groupPoseVisit。
+  // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+  // Original code:
+  //   seedPreparationVariant?: number;
+  // AI-REMOVED 2026-11-29:
+  // Reason: 续算种子和姿态访次门禁会连同兼容的设备布局一并丢弃。
+  // Trigger: 同一自动规划保留已有兼容续算种子。
+  // Evidence: 旧续算路径丢弃刚体种子中的兼容网表和自由设备。
+  // Replacement: 姿态访次写入种子且由候选使用，分支账本保留普通种子选择。
+  // Risk: 刚体变换后必须重新校验旧线路。Human Review: Required。
+  // Original code:
+  // seedGroupPoseVisit?: number;
 }
 
 export interface PlannerBranchFeedback {
@@ -84,6 +101,11 @@ export interface PlannerBranchSettlement {
   readonly complete?: boolean;
 }
 
+interface PlannerPendingCombination {
+  readonly records: Set<PlannerBranchSelectionRecord>;
+  currentCount: number;
+}
+
 interface PlannerBranchSchedule extends PlannerBranchCatalogOptions {
   readonly generation: number;
   readonly randomSeed: number;
@@ -101,6 +123,8 @@ export interface PlannerBranchSchedulerOptions extends PlannerBranchSchedule {
 const safe = (value: number, minimum = 0) => Number.isSafeInteger(value) && value >= minimum;
 const unsigned = (value: unknown) => typeof value === "string" && /^(0|[1-9]\d*)$/.test(value);
 const terminalVerification = (value: PlannerVerificationOutcome) => value === "verified" || value === "verificationFailed";
+const addedQuota = (baseQuota: number, depth: number) =>
+  Math.max(Math.ceil(baseQuota / 20), Math.min(baseQuota * 3, Math.round(baseQuota * (1 + depth))));
 
 export function createPlannerBranchCheckpoint(generation: number, roundSize = PLANNER_BRANCH_ROUND_SIZE,
   rules: readonly PlannerBranchRule[] = PLANNER_BRANCH_RULES, parameters?: PlannerBranchRuleParameters): PlannerBranchCheckpoint {
@@ -186,7 +210,7 @@ export function assertPlannerBranchCheckpoint(checkpoint: PlannerBranchCheckpoin
       || !selection.dimension || !safe(selection.dimension.width, 1) || !safe(selection.dimension.height, 1)
       || typeof selection.strategy?.unitKey !== "string" || selection.strategy.unitKey !== selection.combinationId
         && !selection.strategy.unitKey.startsWith(selection.combinationId + "/reactor-")
-      || selection.strategy.preparationVariant !== undefined && !safe(selection.strategy.preparationVariant)
+      || selection.strategy.groupPoseVisit === undefined || !safe(selection.strategy.groupPoseVisit)
       || !Number.isFinite(selection.priority) || !isPlannerBranchFact(selection.primaryAxis) || !unsigned(selection.primaryValue)
       || !isPlannerBranchValues(selection.values) || selection.values[selection.primaryAxis] !== selection.primaryValue
       || selection.ord !== "-1" && !unsigned(selection.ord) || !dictionary(record.verifications)
@@ -195,6 +219,11 @@ export function assertPlannerBranchCheckpoint(checkpoint: PlannerBranchCheckpoin
       throw new Error("确定性分支选中记录无效。");
     }
     assertObservation(record.observation);
+    const proofGeneration = record.outlineInfeasibleGeneration;
+    if (proofGeneration !== undefined && (!safe(proofGeneration, selection.generation) || proofGeneration > checkpoint.generation
+      || !record.closed || record.used !== 0 || !record.observation.outcomes.failed)) {
+      throw new Error("确定性分支的外框不可行记录无效。");
+    }
     if (record.observation.attempts !== record.used) throw new Error("确定性分支实绩与已用额不一致。");
     if (selection.sequence > (checkpoint.feedbackBaseline ?? 0)) {
       const version = versionsByRound.get(selection.version);
@@ -204,6 +233,7 @@ export function assertPlannerBranchCheckpoint(checkpoint: PlannerBranchCheckpoin
     }
     if (selection.cycle === checkpoint.cycle && selection.generation === checkpoint.generation) current.add(selection.combinationId);
     const expected = ledger.get(selection.combinationId) ?? { balance: 0, visits: 0, executions: 0, cursor: 0 };
+    if (selection.strategy.groupPoseVisit !== expected.executions) throw new Error("确定性分支的姿态访次与实绩不一致。");
     expected.balance += selection.added - (record.closed ? record.used : selection.quota);
     expected.cursor += record.used;
     expected.visits++;
@@ -213,7 +243,14 @@ export function assertPlannerBranchCheckpoint(checkpoint: PlannerBranchCheckpoin
   if (checkpoint.selected.some(id => !current.has(id)) || Object.entries(checkpoint.combinations).some(([id, progress]) => {
     const expected = ledger.get(id);
     return !progress || !expected || !safe(progress.balance) || !safe(progress.cursor) || !safe(progress.visits) || !safe(progress.executions)
-      || progress.seedPreparationVariant !== undefined && (!progress.seed || !safe(progress.seedPreparationVariant))
+      // AI-REMOVED 2026-11-29:
+      // Reason: 调度账本不再持有独立的种子姿态元数据。
+      // Trigger: 同一自动规划保留已有兼容续算种子。
+      // Evidence: 旧续算路径丢弃刚体种子中的兼容网表和自由设备。
+      // Replacement: 种子恢复时统一验证其姿态访次。
+      // Risk: 刚体变换后必须重新校验旧线路。Human Review: Required。
+      // Original code:
+      //       || progress.seedGroupPoseVisit !== undefined && (!progress.seed || !safe(progress.seedGroupPoseVisit))
       || progress.balance !== expected.balance || progress.cursor !== expected.cursor || progress.visits !== expected.visits
       || progress.executions !== expected.executions;
   })) throw new Error("确定性分支额度、游标或覆盖集合无效。");
@@ -254,8 +291,13 @@ export class PlannerDeterministicBranchScheduler {
   private readonly feedbackGroups = new Map<string, PlannerBranchObservation>();
   private readonly bySequence = new Map<number, PlannerBranchSelectionRecord>();
   private readonly pendingByOwner = new Map<number, Set<PlannerBranchSelectionRecord>>();
-  private readonly pendingByCombination = new Map<string, Set<PlannerBranchSelectionRecord>>();
+  private readonly pendingByCombination = new Map<string, PlannerPendingCombination>();
+  private currentPendingCombinations = 0;
   private readonly leases = new Map<number, PlannerBranchLease>();
+  private readonly softFailuresByOutline = new Map<string, Set<string>>();
+  private softFailureCount = 0;
+  private softFailuresWithoutPending = 0;
+  private coverageAfterLeaseToken = 0;
   private schedule: PlannerBranchSchedule;
 
   constructor(options: PlannerBranchSchedulerOptions) {
@@ -271,10 +313,15 @@ export class PlannerDeterministicBranchScheduler {
     if (!safe(options.baseQuota, 1) || !safe(options.baseQuota * 4) || options.roundSize !== undefined
       && options.roundSize !== this.checkpoint.roundSize) throw new Error("确定性分支任务参数无效。");
     const selected = new Set(this.checkpoint.selected);
+    if (this.checkpoint.generation === options.generation) {
+      for (const record of this.checkpoint.selections) if (record.outlineInfeasibleGeneration === options.generation) {
+        this.catalog.rejectOutline(record.selection.dimension);
+      }
+    }
     for (const record of [...this.checkpoint.selections].sort((a, b) => a.selection.sequence - b.selection.sequence)) {
       this.bySequence.set(record.selection.sequence, record);
       if (!record.closed && options.owned.includes(record.selection.owner)) {
-        if (this.catalog.accepts(record.selection)) this.enqueue(record);
+        if (this.catalog.accepts(record.selection) && !this.catalog.isOutlineInfeasible(record.selection.dimension)) this.enqueue(record);
         else this.close(record);
       }
       if (this.feedbackFacts && (Object.keys(record.observation.outcomes).length
@@ -292,6 +339,53 @@ export class PlannerDeterministicBranchScheduler {
 
   hasEligibleOwner(owner: number): boolean { return this.catalog.hasEligibleOwner(owner); }
 
+  get exhaustedByOutlineProofs(): boolean { return this.catalog.count > 0n && !this.catalog.hasDispatchableDimensions; }
+
+  get exhaustedBySoftFailures(): boolean {
+    return this.softFailureCount > 0 && BigInt(this.softFailureCount) === this.catalog.dispatchableCount;
+  }
+
+  get hasUnscheduledCombinations(): boolean {
+    let accounted = this.currentPendingCombinations + this.softFailuresWithoutPending;
+    // 已被证明不可行的在途记录仍归原租约结算，但不占当前目录的待选组合。
+    for (const { selection } of this.leases.values()) {
+      if (this.catalog.isOutlineInfeasible(selection.dimension) && this.pendingByCombination.get(selection.combinationId)?.currentCount) accounted--;
+    }
+    return BigInt(accounted) < this.catalog.dispatchableCount;
+  }
+
+  get minimumSelectionQuota(): number {
+    // 正向有条件的加权可能不命中，负向加权全部计入下界；已有余额不会压低核定额。
+    const minimumDepth = this.checkpoint.version.adjustments.reduce((total, { when, depth = 0 }) =>
+      total + (depth < 0 || Object.keys(when).length === 0 ? depth : 0), 0);
+    return Math.max(this.schedule.baseQuota, addedQuota(this.schedule.baseQuota, minimumDepth));
+  }
+
+  resetProposalCoverage(): void {
+    this.softFailuresByOutline.clear();
+    this.softFailureCount = 0;
+    this.softFailuresWithoutPending = 0;
+    this.coverageAfterLeaseToken = this.checkpoint.lastLeaseToken;
+  }
+
+  /** 保留目录及既有归账，只结束当前领取范围中已确认不可行的待派发外框。 */
+  rejectOutline(sequence: number): boolean {
+    const record = this.bySequence.get(sequence);
+    if (!record || !record.closed || record.used !== 0
+      || !record.observation.outcomes.failed || !this.catalog.rejectOutline(record.selection.dimension)) return false;
+    record.outlineInfeasibleGeneration = this.checkpoint.generation;
+    const frame = plannerDimensionIdentity(record.selection.dimension);
+    const softFailures = this.softFailuresByOutline.get(frame);
+    for (const id of softFailures ?? []) if (!this.pendingByCombination.get(id)?.currentCount) this.softFailuresWithoutPending--;
+    this.softFailureCount -= softFailures?.size ?? 0;
+    this.softFailuresByOutline.delete(frame);
+    for (const lane of this.pendingByOwner.values()) for (const record of lane) {
+      if (!this.leases.has(record.selection.sequence) && this.catalog.isOutlineInfeasible(record.selection.dimension)) this.close(record);
+    }
+    this.advanceCoverageIfComplete();
+    return true;
+  }
+
   reconfigure(options: PlannerBranchSchedule): void {
     this.schedule = options;
     this.catalog = new PlannerDeterministicBranchCatalog(options);
@@ -299,6 +393,9 @@ export class PlannerDeterministicBranchScheduler {
     this.checkpoint.cycle++;
     this.checkpoint.selected = [];
     this.checkpoint.cursors = {};
+    this.currentPendingCombinations = 0;
+    for (const chain of this.pendingByCombination.values()) chain.currentCount = 0;
+    this.resetProposalCoverage();
     for (const record of this.bySequence.values()) if (!record.closed && options.owned.includes(record.selection.owner)
       && !this.leases.has(record.selection.sequence) && !this.catalog.accepts(record.selection)) this.close(record);
     this.onChange?.();
@@ -307,7 +404,7 @@ export class PlannerDeterministicBranchScheduler {
   /** Worker 退出后，未提交的租约可重领；已经失效的目录组合归还未用额度。 */
   releaseOutstandingLeases(): void {
     for (const { selection } of this.leases.values()) {
-      if (!this.catalog.accepts(selection)) this.close(this.bySequence.get(selection.sequence)!);
+      if (!this.catalog.accepts(selection) || this.catalog.isOutlineInfeasible(selection.dimension)) this.close(this.bySequence.get(selection.sequence)!);
     }
     this.leases.clear();
   }
@@ -319,7 +416,7 @@ export class PlannerDeterministicBranchScheduler {
   }
 
   select(): PlannerBranchSelection | undefined {
-    if (this.catalog.count === 0n) return undefined;
+    if (!this.catalog.hasDispatchableDimensions) return undefined;
     const point = this.checkpoint;
     const active = this.catalog.axes.map(axis => {
       const weight = point.version.weights[axis] ?? (axis === "dimension" ? 2 : 1);
@@ -338,7 +435,7 @@ export class PlannerDeterministicBranchScheduler {
       const progress = point.combinations[choice.combinationId] ??= { balance: 0, visits: 0, executions: 0, cursor: 0 };
       const baseQuota = this.schedule.baseQuota;
       const depth = plannerBranchDepth(point.version, choice.values);
-      const added = Math.max(Math.ceil(baseQuota / 20), Math.min(baseQuota * 3, Math.round(baseQuota * (1 + depth))));
+      const added = addedQuota(baseQuota, depth);
       const balance = progress.balance + added;
       const quota = balance < baseQuota ? 0 : Math.min(baseQuota * 4, balance);
       const sequence = point.sequence + 1;
@@ -367,9 +464,16 @@ export class PlannerDeterministicBranchScheduler {
     throw new Error("确定性分支覆盖数量与可领取目录不一致。");
   }
 
-  hasPending(owner: number, deferred?: ReadonlySet<number>): boolean {
-    return this.next(owner, deferred) !== undefined;
-  }
+  // AI-REMOVED 2026-11-30:
+  // Reason: 单个超额待领取记录不代表目录中没有其他可完整派发的组合。
+  // Trigger: 旧 Host 在 A 核定 10000 且待领取时跳过尚未登记的 B 核定 5000。
+  // Evidence: 受控 Host 探针仅登记 A，完整保留 5000 次任务预算。
+  // Replacement: hasUnscheduledCombinations 检查全归属目录的已登记覆盖。
+  // Risk: 扫描沿正常次序继续登记，短轮让出 CPU。Human Review: Required。
+  // Original code:
+  // hasPending(owner: number, deferred?: ReadonlySet<number>): boolean {
+  //   return this.next(owner, deferred) !== undefined;
+  // }
 
   claim(owner: number, available: number, deferred?: ReadonlySet<number>, requireFullFirst = false): PlannerBranchLease | undefined {
     if (!safe(available)) throw new Error("确定性分支可用额度无效。");
@@ -378,10 +482,22 @@ export class PlannerDeterministicBranchScheduler {
     if (!record) return undefined;
     const { selection } = record;
     const progress = this.checkpoint.combinations[selection.combinationId]!;
+    // AI-REMOVED 2026-11-29:
+    // Reason: 新访次仍需复用兼容生产网表和自由设备。
+    // Trigger: 同一自动规划保留已有兼容续算种子。
+    // Evidence: 旧续算路径丢弃刚体种子中的兼容网表和自由设备。
+    // Replacement: 按原组合身份领取种子，候选自行投影刚体或初始化新姿态。
+    // Risk: 刚体变换后必须重新校验旧线路。Human Review: Required。
+    // Original code:
+    //     const lease: PlannerBranchLease = { token: ++this.checkpoint.lastLeaseToken, selection, cursor: progress.cursor,
+    //       quota: Math.min(available, selection.quota - record.used),
+    //       seed: progress.seed?.unitKey === selection.strategy.unitKey
+    //         && (!progress.seed.network.manualTransform || progress.seedGroupPoseVisit === selection.strategy.groupPoseVisit)
+    //         ? progress.seed : undefined };
+    const seed = progress.seed;
     const lease: PlannerBranchLease = { token: ++this.checkpoint.lastLeaseToken, selection, cursor: progress.cursor,
       quota: Math.min(available, selection.quota - record.used),
-      seed: progress.seed?.unitKey === selection.strategy.unitKey
-        && progress.seedPreparationVariant === selection.strategy.preparationVariant ? progress.seed : undefined };
+      seed: seed && seed.unitKey === selection.strategy.unitKey ? seed : undefined };
     this.leases.set(selection.sequence, lease);
     return lease;
   }
@@ -401,7 +517,14 @@ export class PlannerDeterministicBranchScheduler {
     progress.cursor += result.used;
     if (result.seed?.unitKey === record.selection.strategy.unitKey) {
       progress.seed = result.seed;
-      progress.seedPreparationVariant = record.selection.strategy.preparationVariant;
+      // AI-REMOVED 2026-11-29:
+      // Reason: 姿态访次随已求解种子保存。
+      // Trigger: 同一自动规划保留已有兼容续算种子。
+      // Evidence: 旧续算路径丢弃刚体种子中的兼容网表和自由设备。
+      // Replacement: 保持调度账本的普通种子复用流程。
+      // Risk: 刚体变换后必须重新校验旧线路。Human Review: Required。
+      // Original code:
+      //       progress.seedGroupPoseVisit = record.selection.strategy.groupPoseVisit;
     }
     record.used += result.used;
     record.observation = { ...observed, attempts: record.used, outcomes: { ...observed.outcomes, [result.outcome]: count + 1 },
@@ -410,7 +533,24 @@ export class PlannerDeterministicBranchScheduler {
       routingAttempts: observed.routingAttempts + (statistics?.routingAttempts ?? 0),
       fullyRoutedAttempts: observed.fullyRoutedAttempts + (statistics?.summary?.fullyRoutedAttempts ?? 0) };
     if (this.feedbackFacts) this.feedbackDirty.add(record);
-    if (record.used === record.selection.quota || result.complete || !this.catalog.accepts(record.selection)) this.close(record);
+    if (result.outcome !== "cancelled" && result.outcome !== "superseded") {
+      if (result.used > 0) this.resetProposalCoverage();
+      else if ((result.outcome === "failed" || result.outcome === "candidate") && active.token > this.coverageAfterLeaseToken
+        && record.selection.generation === this.checkpoint.generation
+        && !this.catalog.isOutlineInfeasible(record.selection.dimension)) {
+        const frame = plannerDimensionIdentity(record.selection.dimension);
+        const attempted = this.softFailuresByOutline.get(frame) ?? new Set<string>();
+        const id = record.selection.combinationId;
+        if (!attempted.has(id)) {
+          attempted.add(id);
+          this.softFailuresByOutline.set(frame, attempted);
+          this.softFailureCount++;
+          if (!this.pendingByCombination.get(id)?.currentCount) this.softFailuresWithoutPending++;
+        }
+      }
+    }
+    if (record.used === record.selection.quota || result.complete
+      || !this.catalog.accepts(record.selection) || this.catalog.isOutlineInfeasible(record.selection.dimension)) this.close(record);
     return true;
   }
 
@@ -432,7 +572,7 @@ export class PlannerDeterministicBranchScheduler {
 
   private advanceCoverageIfComplete(): void {
     const point = this.checkpoint;
-    if (point.selected.length && BigInt(point.selected.length) === this.catalog.count) {
+    if (point.selected.length && this.catalog.coversDispatchableDimensions(point.selected.length)) {
       point.cycle++;
       point.selected = [];
       this.catalog.clearSelection();
@@ -440,30 +580,47 @@ export class PlannerDeterministicBranchScheduler {
   }
 
   private enqueue(record: PlannerBranchSelectionRecord): void {
-    const { owner, combinationId } = record.selection;
+    const { owner, combinationId, generation } = record.selection;
     const lane = this.pendingByOwner.get(owner) ?? new Set<PlannerBranchSelectionRecord>();
-    const chain = this.pendingByCombination.get(combinationId) ?? new Set<PlannerBranchSelectionRecord>();
-    lane.add(record); chain.add(record);
+    const chain = this.pendingByCombination.get(combinationId) ?? { records: new Set<PlannerBranchSelectionRecord>(), currentCount: 0 };
+    lane.add(record);
+    chain.records.add(record);
+    if (generation === this.checkpoint.generation && ++chain.currentCount === 1) {
+      this.currentPendingCombinations++;
+      if (this.softFailed(record.selection)) this.softFailuresWithoutPending--;
+    }
     this.pendingByOwner.set(owner, lane); this.pendingByCombination.set(combinationId, chain);
+  }
+
+  private softFailed({ combinationId, dimension }: PlannerBranchSelection): boolean {
+    return this.softFailuresByOutline.get(plannerDimensionIdentity(dimension))?.has(combinationId) === true;
   }
 
   private next(owner: number, deferred?: ReadonlySet<number>, fullFirstLimit?: number): PlannerBranchSelectionRecord | undefined {
     for (const record of this.pendingByOwner.get(owner) ?? []) {
       const { sequence, combinationId } = record.selection;
       if (!this.leases.has(sequence) && !deferred?.has(sequence)
+        && !this.softFailed(record.selection)
         && (fullFirstLimit === undefined || record.used > 0 || record.selection.quota <= fullFirstLimit)
-        && this.pendingByCombination.get(combinationId)?.values().next().value === record) return record;
+        && this.pendingByCombination.get(combinationId)?.records.values().next().value === record) return record;
     }
     return undefined;
   }
 
   private close(record: PlannerBranchSelectionRecord): void {
-    const { owner, combinationId, quota } = record.selection;
+    const { owner, combinationId, quota, generation } = record.selection;
     const progress = this.checkpoint.combinations[combinationId]!;
     progress.balance += quota - record.used;
     record.closed = true;
     this.pendingByOwner.get(owner)?.delete(record);
-    this.pendingByCombination.get(combinationId)?.delete(record);
+    const chain = this.pendingByCombination.get(combinationId);
+    if (chain?.records.delete(record)) {
+      if (generation === this.checkpoint.generation && --chain.currentCount === 0) {
+        this.currentPendingCombinations--;
+        if (this.softFailed(record.selection)) this.softFailuresWithoutPending++;
+      }
+      if (!chain.records.size) this.pendingByCombination.delete(combinationId);
+    }
   }
 
   private seal(round: number): void {

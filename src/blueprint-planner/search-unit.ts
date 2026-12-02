@@ -137,23 +137,30 @@ export function plannerUnitRandomFields(seed: number, structure: string, unit: s
 }
 
 /** 以已有语义结构还原原目录的初次准备位置。超出原目录的组合另行取首值。 */
-export function plannerUnitInitialOrdinal(catalog: PlannerUnitCatalog, output: number, packing: bigint,
-  conduit: PlannerUnitCatalog["conduits"][number], converter: number, reduction: bigint, partition: number, reactor: number): bigint | undefined {
-  const outputIndex = catalog.outputs.indexOf(output);
-  const packingCount = catalog.packings[outputIndex];
-  const conduitIndex = catalog.conduits.indexOf(conduit);
-  const converterIndex = catalog.converters.indexOf(converter);
-  const depth = (catalog.partitionDepths ?? [0])[partition];
-  if (packingCount === undefined || packing >= BigInt(packingCount) || conduitIndex < 0 || converterIndex < 0 || depth === undefined) return undefined;
-  const packingOrdinal = catalog.packings.slice(0, outputIndex).reduce((total, count) => total + BigInt(count), packing);
-  const offset = depth > 0 ? depth : partition;
-  const conduitOrdinal = (conduitIndex - offset % catalog.conduits.length + catalog.conduits.length) % catalog.conduits.length;
-  let position = packingOrdinal * BigInt(catalog.conduits.length) + BigInt(conduitOrdinal);
-  position = position * BigInt(catalog.converters.length) + BigInt(converterIndex);
-  position = position * (1n << BigInt(catalog.reductions.length)) + reduction;
-  position = position * BigInt(catalog.partitionDepths?.length ?? 1) + BigInt(partition);
-  return position * BigInt(catalog.reactors ? 2 : 1) + BigInt(reactor) + BigInt(catalog.reference !== undefined);
-}
+// AI-REMOVED 2026-11-29:
+// Reason: 旧准备编号不再依赖分片布局与组合基数的混合进位。
+// Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+// Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+// Replacement: 将执行访次从组合策略直接传给候选。
+// Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+// Original code:
+// export function plannerUnitInitialOrdinal(catalog: PlannerUnitCatalog, output: number, packing: bigint,
+//   conduit: PlannerUnitCatalog["conduits"][number], converter: number, reduction: bigint, partition: number, reactor: number): bigint | undefined {
+//   const outputIndex = catalog.outputs.indexOf(output);
+//   const packingCount = catalog.packings[outputIndex];
+//   const conduitIndex = catalog.conduits.indexOf(conduit);
+//   const converterIndex = catalog.converters.indexOf(converter);
+//   const depth = (catalog.partitionDepths ?? [0])[partition];
+//   if (packingCount === undefined || packing >= BigInt(packingCount) || conduitIndex < 0 || converterIndex < 0 || depth === undefined) return undefined;
+//   const packingOrdinal = catalog.packings.slice(0, outputIndex).reduce((total, count) => total + BigInt(count), packing);
+//   const offset = depth > 0 ? depth : partition;
+//   const conduitOrdinal = (conduitIndex - offset % catalog.conduits.length + catalog.conduits.length) % catalog.conduits.length;
+//   let position = packingOrdinal * BigInt(catalog.conduits.length) + BigInt(conduitOrdinal);
+//   position = position * BigInt(catalog.converters.length) + BigInt(converterIndex);
+//   position = position * (1n << BigInt(catalog.reductions.length)) + reduction;
+//   position = position * BigInt(catalog.partitionDepths?.length ?? 1) + BigInt(partition);
+//   return position * BigInt(catalog.reactors ? 2 : 1) + BigInt(reactor) + BigInt(catalog.reference !== undefined);
+// }
 
 /** 随机只作用于布局轨迹；设备选型与逻辑拓扑由单元身份确定，不在批次内重抽。 */
 export function plannerUnitStrategy(catalog: PlannerUnitCatalog, dimension: string, cursor: number, seed: number): PlannerAttemptStrategy {
@@ -166,7 +173,7 @@ export function plannerUnitStrategy(catalog: PlannerUnitCatalog, dimension: stri
     if (index === 0n) {
       const fixed = plannerAttemptStrategy(plannerRandomSeed(`${seed}/reference/${catalog.reference.id}`));
       return { ...fixed, reactorCursor: undefined, unitKey: `${dimension}/reference/${encodeURIComponent(catalog.reference.id)}`,
-        unitReference: catalog.reference.id, unitReduction: [], reduce: false, restart: false,
+        unitReference: catalog.reference.id, unitReduction: [], reduce: false, restart: false, groupPoseVisit: Number(round),
         layoutSeed: plannerRandomSeed(`${seed}/${dimension}/${catalog.reference.id}/${round}`) };
     }
     index--;
@@ -196,7 +203,7 @@ export function plannerUnitStrategy(catalog: PlannerUnitCatalog, dimension: stri
   const reactorCursor = reactorSlot ? Number(visit / 2n) + 1 : 0;
   const unitKey = structuralKey + (reactorCursor ? `/reactor-${reactorCursor}` : "") + (partitionSlot ? `/partition-${partitionSlot}` : "");
   const random = plannerUnitRandomFields(seed, structuralKey, unitKey, round);
-  return { ...random, unitKey, reactorCursor: reactorCursor || undefined, unitReduction, partitionDepth, outputSeed: output, packingSeed: packing, converterSeed: converter,
+  return { ...random, unitKey, groupPoseVisit: Number(round), reactorCursor: reactorCursor || undefined, unitReduction, partitionDepth, outputSeed: output, packingSeed: packing, converterSeed: converter,
     conduitTopology, restart: true, reduce: unitReduction.length > 0 };
 }
 
@@ -216,6 +223,8 @@ export function plannerUnitsCompatible(previous: string | undefined, current: st
 export function capturePlannerUnitSeed(request: BlueprintPlannerRequest, unitKey: string | undefined, session: PlannerSearchSession | undefined): PlannerSearchSeed | undefined {
   if (!unitKey || !session) return undefined;
   session.search.applyBest();
-  const { width, height } = session.search.statistics.outline;
-  return { ...capturePlannerSeed(request, session.network, session.wires, [], width, height), unitKey };
+  const { outline: { width, height }, attemptStrategy } = session.search.statistics;
+  return { ...capturePlannerSeed(request, session.network, session.wires, [], width, height), unitKey,
+    groupPoseVisit: session.network.manualTransform ? attemptStrategy?.groupPoseVisit : undefined,
+    supplyExchange: session.production?.supplyExchange && { ...session.production.supplyExchange } };
 }

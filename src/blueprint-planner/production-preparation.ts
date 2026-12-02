@@ -1,7 +1,7 @@
 import type { RegistryContract } from "@/domain/registry/registry-contract";
-import type { PlannerNetwork } from "./model";
-import { placeProduction, redundantEnvironmentStations, type PlannerPlacement } from "./placement";
-import { supplyAuxiliaryDemand } from "./production-network";
+import { PlannerCandidateError, type PlannerNetwork } from "./model";
+import { createPlainNode, placeProduction, redundantEnvironmentStations, type PlannerPlacement } from "./placement";
+import { createRecipeNode, supplyAuxiliaryDemand } from "./production-network";
 import { addTerminals, materialBalance } from "./terminals";
 import { prepareMaterialCycleStartups, prepareConverterStartups } from "./support";
 import { planConverterSupply } from "./converter-supply";
@@ -9,15 +9,20 @@ import type { PlannerSearchProfile } from "./search-profile";
 import type { PlannerSearchOptions } from "./search-types";
 import { plannerAttemptStrategy } from "./strategy-schedule";
 import { PlannerRandom } from "./search-random";
-import { bindManualPositions, frozenManualTopology } from "./manual-constraints";
+import { bindManualPositions, frozenManualTopology, isManualNode, manualNodeView, matchManualPlacements } from "./manual-constraints";
 
 /** 调度初始设备清单与 Worker 共用准备过程，包含环境、辅助生产、启动和源汇设施。 */
 export async function prepareProductionDevices(registry: RegistryContract, network: PlannerNetwork,
   placement: PlannerPlacement, variant: number, profile: PlannerSearchProfile, options: PlannerSearchOptions,
   checkBudget: () => void, environmentLimits?: ReadonlyMap<string, number>) {
   const strategy = options.attemptStrategy ?? plannerAttemptStrategy(variant);
-  bindManualPositions(registry, network, variant, false);
-  placement.reserve(network.nodes.filter(node => node.manualPlacement));
+  // AI-REMOVED 2026-11-29: Reason: 首次自由设备落位前必须预留整个实际设备组。
+  // Trigger: 源汇在生产初排后才建立。Evidence: bindManualPositions(..., false) 会跳过待生成角色。
+  // Replacement: reserveManualProductionDevices。Risk: 预摆区域会影响初排搜索。Human Review: Required。
+  // Original code:
+  // bindManualPositions(registry, network, variant, false);
+  // placement.reserve(network.nodes.filter(node => node.manualPlacement));
+  reserveManualProductionDevices(registry, network, placement);
   await placeProduction(registry, network, placement, strategy.placementSeed, checkBudget, environmentLimits);
   const redundant = redundantEnvironmentStations(network);
   if (redundant.length) {
@@ -56,7 +61,37 @@ export async function prepareProductionDevices(registry: RegistryContract, netwo
     : BigInt(strategy.branchPacking);
   addTerminals(registry, network, placement, profile.separateOperatingSupply === 1, profile.fluidGroupSize,
     options.strategy !== "baseline", options.stashPackingVariant ?? packing, options.conduitTopology ?? strategy.conduitTopology);
+  placement.assertManualReservationsClaimed();
   return startups;
+}
+
+function reserveManualProductionDevices(registry: RegistryContract, network: PlannerNetwork, placement: PlannerPlacement): void {
+  const manual = network.request.manualLayout;
+  if (!manual?.enabled || network.preparingManual || !manual.placements.length && !manual.boundary.assignments.length) return;
+  const constraints = [...manual.placements, ...manual.boundary.assignments];
+  const live = new Map(network.nodes.filter(node => isManualNode(registry, node)).map(node => [node.entity.id, manualNodeView(node)]));
+  const catalog = [...live.values(), ...manual.preparation.nodes.filter(node => !live.has(node.id))];
+  const matching = matchManualPlacements(catalog, constraints, manual.mode);
+  if (matching.issues.length) throw new PlannerCandidateError("当前候选无法满足预摆设备绑定。");
+  const pending = [...matching.assignments.values()].filter(reference => !live.has(reference.id)).map(reference => {
+    // 环境设施在初排开始前参与覆盖与供料，其预摆身份不能留给日后按覆盖缺口生成的实例认领。
+    if (reference.purpose === "environment") {
+      const recipe = reference.recipeId === null ? null : registry.queries.findRecipeDefinition(reference.recipeId);
+      if (!recipe?.environmentOutput || recipe.machineId !== reference.definitionId) {
+        throw new Error("预摆环境设施的设备或配方已失效。");
+      }
+      return createRecipeNode(registry, recipe, reference.id, 60 / recipe.durationSeconds, "environment");
+    }
+    const node = createPlainNode(registry, reference.definitionId, reference.id, reference.purpose);
+    node.inputs.push(...reference.inputs);
+    node.outputs.push(...reference.outputs);
+    return { ...node, recipe: reference.recipeId === null ? null : registry.queries.findRecipeDefinition(reference.recipeId)! };
+  });
+  bindManualPositions(registry, network, 0, true, pending);
+  // AI-CORRECTION 2026-11-30：覆盖设施已实例化并完成真实预摆绑定，只有其他晚生成职责需要认领。
+  // Original code: placement.reserveManualNodes(network.nodes, pending, manual.mode);
+  network.nodes.push(...pending.filter(node => node.purpose === "environment"));
+  placement.reserveManualNodes(network.nodes, pending.filter(node => node.purpose !== "environment"), manual.mode);
 }
 
 // AI-REMOVED 2026-10-26:

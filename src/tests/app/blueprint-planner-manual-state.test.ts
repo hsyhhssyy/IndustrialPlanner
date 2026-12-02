@@ -89,6 +89,30 @@ it.each([{ request: input, hasPorts: false }, { request: separator.request, hasP
   } finally { planner.dispose(); app.dispose(); }
 });
 
+it("空画布设置物理边可以直接规划，冻结拓扑后需要确认相同任务的清单", async () => {
+  const { workspace, app } = createAppTestWorkspace();
+  const planner = createBlueprintPlannerHost(workspace, { storage: null });
+  const controller = app.blueprintPlannerDialog;
+  try {
+    await controller.open((separator.request as BlueprintPlannerRequest).plan);
+    controller.updateOptions((separator.request as BlueprintPlannerRequest).options);
+    controller.manual.setEnabled(true);
+    controller.manual.setBusEdge("base", "top");
+    expect(controller.manual.layout?.placements).toEqual([]);
+    expect(controller.manual.blocked()).toBe(false);
+    controller.manual.setMode("topology");
+    expect(controller.manual.blocked()).toBe(true);
+    await controller.manual.prepare(controller.getRequest());
+    expect(controller.manual.blocked()).toBe(false);
+    expect(controller.manual.layout?.boundary.busEdges?.base).toBe("top");
+    const saved = structuredClone(controller.manual.layout!);
+    controller.manual.load({ ...saved, mode: "recipe", orientation: "free",
+      boundary: { ...saved.boundary, position: { base: null, left: 0, right: 20 } } });
+    expect(controller.manual.placementMode).toBe("absolute");
+    expect(controller.manual.blocked()).toBe(false);
+  } finally { planner.dispose(); app.dispose(); }
+});
+
 it("切换任务会取消旧准备，迟到的结果不能覆盖新任务", async () => {
   const { workspace, app } = createAppTestWorkspace();
   const planner = createBlueprintPlannerHost(workspace, { storage: null });

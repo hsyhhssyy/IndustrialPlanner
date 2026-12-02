@@ -19,12 +19,20 @@ export interface PlannerDimension extends PlannerOutline {
 
 export interface PlannerDimensionSchedule {
   readonly limits?: PlannerDimensionConstraint;
-  readonly manualSpans?: readonly PlannerOutline[];
+  // AI-REMOVED 2026-11-29:
+  // Reason: 不将设备组跨度记录为公共尺寸调度身份。
+  // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+  // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+  // Replacement: 候选中的组姿态校验。
+  // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+  // Original code:
+  //   readonly manualSpans?: readonly PlannerOutline[];
   readonly manualPosition?: ManualPositionOutlineConstraint;
   readonly units?: PlannerUnitCatalog;
   readonly deviceArea?: number;
   readonly inclusive?: boolean;
   readonly boundaryLength?: number;
+  readonly boundaryMinimum?: PlannerOutline;
   readonly warehousePorts?: PlannerWarehousePortProfile;
   readonly warehouseSides?: readonly number[];
   readonly generation: number;
@@ -39,13 +47,19 @@ export interface PlannerDimensionSchedule {
 // AI-CORRECTION 2026-11-05：撤回上述裁剪；完整尺寸集合仍承担分片并发和轮转，未经调度改造不能直接删减。
 // AI-CORRECTION 2026-11-05：本轮联合分片以“外框 + 单元游标序列”唯一归属；不足 32 个外框时以不同单元补足并发。
 export function partitionPlannerDimensions(targetArea: number, minimum: PlannerOutline, warehousePorts?: PlannerWarehousePortProfile,
-  inclusive = false, boundaryLength = 0, limits?: PlannerDimensionConstraint, manualSpans?: readonly PlannerOutline[], manualPosition?: ManualPositionOutlineConstraint, warehouseSides?: readonly number[]): PlannerDimension[][] {
+  inclusive = false, boundaryLength = 0, limits?: PlannerDimensionConstraint, manualPosition?: ManualPositionOutlineConstraint, warehouseSides?: readonly number[], boundaryMinimum?: PlannerOutline): PlannerDimension[][] {
   if (!Number.isSafeInteger(targetArea) || targetArea <= 0
     || ![minimum.width, minimum.height].every(value => Number.isSafeInteger(value) && value > 0)) {
     throw new Error("尺寸分片的面积基准或最小边长无效。");
   }
   const maximumArea = targetArea - Number(!inclusive);
   if (!Number.isSafeInteger(boundaryLength) || boundaryLength < 0) throw new Error("边界入口长度无效。");
+  if (boundaryMinimum) {
+    if (![boundaryMinimum.width, boundaryMinimum.height].every(value => Number.isSafeInteger(value) && value >= 0)) {
+      throw new Error("逐边存取口长度无效。");
+    }
+    minimum = { width: Math.max(minimum.width, boundaryMinimum.width), height: Math.max(minimum.height, boundaryMinimum.height) };
+  }
   const cap = limits?.mode === "shortest" ? { width: Math.min(PLANNER_MAX_SIDE, limits.edge ?? PLANNER_MAX_SIDE), height: PLANNER_MAX_SIDE }
     : { width: Math.min(PLANNER_MAX_SIDE, limits?.edge ?? PLANNER_MAX_SIDE), height: Math.min(PLANNER_MAX_SIDE, limits?.side ?? PLANNER_MAX_SIDE) };
   let outlines = [...breadthOutlines(maximumArea, minimum, cap),
@@ -54,7 +68,7 @@ export function partitionPlannerDimensions(targetArea: number, minimum: PlannerO
     // 精确宽度可能落在世界高度轴；必须先约束枚举，不能事后从面积前沿过滤。
     outlines = [];
     const independentAxes = limits?.exactSideLength !== undefined || limits?.maxBaseLength !== undefined || limits?.maxSideLength !== undefined;
-    const fixedBase = limits?.baseSide ?? (manualPosition ? (2 + manualPosition.rotation / 90) % 4 : undefined);
+    const fixedBase = limits?.baseSide;
     // 新两轴各方向拥有独立前沿；旧字段的既有枚举顺序保留，避免历史调度游标无端失效。
     const directions = independentAxes ? fixedBase === undefined ? [0, 1, 2, 3] : [fixedBase] : [fixedBase];
     for (let width = minimum.width; width <= PLANNER_MAX_SIDE; width++) for (const baseSide of directions) {
@@ -111,8 +125,16 @@ export function partitionPlannerDimensions(targetArea: number, minimum: PlannerO
           const height = warehouseSide % 2 === 0 ? depth : length;
           if (width >= minimum.width && height >= minimum.height
             && matchesPlannerDimensionConstraint(limits, width, height, warehouseSides === undefined ? warehouseSide : limits?.baseSide ?? warehouseSide)
-            && matchesManualPositionOutline(manualPosition, { width, height })
-            && (!manualSpans || manualSpans.some(span => width >= span.width && height >= span.height))) {
+          // AI-REMOVED 2026-11-29:
+          // Reason: 仓库口的外框目录不能使用设备组跨度筛除。
+          // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+          // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+          // Replacement: 当前候选处理组形状。
+          // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+          // Original code:
+          //             && matchesManualPositionOutline(manualPosition, { width, height })
+          //             && (!manualSpans || manualSpans.some(span => width >= span.width && height >= span.height))) {
+            && matchesManualPositionOutline(manualPosition, { width, height })) {
             return [{ width, height, area: width * height, weight: 1, storageCount, warehouseSide,
               ...(limits?.baseSide === undefined ? {} : { baseSide: limits.baseSide }) }];
           }
@@ -121,16 +143,23 @@ export function partitionPlannerDimensions(targetArea: number, minimum: PlannerO
       });
     });
   }
-  dimensions = dimensions.filter(({ width, height, warehouseSide }) => (!manualSpans || manualSpans.some(span => width >= span.width && height >= span.height))
-    && matchesManualPositionOutline(manualPosition, { width, height })
+  // AI-REMOVED 2026-11-29:
+  // Reason: 设备组跨度与精确外框校验移出重复过滤，存取边由显式物理边配置独立指定。
+  // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+  // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+  // Replacement: 上方分别在一般外框和整边仓库的合法尺寸枚举中校验精确外框与物理边。
+  // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+  // Original code:
+  //   dimensions = dimensions.filter(({ width, height, warehouseSide }) => (!manualSpans || manualSpans.some(span => width >= span.width && height >= span.height))
+  //     && matchesManualPositionOutline(manualPosition, { width, height })
     // AI-REMOVED 2026-11-21: Reason: 定位方向不限制存取线物理边。Trigger: REQ051。Evidence: 固定世界边界。Replacement: warehouseSides。Risk: Low。Human Review: Required。
     // Original code:
     // && (!manualPosition || warehouseSide === undefined || warehouseSide === (2 + manualPosition.rotation / 90) % 4));
-    && (warehouseSides === undefined ? !manualPosition || warehouseSide === undefined || warehouseSide === (2 + manualPosition.rotation / 90) % 4
-      : warehouseSide === undefined || warehouseSides.includes(warehouseSide)));
+  //     && (warehouseSides === undefined ? !manualPosition || warehouseSide === undefined || warehouseSide === (2 + manualPosition.rotation / 90) % 4
+  //       : warehouseSide === undefined || warehouseSides.includes(warehouseSide)));
   if (limits && hasPlannerAxisConstraints(limits)) {
     dimensions = dimensions.flatMap(dimension => {
-      const preferred = dimension.baseSide ?? (manualPosition ? (2 + manualPosition.rotation / 90) % 4 : limits.baseSide ?? dimension.warehouseSide);
+      const preferred = dimension.baseSide ?? limits.baseSide ?? dimension.warehouseSide;
       // AI-REMOVED 2026-11-21: Reason: 世界尺寸底边与存取边独立。Trigger: REQ051。Evidence: 用户物理边映射。Replacement: 下方独立尺寸校验。Risk: Low。Human Review: Required。
       // Original code:
       // if (dimension.warehouseSide !== undefined && preferred !== dimension.warehouseSide) return [];
@@ -190,7 +219,7 @@ export function assertPlannerDimensionSchedule(schedule: PlannerDimensionSchedul
     || schedule.warehouseSides.some(side => ![0, 1, 2, 3].includes(side))
     || new Set(schedule.warehouseSides).size !== schedule.warehouseSides.length)) throw new Error("尺寸调度存取边无效。");
   const expected = partitionPlannerDimensions(schedule.targetArea, schedule.minimum, schedule.warehousePorts,
-    schedule.inclusive, schedule.boundaryLength, schedule.limits, schedule.manualSpans, schedule.manualPosition, schedule.warehouseSides);
+    schedule.inclusive, schedule.boundaryLength, schedule.limits, schedule.manualPosition, schedule.warehouseSides, schedule.boundaryMinimum);
   for (const [index, shard] of shards.entries()) {
     const list = shard.dimensions;
     if (!Array.isArray(list) || list.length !== expected[index]!.length
@@ -332,13 +361,23 @@ export function assertPlannerDimensionSchedule(schedule: PlannerDimensionSchedul
 //
 
 /** 精确底边可抬高必要几何面积，但不会擅自扩大用户显式初始面积。 */
-export function minimumPlannerExactBaseArea(minimum: PlannerOutline, limits: PlannerDimensionConstraint,
-  manualSpans?: readonly PlannerOutline[], manualPosition?: ManualPositionOutlineConstraint): number {
+// AI-CORRECTION 2026-11-29：显式的两条相对边界也决定必要面积；摆位尺寸不进入起点计算。
+export function minimumPlannerExactBaseArea(minimum: PlannerOutline, limits?: PlannerDimensionConstraint,
+  manualPosition?: ManualPositionOutlineConstraint): number {
   let area = Infinity;
   for (let width = minimum.width; width <= PLANNER_MAX_SIDE; width++) for (let height = minimum.height; height <= PLANNER_MAX_SIDE; height++) {
-    if (matchesPlannerDimensionConstraint(limits, width, height, manualPosition ? (2 + manualPosition.rotation / 90) % 4 : undefined)
-      && matchesManualPositionOutline(manualPosition, { width, height })
-      && (!manualSpans || manualSpans.some(span => width >= span.width && height >= span.height))) area = Math.min(area, width * height);
+    // AI-REMOVED 2026-11-29:
+    // Reason: 起始面积只采用显式轴规则及由相对边界确定的宽高。
+    // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+    // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+    // Replacement: 下方联合匹配两个显式约束。
+    // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+    // Original code:
+    //     if (matchesPlannerDimensionConstraint(limits, width, height, manualPosition ? (2 + manualPosition.rotation / 90) % 4 : undefined)
+    //       && matchesManualPositionOutline(manualPosition, { width, height })
+    //       && (!manualSpans || manualSpans.some(span => width >= span.width && height >= span.height))) area = Math.min(area, width * height);
+    if (matchesPlannerDimensionConstraint(limits, width, height)
+      && matchesManualPositionOutline(manualPosition, { width, height })) area = Math.min(area, width * height);
   }
   return area;
 }

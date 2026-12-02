@@ -1,5 +1,8 @@
 import { findEntityRange } from "@/shared/geometry/entity-range";
+import { manualBindingKey } from "@/shared/planner-manual-binding";
+import { manualNodeView } from "./manual-constraints";
 import { PlannerItemRules } from "@/shared/planner-item-policy";
+import type { BlueprintPlannerManualBindingMode } from "@/domain/blueprint-planner";
 import type { WorldEntity } from "@/domain/document/world-document";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import type { GridPoint, GridRect, GridRotation } from "@/domain/shared/grid";
@@ -17,6 +20,8 @@ export class PlannerPlacement {
   auxiliaryRotation: GridRotation | null = null;
   private readonly rectangles: GridRect[] = [];
   private readonly portCells: GridPoint[] = [];
+  private readonly pendingManual = new Map<string, PlannerNode>();
+  private manualBindingMode: BlueprintPlannerManualBindingMode = "recipe";
 
   constructor(readonly registry: RegistryContract, readonly rowWidth: number, readonly minimumX = 8, readonly minimumY = 0, readonly deviceClearance = 2, readonly escapeLength = 1) {}
 
@@ -99,7 +104,8 @@ export class PlannerPlacement {
     this.portCells.push(...this.requiredPorts(node).flatMap(port => escapeCells(port, this.escapeLength)));
   }
 
-  placeAnywhere(node: PlannerNode, rotation: GridRotation = 0, preferred?: GridPoint): void {
+  placeAnywhere(node: PlannerNode, rotation: GridRotation = 0, preferred?: GridPoint, manualClaim: "compatible" | "exact" = "compatible"): void {
+    if (this.claimManualNode(node, manualClaim)) return;
     if (this.auxiliaryRotation !== null && (node.purpose === "logistics" || node.purpose === "startup")) rotation = this.auxiliaryRotation;
     const height = this.bounds().height;
     let best: GridPoint | null = null;
@@ -133,6 +139,56 @@ export class PlannerPlacement {
     this.portCells.splice(0, this.portCells.length, ...remaining.flatMap(node => this.requiredPorts(node).flatMap(port => escapeCells(port, this.escapeLength))));
   }
 
+  /** 晚生成的设备先登记真实占地；其预留节点不进入供需或网表。 */
+  reserveManualNodes(nodes: readonly PlannerNode[], pending: readonly PlannerNode[], mode: BlueprintPlannerManualBindingMode): void {
+    this.manualBindingMode = mode;
+    for (const node of pending) if (node.manualPlacement || node.manualBoundarySide !== undefined) {
+      this.pendingManual.set(node.entity.id, node);
+    }
+    this.reserve([...nodes, ...this.pendingManual.values()].filter(node => node.manualPlacement));
+  }
+
+  *manualReservations(): IterableIterator<PlannerNode> {
+    yield* this.pendingManual.values();
+  }
+
+  claimManualNode(node: PlannerNode, claim: "compatible" | "exact" = "compatible"): boolean {
+    if (node.manualPlacement) return true;
+    // AI-REMOVED 2026-11-30:
+    // Reason: 覆盖设施已实例化，待认领池也只允许在匹配后的职责内认领。
+    // Trigger: 审查统一身份生命周期。Evidence: reserveManualProductionDevices 明确转移覆盖设施。
+    // Replacement: 下方通用职责约束。Risk: Low。Human Review: Required。
+    // Original code:
+    // if (node.purpose === "environment") return false;
+    if (!this.pendingManual.size || node.manualBoundaryReference || node.external || node.purpose === "logistics") return false;
+    const pending = [...this.pendingManual.values()].filter(reserved => reserved.purpose === node.purpose);
+    const exact = this.pendingManual.get(node.entity.id) ?? pending.find(reserved => reserved.manualBoundaryReference?.id === node.entity.id);
+    const view = manualNodeView(node);
+    const sameRole = (reserved: PlannerNode) => reserved.purpose === node.purpose && reserved.definition.id === node.definition.id
+      && manualBindingKey(manualNodeView(reserved), "recipe") === manualBindingKey(view, "recipe");
+    const compatible = (reserved: PlannerNode) => sameRole(reserved) || this.manualBindingMode === "device"
+      && reserved.purpose === node.purpose && !reserved.manualBoundaryReference && reserved.definition.id === node.definition.id;
+    // 供排分组已为实际端口指定身份；同物料自由端口不能提前认领它。
+    const reservation = exact ?? (claim === "compatible" ? pending.find(sameRole) ?? pending.find(compatible) : undefined);
+    if (!reservation || !compatible(reservation)) return false;
+    this.pendingManual.delete(reservation.entity.id);
+    node.entity.id = reservation.entity.id;
+    node.manualBoundarySide = reservation.manualBoundarySide;
+    node.manualBoundaryReference = reservation.manualBoundaryReference;
+    const pose = reservation.manualPlacement;
+    if (!pose) return false;
+    node.manualPlacement = pose;
+    node.entity.position = { ...pose.position };
+    node.entity.rotation = pose.rotation;
+    this.remove([reservation]);
+    this.reserve([node]);
+    return true;
+  }
+
+  assertManualReservationsClaimed(): void {
+    if (this.pendingManual.size) throw new PlannerCandidateError("本次自动设备组合无法满足已选预摆设备或存取口职责。");
+  }
+
   /** 同摆位重建物流时登记已通过几何检查的固定设备，不重新移动主体或套用初排间距。 */
   reserve(nodes: readonly PlannerNode[]): void {
     for (const node of nodes) {
@@ -156,6 +212,7 @@ export class PlannerPlacement {
     if (gas === undefined) return false;
     const range = resolveGasDiffusionRangeGridRect({ entity: diffuser.entity, definition: diffuser.definition, rangeId: gas.rangeId });
     if (range === null) return false;
+    if (this.claimManualNode(node)) return areGridRectsContaining(range, resolveEntityGridRect({ entity: node.entity, definition: node.definition }));
     for (let y = Math.ceil(range.y); y < range.y + range.height; y++) {
       for (let x = Math.max(this.minimumX, Math.ceil(range.x)); x < range.x + range.width; x++) {
         for (let turn = 0; turn < 4; turn++) {
@@ -176,23 +233,35 @@ export async function placeProduction(
   environmentLimits?: ReadonlyMap<string, number>,
 ): Promise<void> {
   const environments = network.nodes.filter((node) => node.purpose === "environment");
-  for (const node of environments) if (!placement.placed.includes(node)) placeEnvironmentStation(node, placement);
+  const fixedConsumers = new Set(network.nodes.filter(node => node.manualPlacement && node.recipe?.requiredEnvironmentAnyOf?.[0]));
+  const placeRemainingStations = () => {
+    for (const node of environments) if (!placement.placed.includes(node) && !placeEnvironmentStation(node, placement)) {
+      throw new PlannerCandidateError("无法放置满足间距的气体环境设施。");
+    }
+  };
+  // AI-CORRECTION 2026-11-30：有固定耗气设备时，先用现有站和自由站补齐它的覆盖，再布置其余自由站。
+  // Original code: for (const node of environments) if (!placement.placed.includes(node)) placeEnvironmentStation(node, placement);
+  let deferStations = fixedConsumers.size > 0;
+  if (!deferStations) placeRemainingStations();
   const producedItems = new Set(network.nodes.flatMap(node => node.outputs.map(output => output.itemId)));
   const itemRules = new PlannerItemRules(registry, network.request.options);
   const warehouseRate = (node: PlannerNode) => node.inputs
     .filter(input => !producedItems.has(input.itemId) && itemRules.supply(input.itemId) === "warehouse" && itemLogisticsKind(registry, input.itemId) === "belt")
     .reduce((sum, input) => sum + input.perMinute, 0);
   let warehouseLane = 0;
-  for (const node of [...network.nodes].sort((left, right) => Number(right.recipe?.requiredEnvironmentAnyOf?.[0] !== undefined) - Number(left.recipe?.requiredEnvironmentAnyOf?.[0] !== undefined)
+  for (const node of [...network.nodes].sort((left, right) => Number(fixedConsumers.has(right)) - Number(fixedConsumers.has(left))
+    || Number(right.recipe?.requiredEnvironmentAnyOf?.[0] !== undefined) - Number(left.recipe?.requiredEnvironmentAnyOf?.[0] !== undefined)
     || Number(warehouseRate(right) > 0) - Number(warehouseRate(left) > 0)
     || Number(right.definition.id === "seedcol_1") - Number(left.definition.id === "seedcol_1"))) {
     const rawRate = warehouseRate(node);
     const warehousePosition = rawRate > 0 ? { x: placement.minimumX, y: Math.max(placement.minimumY, warehouseLane * 4) } : undefined;
     warehouseLane += Math.ceil(rawRate / transportCapacity("belt") - 1e-6);
-    if (placement.placed.includes(node)) continue;
+    const requiredGas = node.recipe?.requiredEnvironmentAnyOf?.[0];
+    const fixedConsumer = fixedConsumers.has(node) ? resolveEntityGridRect({ entity: node.entity, definition: node.definition }) : undefined;
+    if (deferStations && !fixedConsumer) { placeRemainingStations(); deferStations = false; }
+    if (placement.placed.includes(node) && (!node.manualPlacement || requiredGas === undefined)) continue;
     checkBudget();
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    const requiredGas = node.recipe?.requiredEnvironmentAnyOf?.[0];
     if (requiredGas === undefined) {
       const picker = (node.definition.id === "planter_1" || node.definition.id === "planter_1_liquid")
         ? placement.placed.find((entry) => entry.definition.id === "seedcol_1" && entry.outputs.some((output) => node.inputs.some((input) => input.itemId === output.itemId))) : undefined;
@@ -208,9 +277,11 @@ export async function placeProduction(
       placement.placeAnywhere(node, rotation, warehousePosition ?? preferred);
       continue;
     }
-    const supplied = environments.some((diffuser) => diffuser.recipe?.environmentOutput?.itemId === requiredGas
+    const supplied = environments.some((diffuser) => diffuser.recipe?.environmentOutput?.itemId === requiredGas && placement.placed.includes(diffuser)
       && placement.placeInEnvironment(node, diffuser, flowRotation(registry, node, variant) / 90));
     if (supplied) continue;
+    if (fixedConsumer && environments.some(diffuser => diffuser.recipe?.environmentOutput?.itemId === requiredGas
+      && !placement.placed.includes(diffuser) && placeEnvironmentStation(diffuser, placement, fixedConsumer))) continue;
     // 2026-11-11：严格拓扑只能重排已确认的环境设备，覆盖缺口交给布局搜索修复。
     if (!network.preparingManual && network.request.manualLayout?.enabled && network.request.manualLayout.mode === "topology") {
       if (!environments.some(entry => entry.recipe?.environmentOutput?.itemId === requiredGas)) {
@@ -229,10 +300,11 @@ export async function placeProduction(
     let sequence = network.nodes.length;
     while (network.nodes.some(entry => entry.entity.id === `eda-environment-${sequence}`)) sequence++;
     const diffuser = createRecipeNode(registry, recipe, `eda-environment-${sequence}`, 60 / recipe.durationSeconds, "environment");
+    if (!placeEnvironmentStation(diffuser, placement, fixedConsumer)) throw new PlannerCandidateError("无法放置满足间距的气体环境设施。");
     network.nodes.push(diffuser); environments.push(diffuser);
-    placeEnvironmentStation(diffuser, placement);
     if (!placement.placeInEnvironment(node, diffuser, flowRotation(registry, node, variant) / 90)) throw new PlannerCandidateError(`无法覆盖设备的气体环境：${node.definition.id}`);
   }
+  if (deferStations) placeRemainingStations();
 }
 
 /** 只裁撤其覆盖可由其他设施完整接替的实体；随后由调用方重建供料与物流。 */
@@ -256,8 +328,16 @@ export function redundantEnvironmentStations(network: PlannerNetwork): PlannerNo
   return removed;
 }
 
-function placeEnvironmentStation(node: PlannerNode, placement: PlannerPlacement): void {
-  const localRect = findEntityRange(node.definition, node.recipe!.environmentOutput!.rangeId).localRect;
+function placeEnvironmentStation(node: PlannerNode, placement: PlannerPlacement, fixedConsumer?: GridRect): boolean {
+  // AI-REMOVED 2026-11-30:
+  // Reason: 已预摆环境站是网表中独立的真实实体。
+  // Trigger: 北侧大样为未覆盖的炉补站时，自动站认领了组内远处环境站的位置。
+  // Evidence: .temp/eda/paired-sample-v40/gas-diagnostic.json。
+  // Replacement: production-preparation.ts 在通用初排前实例化预摆环境站；调用方只布置当前未放置节点。
+  // Risk: Low。Human Review: Required。
+  // Original code: if (placement.claimManualNode(node)) return;
+  const rangeId = node.recipe!.environmentOutput!.rangeId;
+  const localRect = findEntityRange(node.definition, rangeId).localRect;
   const range = Math.max(localRect.width, localRect.height);
   const inset = Math.floor((range - node.definition.footprint.width) / 2);
   const bounds = placement.bounds();
@@ -281,10 +361,15 @@ function placeEnvironmentStation(node: PlannerNode, placement: PlannerPlacement)
     .sort((a, b) => Math.abs(a - placement.minimumY - inset) - Math.abs(b - placement.minimumY - inset));
   for (const y of ys) {
     for (const x of xs) for (const rotation of ROTATIONS) {
-      if (placement.canPlace(node, { x, y }, rotation)) { placement.place(node, { x, y }, rotation); return; }
+      const position = { x, y };
+      if (fixedConsumer) {
+        const range = resolveGasDiffusionRangeGridRect({ entity: { ...node.entity, position, rotation }, definition: node.definition, rangeId });
+        if (!range || !areGridRectsContaining(range, fixedConsumer)) continue;
+      }
+      if (placement.canPlace(node, position, rotation)) { placement.place(node, position, rotation); return true; }
     }
   }
-  throw new PlannerCandidateError("无法放置满足间距的气体环境设施。");
+  return false;
 }
 
 /** 初排让实际加工端口沿工序方向，运行消耗口留给侧向管道。 */

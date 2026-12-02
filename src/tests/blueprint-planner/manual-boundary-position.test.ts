@@ -49,28 +49,48 @@ it.each([0, 90, 180, 270] as const)("%s度：完整设备允许贴边，部分�
 });
 
 for (const rotation of [0, 90, 180, 270] as const) {
-  it.each([[null, null], [-10, null], [null, 14], [-10, 14]] as const)(`${rotation}度无设备先定位：%s/%s，续算保持锁定`, (left, right) => {
+  // AI-REMOVED 2026-11-29:
+  // Reason: 空画布的单条格线及旧方向不产生虚拟刚体。
+  // Trigger: 自动规划和高级约束共用生产搜索。
+  // Evidence: 当前候选契约及实际约束回归。
+  // Replacement: 下方单线/双线外框约束和真实设备种子分别校验。
+  // Risk: Low。Human Review: Required。
+  // Original code:
+  // it.each([[null, null], [-10, null], [null, 14], [-10, 14]] as const)(`${rotation}度无设备先定位：%s/%s，续算保持锁定`, (left, right) => {
+  //   const manual = layout(rotation, left, right), value = network(manual);
+  //   const outline = { width: 24, height: 20 };
+  //   configureManualFrame(registry, value, outline);
+  //   expect(value.manualTransform!.rotation).toBe((360 - rotation) % 360);
+  //   expect(value.manualBoundaryRotation).toBe(0);
+  //   expect(() => assertManualFrameOutline(manual, value.manualTransform, outline)).not.toThrow();
+  //   const smaller = { width: 24, height: 19 };
+  //   configureManualFrame(registry, value, smaller, 1, true);
+  //   expect(() => assertManualFrameOutline(manual, value.manualTransform, smaller)).not.toThrow();
+  //   const forged = { ...value.manualTransform!, translation: { x: value.manualTransform!.translation.x + 1, y: value.manualTransform!.translation.y + 1 } };
+  //   expect(() => assertManualFrameOutline(manual, forged, smaller)).toThrow("精确定位");
+  //   const origin = { x: 8, y: -5 };
+  //   const translated = { ...value.manualTransform!, translation: { x: value.manualTransform!.translation.x + origin.x, y: value.manualTransform!.translation.y + origin.y } };
+  //   expect(() => assertManualFrameOutline(manual, translated, smaller, origin)).not.toThrow();
+  // });
+  it.each([[null, null], [-10, null], [null, 14], [-10, 14]] as const)(`${rotation}度空画布只保留显式对线的尺寸：%s/%s`, (left, right) => {
     const manual = layout(rotation, left, right), value = network(manual);
     const outline = { width: 24, height: 20 };
     configureManualFrame(registry, value, outline);
-    expect(value.manualTransform!.rotation).toBe((360 - rotation) % 360);
-    expect(value.manualBoundaryRotation).toBe(0);
-    expect(() => assertManualFrameOutline(manual, value.manualTransform, outline)).not.toThrow();
-    const smaller = { width: 24, height: 19 };
-    configureManualFrame(registry, value, smaller, 1, true);
-    expect(() => assertManualFrameOutline(manual, value.manualTransform, smaller)).not.toThrow();
-    const forged = { ...value.manualTransform!, translation: { x: value.manualTransform!.translation.x + 1, y: value.manualTransform!.translation.y + 1 } };
-    expect(() => assertManualFrameOutline(manual, forged, smaller)).toThrow("精确定位");
-    const origin = { x: 8, y: -5 };
-    const translated = { ...value.manualTransform!, translation: { x: value.manualTransform!.translation.x + origin.x, y: value.manualTransform!.translation.y + origin.y } };
-    expect(() => assertManualFrameOutline(manual, translated, smaller, origin)).not.toThrow();
+    expect(value.manualTransform).toBeUndefined();
+    expect(value.manualBoundaryRotation).toBeUndefined();
+    expect(() => assertManualFrameOutline(manual, undefined, outline)).not.toThrow();
+    const oppositeLines = left !== null && right !== null;
+    expect(manualPositionOutlineConstraint(registry, manual)?.exactWidth).toBe(oppositeLines ? 24 : undefined);
+    const smaller = { width: 23, height: 19 };
+    if (oppositeLines) expect(() => assertManualFrameOutline(manual, undefined, smaller)).toThrow("精确定位");
+    else expect(() => assertManualFrameOutline(manual, undefined, smaller)).not.toThrow();
   });
 }
 
 it.each([0, 90, 180, 270] as const)("%s度双侧宽度由格线派生，调度及缩框保留24格并遵守已有30格上限", rotation => {
   const manual = layout(rotation, -10, 14), position = manualPositionOutlineConstraint(registry, manual)!;
   const dimensions = partitionPlannerDimensions(600, { width: 1, height: 1 }, undefined, true, 0,
-    { mode: "straight", edge: 30 }, undefined, position).flat();
+    { mode: "straight", edge: 30, baseSide: 2 }, position).flat();
   expect(dimensions.length).toBeGreaterThan(0);
   expect(new Set(dimensions.map(value => `${value.width}/${value.height}`)).size).toBeLessThanOrEqual(70);
   expect(dimensions.every(value => value.width === 24)).toBe(true);
@@ -80,7 +100,7 @@ it.each([0, 90, 180, 270] as const)("%s度双侧宽度由格线派生，调度�
   expect(smaller.width).toBe(24);
   const conflict = { ...position, exactWidth: 32, minimumWidth: 32 };
   expect(partitionPlannerDimensions(600, { width: 1, height: 1 }, undefined, true, 0,
-    { mode: "straight", edge: 30 }, undefined, conflict).flat()).toHaveLength(0);
+    { mode: "straight", edge: 30, baseSide: 2 }, conflict).flat()).toHaveLength(0);
 });
 
 it("不完整草稿空间查询保留修正入口；倒序双侧阻止求解", () => {
@@ -158,16 +178,20 @@ it.each([
   { orientation: "free" as const, rotation: null },
 ])("非UI绝对模式拒绝不完整条件：%j", ({ orientation, rotation }) => {
   const original = layout(0, -10, 14);
-  const manual = { ...original, orientation, boundary: { ...original.boundary, rotation } };
-  const value = network(manual);
+  const node = createPlainNode(registry, "power_diffuser_1", "locked-power", "power");
+  const referenceNode = manualNodeView(node);
+  const placements = [{ referenceNode, position: { x: -5, y: 90 }, rotation: 0 as const }];
+  const manual = { ...original, placements, orientation, boundary: { ...original.boundary, rotation } };
+  const value = { ...network(manual), nodes: [node] };
   // 前两步仍可保存和修正草稿；执行入口不得把position当作休眠配置放行。
   expect(() => validateManualLayout(registry, value.request)).not.toThrow();
   expect(() => assertManualLayoutReady(registry, value.request, false)).toThrow("按边界定位要求");
   expect(() => configureManualFrame(registry, value, { width: 24, height: 20 })).toThrow("按边界定位要求");
   expect(() => manualPositionOutlineConstraint(registry, manual)).toThrow("按边界定位要求");
   expect(() => assertManualFrameOutline(manual, { rotation: 0, translation: { x: 10, y: -80 } }, { width: 24, height: 20 })).toThrow("按边界定位要求");
-  const legal = network(original);
+  const legal = { ...network({ ...original, placements, preparation: { ...original.preparation, nodes: [referenceNode] } }), nodes: [node] };
   configureManualFrame(registry, legal, { width: 24, height: 20 });
+  bindManualPositions(registry, legal);
   const seed = capturePlannerSeed(legal.request, legal, [], [], 24, 20);
   const changedSeed = { ...seed, requestKey: plannerRequestKey(value.request), network: { ...seed.network, request: value.request } };
   expect(() => restorePlannerSeed(registry, value.request, changedSeed)).toThrow("按边界定位要求");
@@ -186,7 +210,13 @@ it.each(["free", "fixed"] as const)("相对模式%s保持无界，不要求底�
 });
 
 it.each([0, 90, 180, 270] as const)("%s度固定双侧只确定宽度，改变纵深仍满足同一三条边", rotation => {
-  const manual = layout(rotation, -10, 14), value = network(manual);
+  const original = layout(rotation, -10, 14);
+  const node = createPlainNode(registry, "power_diffuser_1", "locked-power", "power");
+  const draftRect = projectManualBoundaryRect({ x: -5, y: 90, width: node.definition.footprint.width,
+    height: node.definition.footprint.height }, ((360 - rotation) % 360) as typeof rotation);
+  const manual = { ...original, placements: [{ referenceNode: manualNodeView(node),
+    position: { x: draftRect.x, y: draftRect.y }, rotation }] };
+  const value = { ...network(manual), nodes: [node] };
   const first = { width: 24, height: 20 };
   const deeper = { width: 24, height: 30 };
   configureManualFrame(registry, value, first);
@@ -200,8 +230,8 @@ it.each([0, 90, 180, 270] as const)("%s度固定双侧只确定宽度，改变�
   const bounds = manualBoundarySceneBounds(manual);
   expect([bounds.minX, bounds.maxX, bounds.minY, bounds.maxY].filter(bound => bound === null)).toHaveLength(1);
   const position = manualPositionOutlineConstraint(registry, manual)!;
-  const firstDimensions = partitionPlannerDimensions(480, { width: 1, height: 1 }, undefined, true, 0, undefined, undefined, position).flat();
-  const deeperDimensions = partitionPlannerDimensions(720, { width: 1, height: 1 }, undefined, true, 0, undefined, undefined, position).flat();
+  const firstDimensions = partitionPlannerDimensions(480, { width: 1, height: 1 }, undefined, true, 0, undefined, position).flat();
+  const deeperDimensions = partitionPlannerDimensions(720, { width: 1, height: 1 }, undefined, true, 0, undefined, position).flat();
   expect(firstDimensions.some(dimension => dimension.width === first.width && dimension.height === first.height)).toBe(true);
   expect(deeperDimensions.some(dimension => dimension.width === deeper.width && dimension.height === deeper.height)).toBe(true);
 });
@@ -226,14 +256,16 @@ it.each([
 
 it("Y双端精确限定高度，X自由保留横向伸缩；交付篡改高度或顶线均拒绝", () => {
   const original = layout(0, null, null);
-  const manual = { ...original, boundary: { ...original.boundary, position: { base: 24, top: 0, left: null, right: null } } };
-  const initial = network(manual);
+  const node = createPlainNode(registry, "power_diffuser_1", "locked-power", "power");
+  const manual = { ...original, placements: [{ referenceNode: manualNodeView(node), position: { x: 6, y: 10 }, rotation: 0 as const }],
+    boundary: { ...original.boundary, position: { base: 24, top: 0, left: null, right: null } } };
+  const initial = { ...network(manual), nodes: [node] };
   const value = { ...initial, request: { ...initial.request, options: { ...initial.request.options,
     dimensionLimits: { exactSideLength: 24 } } } };
   const constraint = manualPositionOutlineConstraint(registry, manual)!;
   expect(constraint).toMatchObject({ exactHeight: 24, minimumHeight: 24 });
   const dimensions = partitionPlannerDimensions(720, { width: 1, height: 1 }, undefined, true, 0,
-    undefined, undefined, constraint).flat();
+    undefined, constraint).flat();
   expect(dimensions.length).toBeGreaterThan(0);
   expect(dimensions.every(item => item.height === 24)).toBe(true);
   expect(new Set(dimensions.map(item => item.width)).size).toBeGreaterThan(1);
@@ -260,8 +292,11 @@ it.each([
 
 it("固定方向未选择旧方向也可执行，按草稿实际朝向0定位", () => {
   const original = layout(0, null, null);
-  const manual = { ...original, boundary: { ...original.boundary, rotation: null } };
-  const value = network(manual);
+  const node = createPlainNode(registry, "power_diffuser_1", "locked-power", "power");
+  const referenceNode = manualNodeView(node);
+  const manual = { ...original, placements: [{ referenceNode, position: { x: 0, y: 90 }, rotation: 0 as const }],
+    preparation: { ...original.preparation, nodes: [referenceNode] }, boundary: { ...original.boundary, rotation: null } };
+  const value = { ...network(manual), nodes: [node] };
   expect(() => assertManualLayoutReady(registry, value.request, false)).not.toThrow();
   configureManualFrame(registry, value, { width: 24, height: 20 });
   expect(value.manualTransform!.rotation).toBe(0);
@@ -280,7 +315,7 @@ it("Y精确双端保存seed后恢复保留顶底格线，伪造高度不能恢�
   const persisted = JSON.parse(JSON.stringify(seed)) as typeof seed;
   const restored = restorePlannerSeed(registry, value.request, persisted);
   expect(restored.network.request.manualLayout!.boundary.position).toEqual(manual.boundary.position);
-  expect(restored.network.manualTransform).toEqual(value.manualTransform);
+  expect(restored.network.manualTransform).toBeUndefined();
   expect(() => assertManualFrameOutline(manual, restored.network.manualTransform, persisted)).not.toThrow();
   expect(() => restorePlannerSeed(registry, value.request, { ...persisted, height: 25 })).toThrow();
 });

@@ -23,7 +23,7 @@ it.each(["fixed", "free"] as const)("%s：锁定存取口和设备群共享整�
   const production = manual.preparation.nodes.find(node => node.purpose === "production")!;
   const port = manual.preparation.nodes.find(node => node.definitionId === "unloader_1")!;
   const request = { ...base, options: { ...base.options, warehousePortPlacement: "any" as const }, manualLayout: { ...manual, orientation,
-    boundary: { position: null, rotation: null, assignments: [] }, placements: [
+    boundary: { position: null, rotation: null, assignments: [{ referenceNode: port, side: "base" as const }] }, placements: [
       { referenceNode: production, position: { x: -10, y: -10 }, rotation: 0 as const },
       { referenceNode: port, position: { x: -12, y: 4 }, rotation: 180 as const },
     ] } };
@@ -36,6 +36,10 @@ it.each(["fixed", "free"] as const)("%s：锁定存取口和设备群共享整�
   stabilizeManualNodes(registry, network, request.manualLayout.preparation);
   bindManualPositions(registry, network);
   const before = network.nodes.filter(node => node.manualPlacement).map(node => structuredClone(node.entity));
+  const matchingPorts = network.nodes.filter(node => node.manualBoundaryReference?.id === port.id);
+  expect(matchingPorts).toHaveLength(1);
+  expect(matchingPorts[0]!.entity.id).toBe(port.id);
+  expect(matchingPorts[0]!.manualPlacement?.referenceNode.id).toBe(port.id);
   new PlannerBoundary(registry, network, outline).arrange(0);
   for (const entity of before) expect(network.nodes.find(node => node.entity.id === entity.id)!.entity).toEqual(entity);
   for (const size of [outline, { width: 27, height: 24 }]) {
@@ -128,10 +132,14 @@ it("存取口只关联所属边；边方向、种子恢复与独立边界裁判�
   await prepareProductionDevices(registry, network, placement, 0, resolveSearchProfile(), { strategy: "compact" }, () => {});
   stabilizeManualNodes(registry, network, current.manualLayout.preparation);
   bindManualPositions(registry, network);
-  expect(network.manualTransform!.rotation).toBe(90);
+  // AI-CORRECTION 2026-11-29：逐口选边绑定真实口，空画布没有实际设备组或虚拟方向。
+  // Original assertion: expect(network.manualTransform!.rotation).toBe(90);
+  expect(network.manualTransform).toBeUndefined();
   // AI-CORRECTION 2026-11-21：最终底边固定南向，left身份恒为西，旧free方向不再共转所属边。
   // Original assertion: expect(network.manualBoundaryRotation).toBe(180);
-  expect(network.manualBoundaryRotation).toBe(0);
+  // AI-CORRECTION 2026-11-29：独立物理边不再依赖已废弃的方向标记。
+  // Original assertion: expect(network.manualBoundaryRotation).toBe(0);
+  expect(network.manualBoundaryRotation).toBeUndefined();
   // AI-CORRECTION 2026-11-21：最终底边固定南向，left身份恒为西，旧free方向不再共转所属边。
   // Original assertion: expect(manualWarehouseMask(network)).toBe(11);
   expect(manualWarehouseMask(network)).toBe(14);
@@ -150,10 +158,17 @@ it("存取口只关联所属边；边方向、种子恢复与独立边界裁判�
   expect(restorePlannerSeed(registry, current, seed).network.nodes[index]!.manualBoundarySide).toBe(3);
   // AI-CORRECTION 2026-11-21：最终底边固定南向，left身份恒为西，旧free方向不再共转所属边。
   // Original assertion: const forged = structuredClone(seed); forged.network.manualBoundaryRotation = 0;
-  const forged = structuredClone(seed); forged.network.manualBoundaryRotation = 90;
-  expect(() => restorePlannerSeed(registry, current, forged)).toThrow("方向");
+  // AI-CORRECTION 2026-11-29：恢复按逐口职责重建方向，篡改真实关联仍应拒绝。
+  // Original code: const forged = structuredClone(seed); forged.network.manualBoundaryRotation = 90;
+  // Original assertion: expect(() => restorePlannerSeed(registry, current, forged)).toThrow("方向");
+  const forged = structuredClone(seed);
+  forged.network.nodes[index]!.manualBoundaryReference = { ...referenceNode, id: "unrelated-warehouse-port" };
+  expect(() => restorePlannerSeed(registry, current, forged)).toThrow("职责");
+  // AI-CORRECTION 2026-11-29：同一存取口可同时指定摆位和所属边，但两个引用必须一致。
+  const placed = { referenceNode, position: { x: 0, y: 0 }, rotation: 180 as const };
+  expect(() => validateManualLayout(registry, { ...current, manualLayout: { ...current.manualLayout, placements: [placed] } })).not.toThrow();
   expect(() => validateManualLayout(registry, { ...current, manualLayout: { ...current.manualLayout,
-    placements: [{ referenceNode, position: { x: 0, y: 0 }, rotation: 0 }] } })).toThrow();
+    placements: [{ ...placed, referenceNode: { ...referenceNode, purpose: "product" } }] } })).toThrow("不同职责");
   const narrowed = { ...current, options: { ...current.options, warehouseBus: "straight" as const } };
   const preparation = await prepareManualLayout(registry, narrowed);
   expect(preparation.placementIssues).toContainEqual({ kind: "boundary-side-unavailable", nodeIds: [referenceNode.id] });

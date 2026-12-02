@@ -1,5 +1,5 @@
 import { resolveManualFixedGroupRotation, rotateManualPoint, transformManualPlacement } from "@/shared/geometry/manual-layout-transform";
-import { projectManualBoundaryRect } from "@/shared/geometry/manual-boundary-position";
+import { hasManualBoundaryPositionPrerequisites, projectManualBoundaryRect } from "@/shared/geometry/manual-boundary-position";
 import { isPlannerManualBoundaryWidthFeasible } from "@/shared/planner-dimension-limits";
 // AI-REMOVED 2026-11-12:
 // Reason: 人工布局的文档和意图进入同一 Editor 会话，移除独立撤销栈及位姿副本。
@@ -140,7 +140,7 @@ import type { GridPoint, GridRotation, GridRect } from "@/domain/shared/grid";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import { resolveEntityGridRect } from "@/shared/geometry/power-range";
 import { isPlannerManualDeviceSupported, isPlannerManualBoundaryDevice, manualBoundarySides, normalizeManualBusEdges } from "@/shared/planner-manual-devices";
-import { manualBindingKey, matchManualPlacements } from "@/shared/planner-manual-binding";
+import { manualBindingKey, manualNeedsPreparation, matchManualPlacements } from "@/shared/planner-manual-binding";
 
 export interface ManualSessionIntent {
   readonly enabled: boolean;
@@ -274,6 +274,7 @@ export class BlueprintPlannerManualState {
       initialDocument: document, initialIntent: intent, space: planner.queries.getManualLayoutSpace({ ...request,
         manualLayout: this.projectLayout(document, intent) }),
       policy: { getOperationAvailability: this.getOperationAvailability,
+        warehouseConnectivity: "deferred",
         // 空间只依赖两轴精确值和当前边界，不在指针/视口热路径克隆和规范化完整请求。
         resolveSpace: current => {
           const { exactBaseLength, exactSideLength } = this.readDimensionLimits() ?? {};
@@ -398,7 +399,7 @@ export class BlueprintPlannerManualState {
   redo(): void { this.session?.editor.actions.redoDocumentHistory(); }
   setEnabled(enabled: boolean): void {
     const session = this.ensureSession();
-    session.commitIntent({ ...session.snapshot.getSnapshot().intent, enabled }, { type: "session.intent", label: enabled ? "启用人工布局" : "停用人工布局" });
+    session.commitIntent({ ...session.snapshot.getSnapshot().intent, enabled }, { type: "session.intent", label: enabled ? "开启高级模式" : "关闭高级模式" });
   }
   setMode(mode: BlueprintPlannerManualBindingMode): void {
     const session = this.ensureSession();
@@ -406,7 +407,7 @@ export class BlueprintPlannerManualState {
   }
   get placementMode(): "relative-free" | "relative-fixed" | "absolute" | undefined {
     const layout = this.layout;
-    if (layout?.boundary.position) return layout.orientation === "fixed" ? "absolute" : undefined;
+    if (layout?.boundary.position) return this.absoluteOrientationIncomplete ? undefined : "absolute";
     return layout?.orientation === "fixed" ? "relative-fixed" : "relative-free";
   }
   setPlacementMode(mode: "relative-free" | "relative-fixed" | "absolute"): void {
@@ -430,7 +431,7 @@ export class BlueprintPlannerManualState {
   }
   get absoluteOrientationIncomplete(): boolean {
     const layout = this.layout;
-    return !!layout?.enabled && !!layout.boundary?.position && layout.orientation !== "fixed";
+    return !!layout?.boundary?.position && !hasManualBoundaryPositionPrerequisites(layout);
   }
   get canEnterManualCanvas(): boolean {
     const layout = this.layout;
@@ -754,10 +755,13 @@ export class BlueprintPlannerManualState {
     void _registry;
     return this.snapshot?.document.entityOrder.filter(id => this.session?.editor.queries.getEntityPlacementValidation(id)?.canPlace === false) ?? [];
   }
+  get needsPreparation(): boolean { return this.hasCurrentLayoutFormat && manualNeedsPreparation(this.layout); }
   blocked(registry: RegistryContract = this.registry): boolean {
     const layout = this.layout;
-    return !!layout?.enabled && (!this.hasCurrentLayoutFormat || this.absoluteOrientationIncomplete || this.boundaryInputError !== null || !isPlannerManualBoundaryWidthFeasible(registry, { ...this.readRequest(), manualLayout: layout }) || this.loading || this.error !== null || !this.isPreparationCurrent()
-      || layout.preparation.placementIssues.length > 0 || this.invalidPositions(registry).length > 0
+    return !!layout?.enabled && (!this.hasCurrentLayoutFormat || this.absoluteOrientationIncomplete || this.boundaryInputError !== null
+      || !isPlannerManualBoundaryWidthFeasible(registry, { ...this.readRequest(), manualLayout: layout })
+      || this.needsPreparation && (this.loading || this.error !== null || !this.isPreparationCurrent() || layout.preparation.placementIssues.length > 0)
+      || this.invalidPositions(registry).length > 0
       || layout.boundary.assignments.some(entry => !manualBoundarySides(this.readRequest().options.warehouseBus).includes(entry.side))
       || layout.placements.some(placement => !isPlannerManualDeviceSupported(placement.referenceNode.definitionId)));
   }

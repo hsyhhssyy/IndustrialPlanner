@@ -5,7 +5,7 @@ import { yieldPlannerTask } from "./yield-task";
 import { warehousePortViolations } from "./warehouse-ports";
 import { plannerRandomStep } from "./search-random";
 import type { GridRotation } from "@/domain/shared/grid";
-import { PLANNER_LAYOUT_GEOMETRY_STRIDE as G, PLANNER_LAYOUT_COOLING_STEPS, plannerBusConflictCount,
+import { PLANNER_LAYOUT_GEOMETRY_STRIDE as G, PLANNER_LAYOUT_COOLING_STEPS, PLANNER_LAYOUT_MANUAL_GROUP as GROUP, plannerBusConflictCount,
   type PlannerLayoutBatch, type PlannerLayoutBatchResult } from "./layout-backend";
 
 /** WGSL 数值内核的 CPU 执行器：共用快照、动作、退火日程和链状态；完整合法性由调用者复核。 */
@@ -22,7 +22,9 @@ export class PlannerCpuLayout {
         old.set(kernel.poses);
         kernel.propose();
         const cost = kernel.score();
-        if (cost < bestCost) { bestCost = cost; best.set(kernel.poses); }
+        if (cost < bestCost || (cost === bestCost && kernel.manualGroupChanged(best))) {
+          bestCost = cost; best.set(kernel.poses);
+        }
         const temperature = Math.max(10, input.parameters[6]! * (1 - kernel.age % PLANNER_LAYOUT_COOLING_STEPS / PLANNER_LAYOUT_COOLING_STEPS));
         if (cost <= current || kernel.random() / 4294967296 < Math.exp((current - cost) / temperature)) current = cost;
         else kernel.poses.set(old);
@@ -63,6 +65,7 @@ export class PlannerLayoutKernel {
   private readonly proposalBefore: Int32Array;
   private readonly movable: number[] = [];
   private readonly focused: number[] = [];
+  private readonly manualMembers: number[] = [];
   private readonly warehouse = [0, 0, 0, 0];
   private readonly belts = [0, 0, 0, 0];
   private readonly endpoints: Int32Array;
@@ -74,6 +77,7 @@ export class PlannerLayoutKernel {
     const restored = input.states && input.states.length >= offset + stride;
     this.poses = restored ? input.states!.slice(offset + 2, offset + stride) : input.poses.slice();
     this.proposalBefore = new Int32Array(this.poses.length);
+    for (let index = 0; index < this.n; index++) if (this.dim(index, GROUP.member)) this.manualMembers.push(index);
     this.endpoints = new Int32Array(input.parameters[1]! * 6);
     this.grid = new Int32Array(input.parameters[8] ? this.width * this.height : 0);
     this.queue = new Int32Array(this.grid.length);
@@ -99,7 +103,7 @@ export class PlannerLayoutKernel {
     return [this.poses[node * 3]! + this.input.edges[k]!, this.poses[node * 3 + 1]! + this.input.edges[k + 1]!];
   }
   private snap(n: number): void {
-    if (this.dim(n, 40)) return;
+    if (this.dim(n, 40) || this.dim(n, GROUP.member)) return;
     if (this.dim(n, 72) && this.dim(n, 74)) {
       for (let turn = 0; turn < 4; turn++) if (this.input.geometry[(n * 4 + turn) * G + 2] === this.dim(n, 74) - 1) {
         this.poses[n * 3 + 2] = turn; break;
@@ -135,6 +139,43 @@ export class PlannerLayoutKernel {
     return this.cell(x + (direction === 0 ? -1 : direction === 1 ? 1 : 0),
       y + (direction === 2 ? -1 : direction === 3 ? 1 : 0));
   }
+  manualGroupChanged(poses: Int32Array): boolean {
+    const member = this.manualMembers[0];
+    if (member === undefined) return false;
+    const at = member * 3;
+    return this.poses[at] !== poses[at] || this.poses[at + 1] !== poses[at + 1] || this.poses[at + 2] !== poses[at + 2];
+  }
+
+  private proposeManualGroup(chosen: number): void {
+    const { geometry } = this.input;
+    const base = 4 * chosen * G, at = chosen * 3;
+    const savedTurn = (this.poses[at + 2]! - this.dim(chosen, GROUP.member) + 5) % 4;
+    const saved = base + savedTurn * G;
+    let x = this.poses[at]! - geometry[saved + GROUP.x]!;
+    let y = this.poses[at + 1]! - geometry[saved + GROUP.y]!;
+    let turn = savedTurn;
+    if (this.random() % 5 === 0) {
+      const requested = this.random() % 4;
+      if (geometry[base + requested * G + GROUP.allowed]) turn = requested;
+    }
+    const frame = base + turn * G;
+    const minX = geometry[frame + GROUP.minX]!, minY = geometry[frame + GROUP.minY]!;
+    const maxX = geometry[frame + GROUP.maxX]!, maxY = geometry[frame + GROUP.maxY]!;
+    if (this.random() % 4 === 0) {
+      x = minX + this.random() % (maxX - minX + 1);
+      y = minY + this.random() % (maxY - minY + 1);
+    } else {
+      x = Math.max(minX, Math.min(maxX, x + this.random() % 7 - 3));
+      y = Math.max(minY, Math.min(maxY, y + this.random() % 7 - 3));
+    }
+    for (const member of this.manualMembers) {
+      const offset = (4 * member + turn) * G, at = member * 3;
+      this.poses[at] = x + geometry[offset + GROUP.x]!;
+      this.poses[at + 1] = y + geometry[offset + GROUP.y]!;
+      this.poses[at + 2] = (turn + geometry[offset + GROUP.member]! - 1) % 4;
+    }
+  }
+
   propose(): void {
     const old = this.proposalBefore; old.set(this.poses);
     const movable = this.movable, focused = this.focused;
@@ -147,6 +188,11 @@ export class PlannerLayoutKernel {
     const pool = focused.length && this.random() % 100 < 65 ? focused : movable;
     const chosen = pool[this.random() % pool.length]!, k = chosen * 3;
     if (this.dim(chosen, 40)) return;
+    if (this.dim(chosen, GROUP.member)) {
+      this.proposeManualGroup(chosen);
+      for (let i = 0; i < this.n; i++) this.snap(i);
+      return;
+    }
     let x = old[k]!, y = old[k + 1]!, turn = old[k + 2]!;
     if (this.random() % 5 === 0) turn = this.random() % 4;
     this.poses[k + 2] = turn;
@@ -170,10 +216,10 @@ export class PlannerLayoutKernel {
     }
     if (this.random() % 8 === 0) {
       const partner = this.random() % this.n;
-      if (!this.dim(partner, 40)) { const [a, b] = this.point(partner); this.poses[partner * 3] = old[k]!; this.poses[partner * 3 + 1] = old[k + 1]!; x = a; y = b; }
+      if (!this.dim(partner, 40) && !this.dim(partner, GROUP.member)) { const [a, b] = this.point(partner); this.poses[partner * 3] = old[k]!; this.poses[partner * 3 + 1] = old[k + 1]!; x = a; y = b; }
     }
     this.poses[k] = x; this.poses[k + 1] = y; this.poses[k + 2] = turn;
-    for (let child = 0; child < this.n; child++) if (this.dim(child, 6) === chosen + 1 && !this.dim(child, 40)) {
+    for (let child = 0; child < this.n; child++) if (this.dim(child, 6) === chosen + 1 && !this.dim(child, 40) && !this.dim(child, GROUP.member)) {
       const c = child * 3, dx = old[c]! - old[k]!, dy = old[c + 1]! - old[k + 1]!, r = (turn - old[k + 2]! + 4) % 4;
       const pw = this.input.geometry[(chosen * 4 + old[k + 2]!) * G]!, ph = this.input.geometry[(chosen * 4 + old[k + 2]!) * G + 1]!;
       const cw = this.input.geometry[(child * 4 + old[c + 2]!) * G]!, ch = this.input.geometry[(child * 4 + old[c + 2]!) * G + 1]!;

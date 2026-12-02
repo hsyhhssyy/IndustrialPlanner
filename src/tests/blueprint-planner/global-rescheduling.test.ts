@@ -9,8 +9,13 @@ import { PlannerCandidateError } from "@/blueprint-planner/model";
 import { totalPlannerFailures } from "@/blueprint-planner/failure-summary";
 import { PlannerSearchPortfolio } from "@/blueprint-planner/search-portfolio";
 import type { PlannerAttemptStrategy } from "@/blueprint-planner/strategy-schedule";
-import { plannerUnitStrategy } from "@/blueprint-planner/search-unit";
-import { plannerRandomSeed } from "@/blueprint-planner/search-random";
+// AI-REMOVED 2026-11-30:
+// Reason: 续算对照改用同任务真实派发。Trigger: REQ-004 任务级组合游标取代旧单尺寸游标。
+// Evidence: 下方两种相同账本的派发序列一致。Replacement: 同任务连续调用。
+// Risk: Low。Human Review: Required。
+// Original code:
+// import { plannerUnitStrategy } from "@/blueprint-planner/search-unit";
+// import { plannerRandomSeed } from "@/blueprint-planner/search-random";
 // AI-REMOVED 2026-10-29:
 // Reason: 组合不再由尺寸随机表抽取。
 // Trigger: 每种设备与拓扑独享 X。
@@ -427,12 +432,19 @@ it.each(["cancelled", "better", "worse"] as const)("Dense 新最优作废 CPU/GP
     expect(file.checkpoint.evaluations + (file.checkpoint.unspentEvaluations ?? 0)).toBe(72_000);
     expect(file.checkpoint.parallel!.shards.reduce((sum, shard) => sum
       + Object.values(shard.shapeEvaluations ?? {}).reduce((total, used) => total + used, 0), 0)).toBe(file.checkpoint.evaluations);
-    expect(file.checkpoint.best!.candidate.execution.blueprint.blueprintId).toBe("rescheduled-1");
+    // AI-CORRECTION 2026-11-30：REQ-004 保留原选中归因；现行排序允许同面积更低施工成本通过 Dense，目标代保持不变。
+    // Original code: expect(file.checkpoint.best!.candidate.execution.blueprint.blueprintId).toBe("rescheduled-1");
+    expect(file.checkpoint.best!.candidate.execution.blueprint.blueprintId).toBe(late === "better" ? "rescheduled-2" : "rescheduled-1");
     expect(file.checkpoint.best!.candidate.search.summary).toBeUndefined();
-    expect(file.progress.validatedCandidateCount).toBe(1);
+    // AI-CORRECTION 2026-11-30：较优的迟到候选只在真实验收通过后计入，实际提案仍属旧记录。
+    // Original code: expect(file.progress.validatedCandidateCount).toBe(1);
+    const verified = late === "better" ? 2 : 1;
+    expect(file.progress.validatedCandidateCount).toBe(verified);
     expect(file.checkpoint.failureSummary!.startedAt).toEqual({ attempt: 320, evaluations: 32000 });
     expect(totalPlannerFailures(file.checkpoint.failureSummary!).counts).toMatchObject({
-      superseded: 2, verified: 1, evaluations: file.checkpoint.evaluations - 32_000 });
+      // AI-CORRECTION 2026-11-30：实际验收计数和搜索被抢占计数独立保存。
+      // Original code: superseded: 2, verified: 1, evaluations: file.checkpoint.evaluations - 32_000 });
+      superseded: 2, verified, evaluations: file.checkpoint.evaluations - 32_000 });
     expect(file.checkpoint.parallel!.dimensionSchedule?.generation).toBe(1);
     expect(file.checkpoint.parallel!.dimensionSchedule?.targetArea).toBe(baseline.metrics.area);
     expect(file.checkpoint.parallel!.shards.every(shard => shard.pendingCandidate === null)).toBe(true);
@@ -448,67 +460,137 @@ it.each(["cancelled", "better", "worse"] as const)("Dense 新最优作废 CPU/GP
   }
 }, 60_000);
 
-it("单个分片每次只派发一个尺寸，提交后轮转，导入续算保留游标", async () => {
-  // AI-CORRECTION 2026-11-05：37×35 保留多个不可扩张外框，继续覆盖真正的跨尺寸轮转；70×70 用例覆盖同外框并发。
+// AI-REMOVED 2026-11-30:
+// Reason: REQ-004 改用任务级按维度混合覆盖和组合游标，旧尺寸轮转数组失去调度语义。
+// Trigger: 用例在 dimensionCursor=0 停止，未执行到真实检查点续算。
+// Evidence: REQ-004 第 27、31、64、70 行；原生检查点保存 branches。
+// Replacement: 下方比较经过原生导入和不导入的实际派发序列、覆盖进度及预算。
+// Risk: 多维轮转不保证尺寸交替，但仍核验分片归属和逐次真实派发。Human Review: Required。
+// Original code:
+// it("单个分片每次只派发一个尺寸，提交后轮转，导入续算保留游标", async () => {
+//   // AI-CORRECTION 2026-11-05：37×35 保留多个不可扩张外框，继续覆盖真正的跨尺寸轮转；70×70 用例覆盖同外框并发。
+//   const input = originalTask({ width: 37, height: 35 });
+//   // AI-CORRECTION 2026-10-17：新生成的成果后调度包含当前面积。
+//   // AI-CORRECTION 2026-10-26：已有最优的恢复调度采用 beta1 非包含前沿。
+//   // AI-CORRECTION 2026-11-21：生产尺寸身份包含固定base-2，原预算/游标/精确策略断言不变。
+//   // Original code: const expected = partitionPlannerDimensions(1295, fixedOutlineMinimum(session.workspace.registry, baseline.seed!.network.nodes), undefined, false);
+//   const expected = partitionPlannerDimensions(1295, fixedOutlineMinimum(session.workspace.registry, baseline.seed!.network.nodes), undefined, false, 0, limits);
+//   const shardIndex = expected.findIndex(list => list.length >= 2);
+//   expect(shardIndex).toBeGreaterThanOrEqual(0);
+//   const dispatched: Array<{ width: number; height: number }> = [];
+//   const strategies: PlannerAttemptStrategy[] = [];
+//   const variants = new Set<number>();
+//   let roundLimit = 5000;
+//   const host = createBlueprintPlannerHost(session.workspace, { storage: null, roundLimit: () => roundLimit,
+//     shardSelection: { count: 32, start: shardIndex, end: shardIndex + 1 },
+//     worker: { build: async (_request, variant, _ms, budget, _signal, update, _seed, _step, maximumArea, outline, _originSeed, _sessionKey, strategy) => {
+//       expect(variants.has(variant)).toBe(false); variants.add(variant);
+//       expect(maximumArea).toBe(1294);
+//       expect(budget).toBe(5000);
+//       dispatched.push({ width: outline!.width, height: outline!.height });
+//       expect(strategy).toBeDefined(); strategies.push(strategy!);
+//       update("layout", "已完成评估", budget);
+//       throw new PlannerCandidateError("本批无候选");
+//     }, dispose: () => undefined } });
+//   let id = "";
+//   try {
+//     id = await host.actions.importTask(input);
+//     host.actions.continuePlanning(id, 10000, 1, false);
+//     await vi.waitFor(() => expect(host.state.activeTaskId).toBeNull());
+//     const first = parsePlannerTaskFile(host.queries.exportTask(id), session.workspace.registry);
+//     expect(first.checkpoint.parallel!.shards[shardIndex]!.dimensionCursor).toBe(1);
+//     expect(first.checkpoint.randomSeed).toBeGreaterThan(0);
+//     const unitStates = first.checkpoint.parallel!.shards[shardIndex]!.unitStates!;
+//     expect(Object.keys(unitStates)).toHaveLength(1);
+//     const nextDimension = expected[shardIndex]![1]!;
+//   // AI-CORRECTION 2026-11-21：生产尺寸身份包含固定base-2，原预算/游标/精确策略断言不变。
+//   // Original code: const nextKey = `${nextDimension.width}/${nextDimension.height}/any/any`;
+//     const nextKey = plannerDimensionIdentity(nextDimension);
+//     const expectedUnit = plannerUnitStrategy(first.checkpoint.parallel!.dimensionSchedule!.units!, nextKey, 0, first.checkpoint.randomSeed!);
+//     const expectedStrategy = { ...expectedUnit, layoutSeed: plannerRandomSeed(`${expectedUnit.layoutSeed}/0`) };
+//     const invalid = structuredClone(first); invalid.checkpoint.randomSeed = 0;
+//     expect(() => parsePlannerTaskFile(invalid, session.workspace.registry)).toThrow("随机状态");
+//     id = await host.actions.importTask(first);
+//     roundLimit = 15000;
+//     host.actions.continuePlanning(id, 20000, 1, false);
+//     await vi.waitFor(() => expect(host.state.activeTaskId).toBeNull());
+//     const file = parsePlannerTaskFile(host.queries.exportTask(id), session.workspace.registry);
+//     expect(strategies[1]).toEqual(expectedStrategy);
+//     expect(file.checkpoint.randomSeed).toBe(first.checkpoint.randomSeed);
+//     expect(Object.values(file.checkpoint.parallel!.shards[shardIndex]!.unitStates!).reduce((sum, state) => sum + state.cursor, 0)).toBe(4);
+//     expect(dispatched).toEqual(Array.from({ length: 4 }, (_, index) => {
+//       const { width, height } = expected[shardIndex]![index % expected[shardIndex]!.length]!;
+//       return { width, height };
+//     }));
+//     expect(file.checkpoint.evaluations).toBe(52000);
+//     expect(file.checkpoint.parallel!.shards[shardIndex]!.dimensionCursor).toBe(4 % expected[shardIndex]!.length);
+//     for (const shard of file.checkpoint.parallel!.shards) if (shard.index !== shardIndex) {
+//       expect(shard.evaluations).toBe(1000);
+//       expect(shard.dimensionCursor).toBe(0);
+//     }
+//   } finally { if (id) host.actions.cancel(id); host.dispose(); }
+// });
+
+it("单分片串行派发，原生检查点恢复与同任务连续派发一致", async () => {
   const input = originalTask({ width: 37, height: 35 });
-  // AI-CORRECTION 2026-10-17：新生成的成果后调度包含当前面积。
-  // AI-CORRECTION 2026-10-26：已有最优的恢复调度采用 beta1 非包含前沿。
-  // AI-CORRECTION 2026-11-21：生产尺寸身份包含固定base-2，原预算/游标/精确策略断言不变。
-  // Original code: const expected = partitionPlannerDimensions(1295, fixedOutlineMinimum(session.workspace.registry, baseline.seed!.network.nodes), undefined, false);
   const expected = partitionPlannerDimensions(1295, fixedOutlineMinimum(session.workspace.registry, baseline.seed!.network.nodes), undefined, false, 0, limits);
   const shardIndex = expected.findIndex(list => list.length >= 2);
   expect(shardIndex).toBeGreaterThanOrEqual(0);
-  const dispatched: Array<{ width: number; height: number }> = [];
-  const strategies: PlannerAttemptStrategy[] = [];
-  const variants = new Set<number>();
-  let roundLimit = 5000;
+  const dispatched: Array<{ variant: number; outline: string; strategy: PlannerAttemptStrategy; maximumArea?: number; quota: number }> = [];
+  let roundLimit = 5000, active = 0;
   const host = createBlueprintPlannerHost(session.workspace, { storage: null, roundLimit: () => roundLimit,
     shardSelection: { count: 32, start: shardIndex, end: shardIndex + 1 },
     worker: { build: async (_request, variant, _ms, budget, _signal, update, _seed, _step, maximumArea, outline, _originSeed, _sessionKey, strategy) => {
-      expect(variants.has(variant)).toBe(false); variants.add(variant);
-      expect(maximumArea).toBe(1294);
-      expect(budget).toBe(5000);
-      dispatched.push({ width: outline!.width, height: outline!.height });
-      expect(strategy).toBeDefined(); strategies.push(strategy!);
-      update("layout", "已完成评估", budget);
-      throw new PlannerCandidateError("本批无候选");
+      expect(++active).toBe(1);
+      try {
+        const identity = plannerDimensionIdentity(outline!);
+        dispatched.push({ variant, outline: identity, strategy: strategy!, maximumArea, quota: budget });
+        await new Promise(resolve => setImmediate(resolve));
+        update("layout", "已完成评估", budget);
+        throw new PlannerCandidateError("本批无候选");
+      } finally {
+        active--;
+      }
     }, dispose: () => undefined } });
+  const resume = async (id: string, evaluations: number) => {
+    host.actions.continuePlanning(id, evaluations, 1, false);
+    await host.whenSettled();
+    return parsePlannerTaskFile(host.queries.exportTask(id), session.workspace.registry);
+  };
   let id = "";
   try {
     id = await host.actions.importTask(input);
-    host.actions.continuePlanning(id, 10000, 1, false);
-    await vi.waitFor(() => expect(host.state.activeTaskId).toBeNull());
-    const first = parsePlannerTaskFile(host.queries.exportTask(id), session.workspace.registry);
-    expect(first.checkpoint.parallel!.shards[shardIndex]!.dimensionCursor).toBe(1);
+    const first = await resume(id, 10_000);
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0]).toMatchObject({ maximumArea: 1294, quota: 5000 });
+    expect(first.checkpoint.branches?.sequence).toBe(1);
+    expect(first.checkpoint.branches?.selections[0]?.selection.owner).toBe(shardIndex);
+    expect(first.progress.roundEvaluatedProposals).toBe(5000);
+    expect(first.checkpoint.unspentEvaluations).toBe(5000);
     expect(first.checkpoint.randomSeed).toBeGreaterThan(0);
-    const unitStates = first.checkpoint.parallel!.shards[shardIndex]!.unitStates!;
-    expect(Object.keys(unitStates)).toHaveLength(1);
-    const nextDimension = expected[shardIndex]![1]!;
-  // AI-CORRECTION 2026-11-21：生产尺寸身份包含固定base-2，原预算/游标/精确策略断言不变。
-  // Original code: const nextKey = `${nextDimension.width}/${nextDimension.height}/any/any`;
-    const nextKey = plannerDimensionIdentity(nextDimension);
-    const expectedUnit = plannerUnitStrategy(first.checkpoint.parallel!.dimensionSchedule!.units!, nextKey, 0, first.checkpoint.randomSeed!);
-    const expectedStrategy = { ...expectedUnit, layoutSeed: plannerRandomSeed(`${expectedUnit.layoutSeed}/0`) };
     const invalid = structuredClone(first); invalid.checkpoint.randomSeed = 0;
     expect(() => parsePlannerTaskFile(invalid, session.workspace.registry)).toThrow("随机状态");
-    id = await host.actions.importTask(first);
+
     roundLimit = 15000;
-    host.actions.continuePlanning(id, 20000, 1, false);
-    await vi.waitFor(() => expect(host.state.activeTaskId).toBeNull());
-    const file = parsePlannerTaskFile(host.queries.exportTask(id), session.workspace.registry);
-    expect(strategies[1]).toEqual(expectedStrategy);
-    expect(file.checkpoint.randomSeed).toBe(first.checkpoint.randomSeed);
-    expect(Object.values(file.checkpoint.parallel!.shards[shardIndex]!.unitStates!).reduce((sum, state) => sum + state.cursor, 0)).toBe(4);
-    expect(dispatched).toEqual(Array.from({ length: 4 }, (_, index) => {
-      const { width, height } = expected[shardIndex]![index % expected[shardIndex]!.length]!;
-      return { width, height };
-    }));
-    expect(file.checkpoint.evaluations).toBe(52000);
-    expect(file.checkpoint.parallel!.shards[shardIndex]!.dimensionCursor).toBe(4 % expected[shardIndex]!.length);
-    for (const shard of file.checkpoint.parallel!.shards) if (shard.index !== shardIndex) {
-      expect(shard.evaluations).toBe(1000);
-      expect(shard.dimensionCursor).toBe(0);
-    }
+    const control = await resume(id, 20_000);
+    const next = dispatched.slice(1);
+    expect(next).toHaveLength(3);
+    expect(new Set(dispatched.map(call => call.variant)).size).toBe(4);
+    id = await host.actions.importTask(first);
+    const restored = await resume(id, 20_000);
+    expect(dispatched.slice(4)).toEqual(next);
+    expect(restored.checkpoint.randomSeed).toBe(first.checkpoint.randomSeed);
+    expect(restored.checkpoint.branches?.sequence).toBe(4);
+    expect(restored.checkpoint.branches?.cursors).toEqual(control.checkpoint.branches?.cursors);
+    expect(restored.checkpoint.branches?.selected).toEqual(control.checkpoint.branches?.selected);
+    const selections = restored.checkpoint.branches!.selections;
+    expect(selections.map(record => record.selection.owner)).toEqual([shardIndex, shardIndex, shardIndex, shardIndex]);
+    expect(selections.map(record => plannerDimensionIdentity(record.selection.dimension)))
+      .toEqual(dispatched.slice(0, 4).map(call => call.outline));
+    expect(dispatched.slice(1).every(call => call.quota === 5000 && call.maximumArea === 1294)).toBe(true);
+    expect(restored.checkpoint.evaluations).toBe(52_000);
+    expect(restored.checkpoint.unspentEvaluations).toBe(10_000);
+    for (const shard of restored.checkpoint.parallel!.shards) if (shard.index !== shardIndex) expect(shard.evaluations).toBe(1000);
   } finally { if (id) host.actions.cancel(id); host.dispose(); }
 });
 
@@ -590,7 +672,12 @@ it.each(["empty", "remainder"])("空分片结束及末批剩余额度：%s", asy
     expect(file.progress.status).toBe("waiting");
     // AI-CORRECTION 2026-10-29：不足 X 的 1,000 次尾额保留到续算，不再单独派发。
     expect(budgets).toEqual(mode === "empty" ? [] : [5000]);
-    if (mode === "remainder") expect(file.checkpoint.unspentEvaluations).toBe(1000);
+    // AI-CORRECTION 2026-11-30：REQ-004 额外保留超出 6,000 实跑上限的 4,000 授权。
+    // Original code: if (mode === "remainder") expect(file.checkpoint.unspentEvaluations).toBe(1000);
+    if (mode === "remainder") {
+      expect(file.progress.roundEvaluatedProposals).toBe(5000);
+      expect(file.checkpoint.unspentEvaluations).toBe(5000);
+    }
   } finally { if (id) host.actions.cancel(id); host.dispose(); }
 });
 

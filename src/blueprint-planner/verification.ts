@@ -1,8 +1,9 @@
 import type { BlueprintPlannerResult } from "@/domain/blueprint-planner";
 import { assertPlannerManualDimensionCompatibility, validatePlannerDimensionOptions } from "@/shared/planner-dimension-limits";
 import { hasPlannerAxisConstraints } from "@/shared/planner-dimension-limits";
-import { assertManualFrameOutline } from "./manual-frame";
+import { assertManualFrameOutline, hasManualWarehouseEdges, manualWarehouseMask } from "./manual-frame";
 import { assertManualEntities } from "./manual-constraints";
+import { manualNeedsPreparation } from "@/shared/planner-manual-binding";
 import { assertManualTopology } from "./manual-verification";
 import { restorePlannerSeed } from "./search-seed";
 import { restorePlannerOutputRequest } from "./output-policy";
@@ -84,7 +85,7 @@ export function assertPlannerWarehousePorts(registry: RegistryContract, request:
   // AI-REMOVED 2026-11-21: Reason: 存取线物理方向独立于固定世界底边。Trigger: REQ051。Evidence: 用户批准 busEdges。Replacement: 下方独立映射校验。Risk: Low。Human Review: Required。
   // Original code:
   //     || candidate.search.outline.warehouseSide !== undefined && candidate.search.outline.warehouseSide !== 2)) {
-    || !request.manualLayout?.enabled && candidate.search.outline.warehouseSide !== undefined && candidate.search.outline.warehouseSide !== 2)) {
+    || candidate.search.outline.warehouseSide !== undefined && !(manualWarehouseMask({ request }) & 1 << candidate.search.outline.warehouseSide))) {
     throw new Error("交付布局底边必须位于下方，外框必须与真实布局一致。");
   }
 
@@ -104,13 +105,15 @@ export function assertPlannerWarehousePorts(registry: RegistryContract, request:
     throw new Error("交付蓝图超出用户边长上限。");
   }
   assertManualEntities(registry, request, candidate.execution.blueprint.entityOrder.map(id => candidate.execution.blueprint.entities[id]!), candidate.manualTransform);
-  if (request.manualLayout?.enabled) {
-    if (!candidate.seed) throw new Error("人工布局成果缺少可验证的约束快照。");
+  const manual = request.manualLayout;
+  // 高级开关本身不改变普通交付规则；存在实例、拓扑或显式边约束时校验对应证据。
+  if (manual?.enabled && (manualNeedsPreparation(manual) || manual.facilities.length > 0 || hasManualWarehouseEdges(request))) {
+    if (!candidate.seed) throw new Error("高级约束缺少可验证的候选设备及关系。");
     const restored = restorePlannerSeed(registry, restorePlannerOutputRequest(request, candidate.seed.network.request.options), candidate.seed);
     if (candidate.manualTransform?.rotation !== restored.network.manualTransform?.rotation
       || candidate.manualTransform?.translation.x !== restored.network.manualTransform?.translation.x
       || candidate.manualTransform?.translation.y !== restored.network.manualTransform?.translation.y) throw new Error("成果与续算的人工变换不一致。");
-    if (request.manualLayout.mode === "topology") assertManualTopology(registry, restored.network, restored.wires);
+    if (manual.mode === "topology") assertManualTopology(registry, restored.network, restored.wires);
     const origin = candidate.outlineOrigin ?? { x: 0, y: 0 };
     const nodes = restored.network.nodes.map(node => {
       const entity = candidate.execution.blueprint.entities[node.entity.id];

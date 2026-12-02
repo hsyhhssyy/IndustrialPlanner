@@ -20,7 +20,7 @@ export function transformManualPlacement(placement: BlueprintPlannerManualPlacem
     .map(point => rotateManualPoint(point, transform.rotation));
   const position = { x: Math.min(...corners.map(point => point.x)) + transform.translation.x,
     y: Math.min(...corners.map(point => point.y)) + transform.translation.y };
-  if (!Number.isSafeInteger(position.x) || !Number.isSafeInteger(position.y)) throw new Error("人工布局变换超出安全坐标范围。");
+  if (!Number.isSafeInteger(position.x) || !Number.isSafeInteger(position.y)) throw new RangeError("人工布局变换超出安全坐标范围。");
   return { ...placement, position, rotation: ((placement.rotation + transform.rotation) % 360) as GridRotation };
 }
 

@@ -6,13 +6,17 @@ import type {
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import { isRecipeAvailableByActivity } from "@/shared/registry/activity-availability";
 import { isPlannerManualDeviceSupported } from "@/shared/planner-manual-devices";
-import { createProductionNetwork, createRecipeNode, normalizePlannerSources } from "./production-network";
+// AI-REMOVED 2026-11-29: Reason: 普通和高级生产从同一入口规范化供料及原始需求。Trigger: 统一自动 EDA。
+// Evidence: createProductionNetwork 已规范化供料。Replacement: createProductionNetwork。Risk: Low。Human Review: Required。
+// Original code: import { createProductionNetwork, createRecipeNode, normalizePlannerSources } from "./production-network";
+import { createProductionNetwork, createRecipeNode } from "./production-network";
 import { createPlainNode, PlannerPlacement } from "./placement";
 import { prepareProductionDevices } from "./production-preparation";
 import { resolveSearchProfile } from "./search-profile";
 import { wireProductionNetwork } from "./wiring";
 import { PlannerCandidateError, type PlannerNetwork, type PlannerNode } from "./model";
 import { assertManualLayoutReady, bindManualPositions, isManualNode, manualNodeView, manualPreparationKey, manualPlacementIssues, validateManualLayout, MANUAL_LAYOUT_SIZE } from "./manual-constraints";
+import { manualNeedsPreparation } from "@/shared/planner-manual-binding";
 import { configureManualFrame, manualFrameBounds } from "./manual-frame";
 import { isPlannerBoundaryNode, PlannerBoundary } from "./boundary";
 
@@ -109,6 +113,18 @@ export function stabilizeManualNodes(registry: RegistryContract, network: Planne
   renameManualNodes(network, mapping);
 }
 
+function addManualFacilities(registry: RegistryContract, network: PlannerNetwork, templates: readonly BlueprintPlannerManualFacilityTemplate[]): void {
+  for (const facility of network.request.manualLayout?.facilities ?? []) {
+    if (!templates.some(template => template.definitionId === facility.definitionId && template.recipeId === facility.recipeId && template.purpose === facility.purpose)) {
+      throw new Error("人工设施不在当前可用的环境或电力清单中。");
+    }
+    const recipe = facility.recipeId === null ? null : registry.queries.findRecipeDefinition(facility.recipeId)!;
+    const node = recipe === null ? createPlainNode(registry, facility.definitionId, facility.id, "power")
+      : createRecipeNode(registry, recipe, facility.id, 60 / recipe.durationSeconds, facility.purpose);
+    network.nodes.push({ ...node, manualFacility: true });
+  }
+}
+
 export async function prepareManualLayout(registry: RegistryContract, request: BlueprintPlannerRequest,
   signal?: AbortSignal): Promise<BlueprintPlannerManualPreparation> {
   validateManualLayout(registry, request);
@@ -117,15 +133,7 @@ export async function prepareManualLayout(registry: RegistryContract, request: B
   const base = createProductionNetwork(registry, { ...request, manualLayout: undefined });
   const network: PlannerNetwork = { ...base, request: { ...base.request, manualLayout: request.manualLayout }, preparingManual: true };
   const templates = manualFacilityTemplates(registry, request);
-  for (const facility of request.manualLayout?.facilities ?? []) {
-    if (!templates.some(template => template.definitionId === facility.definitionId && template.recipeId === facility.recipeId && template.purpose === facility.purpose)) {
-      throw new Error("人工设施不在当前可用的环境或电力清单中。");
-    }
-    const node = facility.recipeId === null ? createPlainNode(registry, facility.definitionId, facility.id, "power")
-      : createRecipeNode(registry, registry.queries.findRecipeDefinition(facility.recipeId)!, facility.id,
-        60 / registry.queries.findRecipeDefinition(facility.recipeId)!.durationSeconds, facility.purpose);
-    network.nodes.push({ ...node, manualFacility: true });
-  }
+  addManualFacilities(registry, network, templates);
   // 准备只建立可供分配的设备和供料关系；真正的人工位置由候选阶段执行。
   const placement = new PlannerPlacement(registry, MANUAL_LAYOUT_SIZE, 1, 1, 1, 1);
   await prepareProductionDevices(registry, network, placement, 0, resolveSearchProfile(), { strategy: "compact" }, check);
@@ -183,6 +191,7 @@ export async function prepareManualLayout(registry: RegistryContract, request: B
 export async function verifyManualPreparation(registry: RegistryContract, request: BlueprintPlannerRequest, signal?: AbortSignal): Promise<void> {
   if (!request.manualLayout?.enabled) return;
   assertManualLayoutReady(registry, request);
+  if (!manualNeedsPreparation(request.manualLayout)) return;
   const prepared = await prepareManualLayout(registry, request, signal);
   const canonical = (value: BlueprintPlannerManualPreparation) => JSON.stringify([
     [...value.nodes].sort((a, b) => a.id.localeCompare(b.id)),
@@ -193,34 +202,72 @@ export async function verifyManualPreparation(registry: RegistryContract, reques
   }
 }
 
-/** 正式候选从确认后的配方负荷开始，避免重新准备改变用户已经摆放的设备清单。 */
+// AI-REMOVED 2026-11-29:
+// Reason: 普通设备/配方绑定只锁实例资格；从预览重建生产负荷遗漏产线原始计算和派生供料。
+// Trigger: 同一个高级自动 EDA。
+// Evidence: 旧入口对任意高级设置按快照构网，甚至空画布。
+// Replacement: createManualProductionNetwork 从共同生产入口建立候选；确认拓扑时应用完整负荷。
+// Risk: 旧版候选种子须用当前约束重新校验。
+// Human Review: Required
+// Original code:
+// /** 正式候选从确认后的配方负荷开始，避免重新准备改变用户已经摆放的设备清单。 */
+// export function createManualProductionNetwork(registry: RegistryContract, request: BlueprintPlannerRequest): PlannerNetwork {
+//   if (!request.manualLayout?.enabled) return createProductionNetwork(registry, request);
+//   // Host 在开始前检查原请求指纹；候选可以解析自动输出策略，仍需遵守同一份人工约束。
+//   assertManualLayoutReady(registry, request, false);
+//   const manual = request.manualLayout;
+//   const network: PlannerNetwork = { request: normalizePlannerSources(registry, request), nodes: [], slotLinks: [], initialSlots: [], preferredGasCount: 0,
+//     ...(request.blueprintSource ? {} : { baseSide: 2 }) };
+//   const additions = new Set(manual.facilities.map(facility => facility.id));
+//   for (const entry of manual.preparation.nodes) {
+//     let node: PlannerNode;
+//     if (entry.recipeId === null) {
+//       if (entry.purpose !== "power") continue;
+//       node = createPlainNode(registry, entry.definitionId, entry.id, "power");
+//     } else {
+//       if (!["production", "environment", "auxiliary", "byproduct", "power"].includes(entry.purpose)) continue;
+//       const recipe = registry.queries.findRecipeDefinition(entry.recipeId);
+//       if (!recipe || recipe.machineId !== entry.definitionId) throw new Error("人工准备引用的配方或设备已失效。");
+//       const output = recipe.outputs.find(flow => entry.outputs.some(value => value.itemId === flow.itemId));
+//       const input = recipe.inputs.find(flow => entry.inputs.some(value => value.itemId === flow.itemId));
+//       const cycles = recipe.environmentOutput ? 60 / recipe.durationSeconds : output
+//         ? entry.outputs.find(flow => flow.itemId === output.itemId)!.perMinute / output.amount
+//         : input ? entry.inputs.find(flow => flow.itemId === input.itemId)!.perMinute / input.amount : 0;
+//       if (!Number.isFinite(cycles) || cycles <= 0 || cycles > 60 / recipe.durationSeconds + 1e-6) throw new Error("人工准备中的生产负荷无效。");
+//       node = createRecipeNode(registry, recipe, entry.id, cycles, entry.purpose as "production" | "environment" | "auxiliary" | "byproduct" | "power");
+//     }
+//     network.nodes.push(additions.has(entry.id) ? { ...node, manualFacility: true } : node);
+//   }
+//   bindManualPositions(registry, network, 0, false);
+//   return network;
+// }
+
+/** 高级自动 EDA 复用生产计划；只有明确确认的拓扑可以固定派生职责与负荷。 */
 export function createManualProductionNetwork(registry: RegistryContract, request: BlueprintPlannerRequest): PlannerNetwork {
-  if (!request.manualLayout?.enabled) return createProductionNetwork(registry, request);
-  // Host 在开始前检查原请求指纹；候选可以解析自动输出策略，仍需遵守同一份人工约束。
-  assertManualLayoutReady(registry, request, false);
+  const network = createProductionNetwork(registry, request);
   const manual = request.manualLayout;
-  const network: PlannerNetwork = { request: normalizePlannerSources(registry, request), nodes: [], slotLinks: [], initialSlots: [], preferredGasCount: 0,
-    ...(request.blueprintSource ? {} : { baseSide: 2 }) };
-  const additions = new Set(manual.facilities.map(facility => facility.id));
-  for (const entry of manual.preparation.nodes) {
-    let node: PlannerNode;
-    if (entry.recipeId === null) {
-      if (entry.purpose !== "power") continue;
-      node = createPlainNode(registry, entry.definitionId, entry.id, "power");
-    } else {
-      if (!["production", "environment", "auxiliary", "byproduct", "power"].includes(entry.purpose)) continue;
-      const recipe = registry.queries.findRecipeDefinition(entry.recipeId);
-      if (!recipe || recipe.machineId !== entry.definitionId) throw new Error("人工准备引用的配方或设备已失效。");
-      const output = recipe.outputs.find(flow => entry.outputs.some(value => value.itemId === flow.itemId));
-      const input = recipe.inputs.find(flow => entry.inputs.some(value => value.itemId === flow.itemId));
-      const cycles = recipe.environmentOutput ? 60 / recipe.durationSeconds : output
-        ? entry.outputs.find(flow => flow.itemId === output.itemId)!.perMinute / output.amount
-        : input ? entry.inputs.find(flow => flow.itemId === input.itemId)!.perMinute / input.amount : 0;
-      if (!Number.isFinite(cycles) || cycles <= 0 || cycles > 60 / recipe.durationSeconds + 1e-6) throw new Error("人工准备中的生产负荷无效。");
-      node = createRecipeNode(registry, recipe, entry.id, cycles, entry.purpose as "production" | "environment" | "auxiliary" | "byproduct" | "power");
-    }
-    network.nodes.push(additions.has(entry.id) ? { ...node, manualFacility: true } : node);
+  if (!manual?.enabled) return network;
+  // Host 检查原请求指纹；Worker 的同一请求可以先解析自动输出策略。
+  assertManualLayoutReady(registry, request, false);
+  if (manual.mode === "topology") {
+    const confirmed = manual.preparation.nodes.filter(entry => entry.recipeId !== null
+      && ["production", "environment", "auxiliary", "byproduct", "power"].includes(entry.purpose)
+      && !manual.facilities.some(facility => facility.id === entry.id));
+    network.nodes.splice(0, network.nodes.length, ...confirmed.map(entry => confirmedRecipeNode(registry, entry)));
   }
-  bindManualPositions(registry, network, 0, false);
+  if (manual.facilities.length) addManualFacilities(registry, network, manualFacilityTemplates(registry, request));
+  if (manualNeedsPreparation(manual)) stabilizeManualNodes(registry, network, manual.preparation);
   return network;
+}
+
+function confirmedRecipeNode(registry: RegistryContract, entry: BlueprintPlannerManualNode): PlannerNode {
+  const recipe = registry.queries.findRecipeDefinition(entry.recipeId!);
+  if (!recipe || recipe.machineId !== entry.definitionId) throw new Error("人工准备引用的配方或设备已失效。");
+  const output = recipe.outputs.find(flow => entry.outputs.some(value => value.itemId === flow.itemId));
+  const input = recipe.inputs.find(flow => entry.inputs.some(value => value.itemId === flow.itemId));
+  const cycles = recipe.environmentOutput ? 60 / recipe.durationSeconds : output
+    ? entry.outputs.find(flow => flow.itemId === output.itemId)!.perMinute / output.amount
+    : input ? entry.inputs.find(flow => flow.itemId === input.itemId)!.perMinute / input.amount : 0;
+  if (!Number.isFinite(cycles) || cycles <= 0 || cycles > 60 / recipe.durationSeconds + 1e-6) throw new Error("人工准备中的生产负荷无效。");
+  return createRecipeNode(registry, recipe, entry.id, cycles, entry.purpose as "production" | "environment" | "auxiliary" | "byproduct" | "power");
 }

@@ -17,7 +17,7 @@ afterAll(() => execution.dispose());
 type Edge = "top" | "right" | "bottom" | "left";
 type BusEdges = Readonly<Partial<Record<"base" | "left" | "right", Edge>>>;
 
-async function requestFor(shape: "straight" | "corner" | "u-shaped", busEdges: BusEdges, free = false, assigned = true, absolute = false): Promise<BlueprintPlannerRequest> {
+async function requestFor(shape: "straight" | "corner" | "u-shaped", busEdges: BusEdges, free = false, assigned = true, absolute = false, placed = true): Promise<BlueprintPlannerRequest> {
   const base = structuredClone(separator.request) as BlueprintPlannerRequest;
   const draft: BlueprintPlannerRequest = { ...base, options: { ...base.options, warehouseBus: shape,
     solidOutput: "warehouse", concurrency: 1, deterministicSearch: true, randomSeed: 85196838,
@@ -30,7 +30,7 @@ async function requestFor(shape: "straight" | "corner" | "u-shaped", busEdges: B
   const ports = preparation.nodes.filter(node => ["loader_1", "unloader_1"].includes(node.definitionId));
   expect(ports.length).toBeGreaterThanOrEqual(3);
   const current: BlueprintPlannerRequest = { ...draft, manualLayout: { ...draft.manualLayout!, preparation,
-    placements: [{ referenceNode: production, position: { x: 9, y: 17 }, rotation: 0 }],
+    placements: placed ? [{ referenceNode: production, position: { x: 9, y: 17 }, rotation: 0 }] : [],
     boundary: { ...draft.manualLayout!.boundary, assignments: assigned ? ports.map((referenceNode, index) => ({ referenceNode,
       side: shape === "straight" || index === 0 ? "base" : shape === "corner" || index === 1 ? "left" : "right" })) : [] } } };
   return { ...current, manualLayout: { ...current.manualLayout!, preparation: await prepareManualLayout(execution.workspace.registry, current) } };
@@ -72,7 +72,7 @@ async function buildAndVerify(request: BlueprintPlannerRequest) {
   if (manual.boundary.assignments.length) {
     const seed = reloaded.seed!;
     const bad = { ...seed, network: { ...seed.network, nodes: seed.network.nodes.map(node => node.manualBoundaryReference
-      ? { ...node, entity: { ...node.entity, definitionId: manual.placements[0]!.referenceNode.definitionId } } : node) } };
+      ? { ...node, entity: { ...node.entity, definitionId: manual.preparation.nodes.find(node => node.purpose === "production")!.definitionId } } : node) } };
     expect(() => restorePlannerSeed(execution.workspace.registry, request, bad)).toThrow();
   }
   return { candidate, docks };
@@ -111,8 +111,8 @@ it.each([false, true])("直线右边且未指定口位，自由旋转%s：非默
 }, 30_000);
 
 
-it("非南直线full-side：真实Host创建/调度、导入保持世界南baseSide及独立方向", async () => {
-  const base = await requestFor("straight", { base: "right" });
+it.each([false, true])("非南直线full-side：真实Host逐口选边、导入及恢复保持世界南baseSide（有组=%s）", async placed => {
+  const base = await requestFor("straight", { base: "right" }, false, true, false, placed);
   const draft = { ...base, options: { ...base.options, warehousePortPlacement: "full-side" as const,
     initialArea: 672, stopAfterFirstSolution: true } };
   const request = { ...draft, manualLayout: { ...draft.manualLayout!, preparation: await prepareManualLayout(execution.workspace.registry, draft) } };
@@ -138,7 +138,14 @@ it("非南直线full-side：真实Host创建/调度、导入保持世界南baseS
     const candidate = checkpoint.best!.candidate;
     expect(candidate.search.outline.baseSide).toBe(2);
     expect(candidate.metrics.width).toBe(24);
-    expect(measure(candidate).every(d => d.edge === "right")).toBe(true);
+    expect(Boolean(candidate.manualTransform)).toBe(placed);
+    expect(Boolean(candidate.seed?.network.manualTransform)).toBe(placed);
+    const docks = measure(candidate);
+    expect(docks.length).toBeGreaterThan(0);
+    expect(docks.every(dock => dock.edge === "right")).toBe(true);
+    for (const { referenceNode } of request.manualLayout.boundary.assignments) {
+      expect(docks.find(dock => dock.id === referenceNode.id)?.edge).toBe("right");
+    }
     const report = await execution.simulation.actions.runBlueprint(candidate.execution);
     expect(meetsProductionTargets(request, report)).toBe(true);
     const point = exported.checkpoint as PlannerCheckpoint;
@@ -152,8 +159,9 @@ it("非南直线full-side：真实Host创建/调度、导入保持世界南baseS
     expect(importedFile.request.manualLayout!.boundary.busEdges).toEqual({ base: "right" });
     const restored = importedFile.checkpoint as { best: { candidate: PlannerCandidate } | null };
     expect(restored.best).not.toBeNull();
-    expect(measure(restored.best!.candidate).every(d => d.edge === "right")).toBe(true);
-    expect(() => restorePlannerSeed(execution.workspace.registry, importedFile.request as BlueprintPlannerRequest, restored.best!.candidate.seed!)).not.toThrow();
+    expect(measure(restored.best!.candidate)).toEqual(docks);
+    const seed = restorePlannerSeed(execution.workspace.registry, importedFile.request as BlueprintPlannerRequest, restored.best!.candidate.seed!);
+    expect(Boolean(seed.network.manualTransform)).toBe(placed);
   } finally { host.dispose(); await host.whenSettled(); }
 }, 90_000);
 
@@ -161,6 +169,10 @@ it("默认边配置规范化等价，U形交换左右角色被拒绝", async () 
   const explicit = await requestFor("straight", { base: "bottom" });
   const omitted = { ...explicit, manualLayout: { ...explicit.manualLayout!, boundary: { ...explicit.manualLayout!.boundary, busEdges: undefined } } };
   expect(plannerRequestKey(explicit)).toBe(plannerRequestKey(omitted));
+  const corner = await requestFor("corner", { base: "bottom", left: "left" });
+  const unassignedCorner = { ...corner, manualLayout: { ...corner.manualLayout!,
+    boundary: { ...corner.manualLayout!.boundary, busEdges: undefined } } };
+  expect(plannerRequestKey(corner)).not.toBe(plannerRequestKey(unassignedCorner));
   const u = await requestFor("u-shaped", { base: "top" });
   const invalid = { ...u, manualLayout: { ...u.manualLayout!, boundary: { ...u.manualLayout!.boundary,
     busEdges: { base: "top" as const, left: "right" as const, right: "left" as const } } } };

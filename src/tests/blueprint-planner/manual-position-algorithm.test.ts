@@ -10,6 +10,7 @@ import { createBlueprintPlannerHost, type PlannerHostOptions } from "@/blueprint
 import type { PlannerCheckpoint } from "@/blueprint-planner/task-checkpoint";
 import { plannerRequestKey, type PlannerSearchSeed } from "@/blueprint-planner/search-seed";
 import type { PlannerCandidate } from "@/blueprint-planner/candidate";
+import { PlannerCandidateError } from "@/blueprint-planner/model";
 import { resolveEntityGridRect } from "@/shared/geometry/power-range";
 import { transformManualPlacement } from "@/shared/geometry/manual-layout-transform";
 import { PlannerBatchSession } from "@/scripts/eda/planner-runner";
@@ -180,19 +181,39 @@ it("L形忽略极小历史最短边，侧边24允许底边26", async () => {
 
 
 const HOST_EVALUATIONS = 20_000;
-async function runActualHost(request: BlueprintPlannerRequest, expected: "success" | "budget-exhausted" = "success", restored?: BlueprintPlannerTaskFile) {
+async function runActualHost(request: BlueprintPlannerRequest, expected: "success" | "no-frame" | "preparation-retry" | "mixed-frames" = "success",
+  restored?: BlueprintPlannerTaskFile) {
   const execution = new PlannerBatchSession();
   const persisted = new Map<string, BlueprintPlannerTaskFile>(restored ? [[restored.taskId, structuredClone(restored)]] : []);
-  const trace: { outline: unknown; offered: number; actual?: number; error?: string }[] = [];
+  const trace: { outline: unknown; offered: number; actual?: number; error?: string; outlineInfeasible?: true; preparationRejected?: boolean }[] = [];
   const worker: NonNullable<PlannerHostOptions["worker"]> = {
     build: async (input, variant, budgetMs, evaluations, signal, update, seed, continuationStep, maximumArea, targetOutline, originSeed, sessionKey, attemptStrategy) => {
       const entry: typeof trace[number] = { outline: targetOutline, offered: evaluations }; trace.push(entry);
       try {
+        if (expected === "no-frame" && trace.length > 1) {
+          // 目录只有一个外框。如果宿主重复派发，先停止工单，让下方唯一派发的断言报告错误。
+          host.actions.cancel(id!);
+          throw new Error("已证伪的唯一外框不应再次派发");
+        }
+        if (expected === "preparation-retry" && trace.length === 1) {
+          throw new PlannerCandidateError("测试注入：该次候选初排暂时失败", {
+            seed: variant, evaluationLimit: evaluations, evaluations: 0, acceptedMoves: 0, routingAttempts: 0,
+            initialWireLength: 0, finalWireLength: 0, outline: targetOutline!, preparationRejected: true,
+          });
+        }
         const candidate = await execution.planner.build(input, variant, budgetMs,
           { maxEvaluations: evaluations, seed, continuationStep, maximumArea, targetOutline, originSeed, sessionKey, attemptStrategy }, update, signal);
         entry.actual = candidate.search.evaluations;
         return candidate;
-      } catch (error) { entry.error = error instanceof Error ? error.message : String(error); throw error; }
+      } catch (error) {
+        entry.error = error instanceof Error ? error.message : String(error);
+        if (error instanceof PlannerCandidateError) {
+          entry.actual = error.search?.evaluations;
+          entry.outlineInfeasible = error.search?.outlineInfeasible;
+          entry.preparationRejected = error.search?.preparationRejected;
+        }
+        throw error;
+      }
     }, dispose: () => { void execution.planner.dispose(); },
   };
   const host = createBlueprintPlannerHost(execution.workspace, { gpuLayout: false, worker,
@@ -211,7 +232,8 @@ async function runActualHost(request: BlueprintPlannerRequest, expected: "succes
       expect(file.progress.validatedCandidateCount).toBeGreaterThan(restored.progress.validatedCandidateCount);
       expect(point.best!.candidate.metrics.area).toBeLessThan((restored.checkpoint as PlannerCheckpoint).best!.candidate.metrics.area);
     }
-    expect(point.evaluations, JSON.stringify(trace)).toBeGreaterThan(0);
+    // AI-CORRECTION 2026-11-29：有严格几何反证的外框无需提案，只有实际可搜索的正例要求消费预算。
+    // Original assertion: expect(point.evaluations, JSON.stringify(trace)).toBeGreaterThan(0);
     // AI-REMOVED 2026-11-20:
     // Reason: 默认首解面积168只尝试24×7，不能把既有固定面积启发式限制当作任意预算必产解承诺。
     // Trigger: 主代理批准分别验证默认正常结算与显式初始面积576真实产解。
@@ -224,7 +246,20 @@ async function runActualHost(request: BlueprintPlannerRequest, expected: "succes
     // assertPlannerWarehousePorts(execution.workspace.registry, request, point.best!.candidate);
     // expect(meetsProductionTargets(request, point.best!.report)).toBe(true);
     // if (request.manualLayout!.boundary.position) expect(measureFinal(request, point.best!.candidate).baseGap).toBe(3);
-    if (expected === "success") {
+    if (expected !== "no-frame") {
+      expect(point.evaluations, JSON.stringify(trace)).toBeGreaterThan(0);
+      if (expected === "preparation-retry") {
+        expect(trace[0]).toMatchObject({ outline: { width: 24, height: 24, baseSide: 2 }, actual: 0, preparationRejected: true });
+        expect(trace[0]?.outlineInfeasible).toBeUndefined();
+        const success = trace.slice(1).find(entry => !entry.error && (entry.actual ?? 0) > 0);
+        expect(success?.outline).toEqual(trace[0]?.outline);
+      }
+      if (expected === "mixed-frames") {
+        const rejected = trace.findIndex(entry => entry.outlineInfeasible && entry.actual === 0);
+        const solved = trace.findIndex(entry => !entry.error && (entry.actual ?? 0) > 0);
+        expect(rejected).toBeGreaterThanOrEqual(0);
+        expect(solved).toBeGreaterThan(rejected);
+      }
       expect(file.progress.validatedCandidateCount, JSON.stringify({ progress: file.progress, trace })).toBeGreaterThan(0);
       expect(point.best).not.toBeNull(); expect(host.queries.getResult(id)).not.toBeNull();
       assertPlannerWarehousePorts(execution.workspace.registry, request, point.best!.candidate);
@@ -255,10 +290,27 @@ async function runActualHost(request: BlueprintPlannerRequest, expected: "succes
       expect(measured.width).toBeLessThanOrEqual(request.options.dimensionLimits!.maxBaseLength!);
       expect(measured.depth).toBeLessThanOrEqual(request.options.dimensionLimits!.maxSideLength!);
     } else {
-      expect(file.progress.status).toBe("waiting"); expect(file.progress.validatedCandidateCount).toBe(0);
+      expect(file.progress).toMatchObject({ status: "waiting", initialArea: 96, evaluatedProposals: 0, roundEvaluatedProposals: 0,
+        activeWorkerCount: 0, candidateCount: 1, validatedCandidateCount: 0 });
+      expect(host.state.activeTaskId).toBeNull();
       expect(point.best).toBeNull(); expect(host.queries.getResult(id)).toBeNull();
-      expect(point.evaluations + (point.unspentEvaluations ?? 0)).toBe(HOST_EVALUATIONS);
-      expect(trace.map(entry => entry.outline)).toEqual(Array.from({ length: 4 }, () => ({ width: 24, height: 7, baseSide: 2 })));
+      expect(point).toMatchObject({ evaluations: 0, unspentEvaluations: HOST_EVALUATIONS, attempt: 1 });
+      expect(point.parallel?.dimensionSchedule?.targetArea).toBe(96);
+      const outlines = point.parallel!.shards.flatMap(shard => shard.dimensions ?? []);
+      expect(new Set(outlines.map(({ width, height, baseSide }) => `${width}/${height}/${baseSide}`))).toEqual(new Set(["24/4/2"]));
+      expect(execution.planner.threadId).toBeGreaterThan(0);
+      expect(trace).toEqual([expect.objectContaining({ outline: { width: 24, height: 4, baseSide: 2 }, actual: 0, outlineInfeasible: true,
+        error: expect.stringContaining("无法放入") })]);
+      expect(point.branches?.selections).toHaveLength(1);
+      expect(point.branches?.selections[0]).toMatchObject({ used: 0, closed: true, observation: { outcomes: { failed: 1 } } });
+      // AI-REMOVED 2026-11-29:
+      // Reason: 组跨度不再抬高公共初始面积，24×4 的完整位姿域为空。
+      // Trigger: 普通与高级自动规划共用尺寸目录。Evidence: 真实 CPU Worker 几何反证及零评估结算。
+      // Replacement: 上方唯一外框只派发一次、保留全部预算且无候选的断言。
+      // Risk: Low。Human Review: Required。
+      // Original code:
+      // expect(point.evaluations + (point.unspentEvaluations ?? 0)).toBe(HOST_EVALUATIONS);
+      // expect(trace.map(entry => entry.outline)).toEqual(Array.from({ length: 4 }, () => ({ width: 24, height: 7, baseSide: 2 })));
     }
     expect(persisted.has(id)).toBe(true);
     return structuredClone(file);
@@ -268,19 +320,39 @@ async function runActualHost(request: BlueprintPlannerRequest, expected: "succes
     const mode = position ? position.left === null ? position.right === null ? "bottom" : "right" : position.right === null ? "left" : "both" : `relative-${manual.orientation}`;
     const file = id ? host.queries.exportTask(id) : null;
     const best = (file?.checkpoint as PlannerCheckpoint | undefined)?.best;
-    await writeFile(resolve(evidenceDirectory, `host-${restored ? "restored-" : ""}${request.options.initialArea ?? "default"}-${mode}-${manual.boundary.rotation}-${request.options.warehouseBus}.json`),
+    const extra = expected === "preparation-retry" || expected === "mixed-frames" ? `-${expected}` : "";
+    await writeFile(resolve(evidenceDirectory, `host-${restored ? "restored-" : ""}${request.options.initialArea ?? "default"}-${mode}-${manual.boundary.rotation}-${request.options.warehouseBus}${extra}.json`),
       JSON.stringify({ request, trace, file, measured: best ? measureFinal(request, best.candidate) : null }, null, 2));
     host.dispose(); await host.whenSettled(); await execution.dispose();
   }
 }
 
 // AI-CORRECTION 2026-11-20：原Host代表默认面积未产解已留证；本例明确检验正常结算，不宣称已修复默认启发式。
-it("Host默认面积：both/0真实执行四批后无成果，正常结算且预算守恒", async () => {
-  await runActualHost(await makeRequest("both", 0), "budget-exhausted");
+// AI-CORRECTION 2026-11-29：初始面积沿用公共 A96；唯一外框被证明不可放置后立即归还预算。
+// Original code: it("Host默认面积：both/0真实执行四批后无成果，正常结算且预算守恒", async () => {
+//   await runActualHost(await makeRequest("both", 0), "budget-exhausted");
+// }, 90_000);
+it("Host默认面积：真实 Worker 证明 24×4 无法容纳组后正常结算，原预算完整保留", async () => {
+  await runActualHost(await makeRequest("both", 0), "no-frame");
 }, 90_000);
 it("Host显式面积代表：both/0初始面积576真实启动并得到成果", async () => {
   const request = await makeRequest("both", 0);
   await runActualHost({ ...request, options: { ...request.options, initialArea: 576 } });
+}, 90_000);
+
+it("同一可行外框首个候选暂时初排失败后仍允许真实 Worker 继续产解", async () => {
+  const request = await makeRequest("both", 0);
+  await runActualHost({ ...request, options: { ...request.options, initialArea: 576, stopAfterFirstSolution: true } }, "preparation-retry");
+}, 90_000);
+
+it("目录兼有不可放和可放外框时，拒绝前者后仍继续真实规划", async () => {
+  const request = await makeRequest("left", 0);
+  const manual = request.manualLayout!;
+  // 设备左侧保留 20 格，使 24×24 不能放下组，但同面积目录的 26×22 仍可真实产解。
+  await runActualHost({ ...request, options: { ...request.options, initialArea: 576, stopAfterFirstSolution: true,
+    dimensionLimits: { maxBaseLength: 30, maxSideLength: 24 } },
+    manualLayout: { ...manual, boundary: { ...manual.boundary, position: { ...manual.boundary.position!, left: -11 } } } },
+  "mixed-frames");
 }, 90_000);
 
 

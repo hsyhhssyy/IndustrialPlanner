@@ -2,6 +2,7 @@ import type { CompactLayoutSearch } from "./compact-layout";
 import type { PartitionLayoutSearch } from "./partition-layout";
 import type { PlannerNetwork, PlannerWire } from "./model";
 import type { PlannerSearchSeed } from "./search-seed";
+import type { PlannerSupplyExchangeProgress } from "./equal-supply-exchange";
 
 export interface PlannerSearchSession {
   readonly fingerprint: string;
@@ -13,6 +14,7 @@ export interface PlannerSearchSession {
     readonly variant: number;
     readonly circulationLimits: Array<{ edges: number[]; inventory: number; processing: number }>;
     reusableRoutes: PlannerSearchSeed["routes"];
+    supplyExchange?: PlannerSupplyExchangeProgress;
   };
 }
 

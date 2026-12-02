@@ -65,6 +65,9 @@ export class PlannerCandidateError extends Error {
   // AI-CORRECTION 2026-10-29：partialSeed 用于未完成单元的具体设备与连接恢复；只作未验收状态保存。
   constructor(message: string, readonly search?: PlannerSearchStatistics, readonly partialSeed?: PlannerSearchSeed) { super(message); }
 }
+
+/** 首次摆位已判定当前固定外框的所有合法姿态都不可用。 */
+export class PlannerOutlineInfeasibleError extends PlannerCandidateError {}
 export class PlanningBudgetExhausted extends Error {}
 /** 无法启动执行通道，属于运行环境故障；不代表生产请求或候选不可行。 */
 export class PlannerWorkerUnavailableError extends Error {}

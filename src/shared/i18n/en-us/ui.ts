@@ -58,7 +58,7 @@ const UI: Record<string, string> = {
     "eda.manual.selectedBaseDistance": "Selected device clearance (cells)",
     "eda.manual.singleSide": "Fixed side",
     "eda.manual.sidePosition.single": "One side",
-    "eda.wizard.manual-options": "Manual intervention",
+    "eda.wizard.manual-options": "Advanced mode",
     "eda.manual.boundaryInactive": "Position constraints are inactive. Keep orientation and choose a base direction.",
     "eda.manual.boundaryConflict": "The fixed width conflicts with the configured dimension limit.",
     "eda.manual.lockBoundary": "Lock boundary position",
@@ -156,10 +156,10 @@ const UI: Record<string, string> = {
     // AI-REMOVED 2026-11-13: 用户取消节点标记；Evidence: 人工条目已移除 badge。
     // Replacement: None；Risk: Low；Human Review: Required；Original code:
     // "eda.manual.node": "Node {number}",
-    "eda.manual.preview.title": "Manual placement preview",
+    "eda.manual.preview.title": "Placement rule preview",
     // AI-CORRECTION 2026-11-21：预览文案按网格和实际绑定职责订正。
     // Original wording: "eda.manual.preview.disabled": "With manual placement off, the planner places all devices automatically.",
-    "eda.manual.preview.disabled": "With manual placement off, the planner follows the layout dimensions and places all devices automatically.",
+    "eda.manual.preview.disabled": "The planner places all devices automatically using the current layout settings.",
     // AI-CORRECTION 2026-11-21：预览文案按网格和实际绑定职责订正。
     // Original wording: "eda.manual.preview.example": "Example: two devices; not your current layout or actual dimensions.",
     "eda.manual.preview.example": "Example placement of two devices · one cell per grid interval",
@@ -267,7 +267,7 @@ const UI: Record<string, string> = {
     "eda.wizard.previous": "Previous",
     "eda.wizard.next": "Next",
     "eda.wizard.taskActions": "Task actions",
-    "eda.wizard.manualPreset": "Place preset buildings manually",
+    "eda.wizard.manualPreset": "Enable advanced mode",
     "eda.wizard.planSummary": "Production plan",
     "eda.wizard.layoutSummary": "Layout constraints",
     "eda.wizard.automaticPlacement": "Automatic placement",

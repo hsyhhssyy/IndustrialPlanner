@@ -55,7 +55,10 @@ import { createRecipeNode } from "./production-network";
 
 import { restrictPort } from "./wiring";
 import type { PlannerSearchOptions } from "./search-types";
-import { bindManualPosition, frozenManualTopology } from "./manual-constraints";
+// AI-REMOVED 2026-11-29: Reason: 所有摆位在初排前已经绑定。Trigger: 后生成源汇须复用已预留成员。Risk: Low。Human Review: Required。
+// Evidence: 生产准备登记了源汇占地。Replacement: PlannerPlacement.claimManualNode。
+// Original code: import { bindManualPosition, frozenManualTopology } from "./manual-constraints";
+import { frozenManualTopology, manualNodeView } from "./manual-constraints";
 
 /** 第三档已确认源汇数量、负荷和连接职责；初排位置不能重新定义这些分组。 */
 function frozenTerminalDeliveries(network: PlannerNetwork, direction: "supply" | "output", itemId: string, rate: number) {
@@ -79,28 +82,96 @@ function frozenTerminalDeliveries(network: PlannerNetwork, direction: "supply" |
 }
 
 /** 已摆源汇可以采用比默认聚类更细的分组；只分配当前需求，余量仍由普通设施补齐。 */
-function placedTerminalDeliveries(registry: RegistryContract, network: PlannerNetwork, direction: "supply" | "output",
-  itemId: string, rate: number, definitions: readonly string[], capacity: number) {
+// AI-CORRECTION 2026-11-29：物理边口分派可限定源汇职责；单独摆位只在候选现有源汇中匹配实例。
+function assignedBoundaryDeliveries(registry: RegistryContract, network: PlannerNetwork, direction: "supply" | "output",
+  itemId: string, rate: number, definitions: readonly string[], capacity: number, placed: readonly BlueprintPlannerManualNode[] = []) {
   const manual = network.request.manualLayout;
   if (!manual?.enabled) return null;
-  const references = [...manual.placements, ...manual.boundary.assignments].map(entry => entry.referenceNode)
+  // AI-REMOVED 2026-11-29: Reason: 仅预摆坐标不可重写公共候选的装箱、分流或源汇数量。Trigger: 同一自动组合目录。
+  // Evidence: 旧分组把预摆终端的预览负荷当成当前候选需求。Replacement: 只读取显式边口分派。Risk: Low。Human Review: Required。
+  // Original code: const references = [...manual.placements, ...manual.boundary.assignments].map(entry => entry.referenceNode)
+  const bound = manual.boundary.assignments.map(entry => entry.referenceNode);
+  // AI-CORRECTION 2026-11-30：候选先使用公共分组；只有现有分组无法容纳所有已摆端口时才按占地补充分配。
+  bound.push(...placed);
+  if (network.preparingManual) {
+    // 编辑预览验证已选设备对应的真实供需，正式候选仍使用领取的自动供排分组。
+    bound.push(...manual.placements.map(entry => entry.referenceNode));
+    if (manual.mode === "topology") bound.push(...manual.preparation.nodes);
+  }
+  const references = [...new Map(bound.map(reference => [reference.id, reference])).values()]
     .filter(node => node.recipeId === null && definitions.includes(node.definitionId)
       && (direction === "supply" ? node.purpose === "supply" : node.purpose === "product" || node.purpose === "byproduct")
       && (direction === "supply" ? node.outputs : node.inputs).length === 1
       && (direction === "supply" ? node.outputs : node.inputs)[0]!.itemId === itemId);
   if (!references.length) return null;
+  const exactRates = new Set(manual.boundary.assignments.map(entry => entry.referenceNode.id));
+  const reserved = new Set(placed.filter(entry => !exactRates.has(entry.id)).map(entry => entry.id));
+  const capacityOf = (reference: BlueprintPlannerManualNode) => {
+    const node = createPlainNode(registry, reference.definitionId, reference.id, direction === "supply" ? "supply" : "product");
+    const lanes = getPlannerPorts(registry, node.entity, node.definition, direction === "supply" ? "output" : "input", itemId).length;
+    return lanes * transportCapacity(itemLogisticsKind(registry, itemId));
+  };
+  const requested = (reference: BlueprintPlannerManualNode) => (direction === "supply" ? reference.outputs : reference.inputs)[0]!.perMinute;
+  const fixedRate = references.filter(reference => !reserved.has(reference.id)).reduce((sum, reference) => sum + requested(reference), 0);
+  const reservedRate = references.filter(reference => reserved.has(reference.id)).reduce((sum, reference) =>
+    sum + Math.min(requested(reference), capacityOf(reference)), 0);
+  const scale = reservedRate > 0 ? Math.min(1, (rate - fixedRate) / reservedRate) : 1;
   const deliveries: Array<{ perMinute: number; reference?: BlueprintPlannerManualNode }> = references.map(reference => ({
-    reference, perMinute: (direction === "supply" ? reference.outputs : reference.inputs)[0]!.perMinute,
+    reference, perMinute: reserved.has(reference.id) ? Math.min(requested(reference), capacityOf(reference)) * scale : requested(reference),
   }));
   const assigned = deliveries.reduce((sum, delivery) => sum + delivery.perMinute, 0);
   // 旧清单的负荷失效时沿用重新准备与冲突标红，不用增加供料或产出满足过期引用。
-  if (assigned > rate + 1e-6 || deliveries.some(delivery => {
-    const node = createPlainNode(registry, delivery.reference!.definitionId, delivery.reference!.id, direction === "supply" ? "supply" : "product");
-    const lanes = getPlannerPorts(registry, node.entity, node.definition, direction === "supply" ? "output" : "input", itemId).length;
-    return delivery.perMinute <= 1e-6 || delivery.perMinute > lanes * transportCapacity(itemLogisticsKind(registry, itemId)) + 1e-6;
-  })) return null;
+  // AI-REMOVED 2026-11-30:
+  // Reason: 预摆端口缩放和校验共用 capacityOf。
+  // Trigger: 正式负荷变化，预览每口流量只能指导分配。
+  // Evidence: 北侧样本既有源汇数量多于共享分组。Replacement: 下方容量校验。
+  // Risk: Low。Human Review: Required。
+  // Original code:
+  // if (assigned > rate + 1e-6 || deliveries.some(delivery => {
+  //   const node = createPlainNode(registry, delivery.reference!.definitionId, delivery.reference!.id, direction === "supply" ? "supply" : "product");
+  //   const lanes = getPlannerPorts(registry, node.entity, node.definition, direction === "supply" ? "output" : "input", itemId).length;
+  //   return delivery.perMinute <= 1e-6 || delivery.perMinute > lanes * transportCapacity(itemLogisticsKind(registry, itemId)) + 1e-6;
+  // })) return null;
+  if (assigned > rate + 1e-6 || deliveries.some(delivery => delivery.perMinute <= 1e-6
+    || delivery.perMinute > capacityOf(delivery.reference!) + 1e-6)) return null;
   for (let remaining = rate - assigned; remaining > 1e-6; remaining -= capacity) deliveries.push({ perMinute: Math.min(remaining, capacity) });
   return deliveries;
+}
+
+type TerminalDelivery = {
+  perMinute: number;
+  reference?: BlueprintPlannerManualNode;
+  consumer?: PlannerNode;
+  producer?: PlannerNode;
+  storageGroupIds?: readonly string[];
+  targets?: PlannerNode["supplyTargets"];
+};
+
+/** 优先让已摆设备承担本候选已生成的职责，必要时才细分供排。 */
+function bindPlacedTerminalDeliveries(
+  registry: RegistryContract, network: PlannerNetwork, placement: PlannerPlacement, direction: "supply" | "output", itemId: string, rate: number,
+  definitions: readonly string[], capacity: number, deliveries: readonly TerminalDelivery[], definitionOf: (delivery: TerminalDelivery) => string,
+): readonly TerminalDelivery[] {
+  const manual = network.request.manualLayout;
+  if (!manual?.enabled || network.preparingManual || frozenManualTopology(network)) return deliveries;
+  const reserved = [...placement.manualReservations()].filter(node => node.manualPlacement && !node.manualBoundaryReference).map(manualNodeView);
+  const pinned = assignedBoundaryDeliveries(registry, network, direction, itemId, rate, definitions, capacity, reserved);
+  if (!pinned) return deliveries;
+  const assigned = new Set(deliveries.flatMap(delivery => delivery.reference ? [delivery.reference.id] : []));
+  const byReference = new Map<TerminalDelivery, BlueprintPlannerManualNode>();
+  for (const { reference, perMinute } of pinned) {
+    if (!reference || assigned.has(reference.id)) continue;
+    const suitable = deliveries.filter(delivery => !delivery.reference && !byReference.has(delivery)
+      && definitionOf(delivery) === reference.definitionId);
+    const best = suitable.reduce<TerminalDelivery | undefined>((current, delivery) => current === undefined
+      || Math.abs(delivery.perMinute - perMinute) < Math.abs(current.perMinute - perMinute) ? delivery : current, undefined);
+    if (!best) return pinned;
+    byReference.set(best, reference);
+  }
+  return deliveries.map(delivery => {
+    const reference = byReference.get(delivery);
+    return reference ? { ...delivery, reference } : delivery;
+  });
 }
 
 export function materialBalance(network: PlannerNetwork): Map<string, number> {
@@ -135,7 +206,7 @@ export function plannerStashPackingAlternatives(registry: RegistryContract, netw
   const lanes = getPlannerPorts(registry, template.entity, template.definition, "input", itemId).length;
   const capacity = transportCapacity(LOGISTICS_KIND.belt);
   if (!lanes || frozenTerminalDeliveries(network, "output", itemId, rate)
-    || placedTerminalDeliveries(registry, network, "output", itemId, rate, ["storager_1"], lanes * capacity)) return 1;
+    || assignedBoundaryDeliveries(registry, network, "output", itemId, rate, ["storager_1"], lanes * capacity)) return 1;
   const required = Math.max(1, Math.ceil(rate / capacity - 1e-6));
   return required - Math.ceil(required / lanes) + 1;
 }
@@ -224,25 +295,33 @@ export function addTerminals(registry: RegistryContract, network: PlannerNetwork
       demands.filter(demand => group.targets.some(target => target.entityId === demand.node.entity.id && target.storageGroupIds === demand.input.storageGroupIds))
         .map(demand => ({ node: demand.node, perMinute: demand.input.perMinute, storageGroupIds: demand.input.storageGroupIds })), supplyGroupSize))
       : [{ rate: flow.perMinute, targets: undefined }];
+    const supplyDefinitions = mode === "conduit" ? ["udpipe_unloader_1", "udpipe_unloader_2"] : mode === "warehouse" ? ["unloader_1"] : [];
     const confirmed = frozenTerminalDeliveries(network, "supply", flow.itemId, flow.perMinute)
-      ?? placedTerminalDeliveries(registry, network, "supply", flow.itemId, flow.perMinute,
-        mode === "conduit" ? ["udpipe_unloader_1", "udpipe_unloader_2"] : mode === "warehouse" ? ["unloader_1"] : [], facilityCapacity);
+      ?? assignedBoundaryDeliveries(registry, network, "supply", flow.itemId, flow.perMinute, supplyDefinitions, facilityCapacity);
     if (confirmed) deliveries.push(...confirmed);
     else for (const group of groups) for (let remaining = group.rate; remaining > 1e-6; remaining -= facilityCapacity) {
       deliveries.push({ perMinute: Math.min(facilityCapacity, remaining), targets: group.targets });
     }
-    for (const delivery of deliveries) {
+    // 原分组决定自由端口规格；已摆端口仅在等价职责可用时接入该分组。
+    const supplyDefinition = (delivery: TerminalDelivery) => delivery.reference?.definitionId
+      ?? (mode === "external" ? registry.queries.resolveLogisticsDefinitionId(kind, "straight")
+        : mode === "warehouse" ? "unloader_1" : delivery.perMinute > transportCapacity(kind)
+          || (compact && conduitTopology === "local" && (delivery.targets?.length ?? 0) > 1) ? "udpipe_unloader_2" : "udpipe_unloader_1");
+    for (const delivery of bindPlacedTerminalDeliveries(registry, network, placement, "supply", flow.itemId, flow.perMinute,
+      supplyDefinitions, facilityCapacity, deliveries, supplyDefinition)) {
       const rate = delivery.perMinute;
-      const definitionId = delivery.reference?.definitionId ?? (mode === "external" ? registry.queries.resolveLogisticsDefinitionId(kind, "straight")
-        : mode === "warehouse" ? "unloader_1" : rate > transportCapacity(kind) || (compact && conduitTopology === "local" && (delivery.targets?.length ?? 0) > 1)
-          ? "udpipe_unloader_2" : "udpipe_unloader_1");
+      const definitionId = supplyDefinition(delivery);
       const base = { ...createPlainNode(registry, definitionId, delivery.reference?.id ?? `eda-source-${network.nodes.length}`, "supply"), supplyTargets: delivery.targets };
       const node: PlannerNode = mode === "external" ? { ...base, external: true } : delivery.consumer === undefined ? base
         : { ...base, supplyTarget: { entityId: delivery.consumer.entity.id, storageGroupIds: delivery.storageGroupIds } };
       node.outputs.push({ itemId: flow.itemId, perMinute: rate });
       network.nodes.push(node);
       // 2026-11-14：固定源汇在创建时登记，不能先接受自动初排的边距和朝向限制。
-      if (bindManualPosition(registry, network, node)) placement.reserve([node]);
+      // AI-CORRECTION 2026-11-29：源汇创建时认领之前预留的占地与实例身份。
+      // AI-REMOVED 2026-11-29: Reason: 同一物理口不可再登记一份占地。Trigger: 组先放。
+      // Evidence: 生产准备已预留源汇。Replacement: claimManualNode。Risk: Low。Human Review: Required。
+      // Original code: if (bindManualPosition(registry, network, node)) placement.reserve([node]);
+      placement.claimManualNode(node, "exact");
       if (mode === "warehouse") {
         const group = node.definition.storageSlotGroups[0]!;
         const slot = group.slots[0]!;
@@ -276,7 +355,7 @@ export function addTerminals(registry: RegistryContract, network: PlannerNetwork
         network.slotLinks.push({ ...link, id: `eda-warehouse-${network.slotLinks.length}` });
         node.entity.config["storageSlotGroups[0].slots[0].ignoreStock"] = true;
         const peers = delivery.targets?.map(target => network.nodes.find(peer => peer.entity.id === target.entityId)!) ?? [];
-        if (!node.manualPlacement) placement.placeAnywhere(node, 0, delivery.consumer?.entity.position ?? terminalGroupCenter(peers));
+        if (!node.manualPlacement) placement.placeAnywhere(node, 0, delivery.consumer?.entity.position ?? terminalGroupCenter(peers), "exact");
       }
     }
   }
@@ -323,12 +402,12 @@ export function addTerminals(registry: RegistryContract, network: PlannerNetwork
       ? clusterTerminalDemands(network.nodes.flatMap(node => node.outputs.filter(output => output.itemId === itemId)
         .map(output => ({ node, perMinute: output.perMinute, storageGroupIds: output.storageGroupIds }))), fluidGroupSize)
       : [{ rate, targets: undefined }];
-    const confirmed = frozenTerminalDeliveries(network, "output", itemId, rate)
-      ?? placedTerminalDeliveries(registry, network, "output", itemId, rate,
-        externalOutput ? [] : definitionId === "udpipe_loader_1" ? ["udpipe_loader_1", "udpipe_loader_2"] : [definitionId],
-        definitionId === "storager_1" ? getPlannerPorts(registry,
+    const outputDefinitions = externalOutput ? [] : definitionId === "udpipe_loader_1" ? ["udpipe_loader_1", "udpipe_loader_2"] : [definitionId];
+    const terminalCapacity = definitionId === "storager_1" ? getPlannerPorts(registry,
           createPlainNode(registry, definitionId, "eda-output-capacity", "product").entity,
-          registry.queries.findEntityDefinition(definitionId)!, "input", itemId).length * outputCapacity : outputCapacity);
+          registry.queries.findEntityDefinition(definitionId)!, "input", itemId).length * outputCapacity : outputCapacity;
+    const confirmed = frozenTerminalDeliveries(network, "output", itemId, rate)
+      ?? assignedBoundaryDeliveries(registry, network, "output", itemId, rate, outputDefinitions, terminalCapacity);
     if (confirmed) deliveries.push(...confirmed);
     else if (definitionId === "storager_1") {
       const template = createPlainNode(registry, definitionId, "eda-output-capacity", "product");
@@ -357,9 +436,11 @@ export function addTerminals(registry: RegistryContract, network: PlannerNetwork
         deliveries.push({ perMinute: Math.min(outputCapacity, remaining), targets: group.targets });
       }
     }
-    for (const delivery of deliveries) {
-      const base = { ...createPlainNode(registry, delivery.reference?.definitionId
-        ?? (definitionId === "udpipe_loader_1" && delivery.perMinute > transportCapacity(kind) ? "udpipe_loader_2" : definitionId),
+    const outputDefinition = (delivery: TerminalDelivery) => delivery.reference?.definitionId
+      ?? (definitionId === "udpipe_loader_1" && delivery.perMinute > transportCapacity(kind) ? "udpipe_loader_2" : definitionId);
+    for (const delivery of bindPlacedTerminalDeliveries(registry, network, placement, "output", itemId, rate,
+      outputDefinitions, terminalCapacity, deliveries, outputDefinition)) {
+      const base = { ...createPlainNode(registry, outputDefinition(delivery),
       delivery.reference?.id ?? `eda-output-${network.nodes.length}`, target ? "product" : "byproduct"), outputSources: delivery.targets };
       const node: PlannerNode = delivery.producer === undefined ? base : { ...base,
         outputSource: { entityId: delivery.producer.entity.id, storageGroupIds: delivery.storageGroupIds } };
@@ -395,9 +476,11 @@ export function addTerminals(registry: RegistryContract, network: PlannerNetwork
         }
       }
       network.nodes.push(node);
-      if (bindManualPosition(registry, network, node)) placement.reserve([node]);
-      else if (definitionId !== "loader_1" && !externalOutput) placement.placeAnywhere(node, 0, delivery.producer?.entity.position
-        ?? terminalGroupCenter(delivery.targets?.map(target => network.nodes.find(peer => peer.entity.id === target.entityId)!) ?? []));
+      // AI-REMOVED 2026-11-29: Reason: 同一物理口不可再登记一份占地。Trigger: 组先放。
+      // Evidence: 生产准备已预留源汇。Replacement: claimManualNode。Risk: Low。Human Review: Required。
+      // Original code: if (bindManualPosition(registry, network, node)) placement.reserve([node]);
+      if (!placement.claimManualNode(node, "exact") && definitionId !== "loader_1" && !externalOutput) placement.placeAnywhere(node, 0, delivery.producer?.entity.position
+        ?? terminalGroupCenter(delivery.targets?.map(target => network.nodes.find(peer => peer.entity.id === target.entityId)!) ?? []), "exact");
     }
   }
 // AI-REMOVED 2026-10-05:

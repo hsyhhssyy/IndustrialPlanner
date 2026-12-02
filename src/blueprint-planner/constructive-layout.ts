@@ -1,9 +1,10 @@
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import type { GridPoint, GridRotation } from "@/domain/shared/grid";
 import { areGridRectsContaining, areGridRectsIntersecting, resolveEntityGridRect, resolveGasDiffusionRangeGridRect } from "@/shared/geometry/power-range";
-import { allowsPlannerOverlap, getPlannerPorts, ROTATIONS, type PlannerPort } from "./geometry";
+import { allowsPlannerOverlap, getPlannerPorts, opposite, ROTATIONS, type PlannerPort } from "./geometry";
 import type { PlannerNetwork, PlannerWire } from "./model";
 import { PlannerBoundary } from "./boundary";
+import { ManualPlacementGroup } from "./manual-placement-group";
 import { PlannerRandom, plannerRandomSeed } from "./search-random";
 
 export interface PlannerPose extends GridPoint { readonly rotation: GridRotation; }
@@ -41,7 +42,18 @@ export function* compactLayoutProposals(registry: RegistryContract, network: Pla
 //   const fixed = new Set(network.nodes.flatMap((node, index) => node.purpose === "bus" || node.external
 //     || node.definition.id === "unloader_1" || node.definition.id === "loader_1" ? [index] : []));
   const boundary = new PlannerBoundary(registry, network, outline);
-  const fixed = new Set(network.nodes.flatMap((node, index) => node.manualPlacement ? [index] : []));
+  const group = ManualPlacementGroup.create(registry, network, outline);
+  const rebuildGroup = rebuild && group?.movable && group.indices.every(index => rebuild.movable.includes(index)) ? group : undefined;
+  // AI-REMOVED 2026-11-29:
+  // Reason: 重建时被选中的手摆设备必须以整组重放。
+  // Trigger: 已手摆建筑参加同一候选的刚体搜索。
+  // Evidence: 此处以前无条件固定所有手摆成员。
+  // Replacement: 下方整组占地与重建选择。
+  // Risk: 构造失败时仍回到原布局；需要完整布局和布线复核。
+  // Human Review: Required
+  // Original code:
+  // const fixed = new Set(network.nodes.flatMap((node, index) => node.manualPlacement ? [index] : []));
+  const fixed = new Set(network.nodes.flatMap((node, index) => node.manualPlacement && !rebuildGroup?.has(index) ? [index] : []));
   if (rebuild) for (let index = 0; index < poses.length; index++) if (!rebuild.movable.includes(index)) fixed.add(index);
   const placed = new Set(fixed);
   const edges = wires.map((wire, index) => ({ wire, index, source: indices.get(wire.source.entityId)!, target: indices.get(wire.target.entityId)! }));
@@ -62,7 +74,132 @@ export function* compactLayoutProposals(registry: RegistryContract, network: Pla
     pipe: registry.queries.findEntityDefinition(registry.queries.resolveLogisticsDefinitionId("pipe", "straight"))! };
   const minimumX = 0;
   const minimumY = 0;
-  const remaining = network.nodes.map((_, index) => index).filter(index => !fixed.has(index));
+  // AI-REMOVED 2026-11-29:
+  // Reason: 单一覆盖位姿的校验无法准确判断手摆组所有实体及端口的实际占地。
+  // Trigger: 恢复和局部重建时必须整体摆放手摆建筑。
+  // Evidence: 原 override 入口只允许替换单个索引。
+  // Replacement: 下方 scorePlacement 使用当前候选的各实体真实位姿。
+  // Risk: 初排与重建共享裁判；端口和构造评分需人审。
+  // Human Review: Required
+  // Original code:
+  // const selected = new Set([...placed, index]);
+  // if (boundary.resolve(poses, selected, { index, pose }).violations) continue;
+  // const ownRect = rect(index, pose);
+  // if ([...placed].some(other => areGridRectsIntersecting(ownRect, rect(other)) && !allowsPlannerOverlap(registry, node.definition, network.nodes[other]!.definition))) continue;
+  // const range = node.definition.placementBehaviors.find(behavior => behavior.type === "no-near-same-entity");
+  // if (range?.type === "no-near-same-entity" && [...placed].some(other => network.nodes[other]!.definition.id === node.definition.id
+  // && areGridRectsIntersecting({ x: pose.x - range.range, y: pose.y - range.range, width: size.width + range.range * 2, height: size.height + range.range * 2 }, rect(other)))) continue;
+  // let valid = true, wireCost = 0;
+  // // AI-REMOVED 2026-10-05:
+  // // Reason: 存取线改为盒外边界，统一仓库口与外接入口布局。
+  // // Trigger: 用户确认外部存取线、最多连续面数及外接传送带互斥规则。
+  // // Evidence: 旧实现固定设施撑大包围盒并进入面积与导出。
+  // // Replacement: 上方边界校验共用 selected。
+  // // Risk: 旧搜索种子失效，按算法版本重置。
+  // // Human Review: Required
+  // // Original code:
+  // //         const selected = new Set([...placed, index]);
+  // const endpointOwners = new Map<string, number>();
+  // for (const edge of edges) {
+  // const source = port(edge.source, edge.wire.source, edge.source === index ? pose : poses[edge.source]!);
+  // const target = port(edge.target, edge.wire.target, edge.target === index ? pose : poses[edge.target]!);
+  // const direct = selected.has(edge.source) && selected.has(edge.target) && (edge.wire.minimumCells ?? 0) === 0
+  // && source.outside.x === target.cell.x && source.outside.y === target.cell.y && target.outside.x === source.cell.x && target.outside.y === source.cell.y
+  // && (registry.queries.isGeneralLogisticsDevice(network.nodes[edge.source]!.definition.id) || registry.queries.isGeneralLogisticsDevice(network.nodes[edge.target]!.definition.id));
+  // if (!direct) for (const [endpoint, owner] of [[source, edge.source], [target, edge.target]] as const) {
+  // if (!selected.has(owner)) continue;
+  // const p = endpoint.outside, key = `${p.x},${p.y}/${endpoint.kind}`;
+  // if (p.x < minimumX || p.y < minimumY || p.x >= outline.width || p.y >= outline.height
+  // || (endpointOwners.has(key) && endpointOwners.get(key) !== edge.index)
+  // || [...selected].some(other => contains(rect(other, other === index ? pose : poses[other]!), p)
+  // && !allowsPlannerOverlap(registry, network.nodes[other]!.definition, trackDefinitions[endpoint.kind]))) { valid = false; break; }
+  // endpointOwners.set(key, edge.index);
+  // }
+  // if (!valid) break;
+  // if (selected.has(edge.source) && selected.has(edge.target)) wireCost += Math.abs(source.outside.x - target.outside.x) + Math.abs(source.outside.y - target.outside.y);
+  // }
+  // if (!valid) continue;
+  // const boxes = [...placed].map(other => rect(other));
+  // const width = Math.max(pose.x + size.width, ...boxes.map(box => box.x + box.width));
+  // const height = Math.max(pose.y + size.height, ...boxes.map(box => box.y + box.height));
+  // const cost = width * height + wireCost * 2 + Math.abs(width - height) * .2;
+  const scorePlacement = (entering: readonly number[]): number | undefined => {
+    const selected = new Set([...placed, ...entering]);
+    if (boundary.resolve(poses, selected).violations) return;
+    for (const index of entering) {
+      const own = rect(index), node = network.nodes[index]!;
+      if (own.x < minimumX || own.y < minimumY || own.x + own.width > outline.width || own.y + own.height > outline.height) return;
+      const range = node.definition.placementBehaviors.find(behavior => behavior.type === "no-near-same-entity");
+      for (const other of selected) {
+        if (other === index) continue;
+        const box = rect(other), definition = network.nodes[other]!.definition;
+        if (areGridRectsIntersecting(own, box) && !allowsPlannerOverlap(registry, node.definition, definition)) return;
+        if (range?.type === "no-near-same-entity" && definition.id === node.definition.id
+          && areGridRectsIntersecting({ x: own.x - range.range, y: own.y - range.range,
+            width: own.width + range.range * 2, height: own.height + range.range * 2 }, box)) return;
+      }
+    }
+    const endpointOwners = new Map<string, number>();
+    let wireCost = 0;
+    for (const edge of edges) {
+      const source = port(edge.source, edge.wire.source), target = port(edge.target, edge.wire.target);
+      const joined = selected.has(edge.source) && selected.has(edge.target);
+      const direct = joined && (edge.wire.minimumCells ?? 0) === 0
+        && source.outside.x === target.cell.x && source.outside.y === target.cell.y && target.outside.x === source.cell.x && target.outside.y === source.cell.y
+        && (registry.queries.isGeneralLogisticsDevice(network.nodes[edge.source]!.definition.id) || registry.queries.isGeneralLogisticsDevice(network.nodes[edge.target]!.definition.id));
+      if (!direct) for (const [endpoint, owner] of [[source, edge.source], [target, edge.target]] as const) {
+        if (!selected.has(owner)) continue;
+        const point = endpoint.outside, key = `${point.x},${point.y}/${endpoint.kind}`;
+        if (point.x < minimumX || point.y < minimumY || point.x >= outline.width || point.y >= outline.height
+          || (endpointOwners.has(key) && endpointOwners.get(key) !== edge.index)
+          || [...selected].some(other => contains(rect(other), point)
+            && !allowsPlannerOverlap(registry, network.nodes[other]!.definition, trackDefinitions[endpoint.kind]))) return;
+        endpointOwners.set(key, edge.index);
+      }
+      if (joined) wireCost += Math.abs(source.outside.x - target.outside.x) + Math.abs(source.outside.y - target.outside.y);
+    }
+    const boxes = [...selected].map(index => rect(index));
+    const width = Math.max(...boxes.map(box => box.x + box.width));
+    const height = Math.max(...boxes.map(box => box.y + box.height));
+    return width * height + wireCost * 2 + Math.abs(width - height) * .2;
+  };
+
+  if (rebuildGroup) {
+    const current = rebuildGroup.read(poses);
+    let best: { root: PlannerPose; cost: number } | undefined;
+    for (const rotation of random.shuffle(rebuildGroup.rotations)) {
+      const { minX, minY, maxX, maxY } = rebuildGroup.domain(rotation)!;
+      const proposals = new Map<string, PlannerPose>();
+      const add = (x: number, y: number) => {
+        const next = rebuildGroup.project({ x, y, rotation })!;
+        proposals.set(`${next.x},${next.y}`, next);
+      };
+      add(current.x, current.y);
+      for (const x of [minX, maxX]) for (const y of [minY, maxY]) add(x, y);
+      for (let attempt = 0; attempt < 8; attempt++) add(minX + random.integer(maxX - minX + 1), minY + random.integer(maxY - minY + 1));
+      for (const edge of edges) {
+        const member = rebuildGroup.has(edge.source) ? edge.source : edge.target;
+        const upstream = edge.source === member, otherIndex = upstream ? edge.target : edge.source;
+        if (!rebuildGroup.has(member) || !placed.has(otherIndex)) continue;
+        const other = port(otherIndex, upstream ? edge.wire.target : edge.wire.source);
+        const own = port(member, upstream ? edge.wire.source : edge.wire.target, rebuildGroup.offset(member, rotation));
+        if (own.edge !== opposite(other.edge)) continue;
+        const dx = other.outside.x - other.cell.x, dy = other.outside.y - other.cell.y;
+        const gap = Math.max(1, edge.wire.minimumCells ?? 0);
+        add(other.outside.x + dx * gap - own.cell.x, other.outside.y + dy * gap - own.cell.y);
+      }
+      for (const root of proposals.values()) {
+        yield;
+        rebuildGroup.apply(poses, root);
+        const cost = scorePlacement(rebuildGroup.indices);
+        if (cost !== undefined && (!best || cost < best.cost)) best = { root, cost };
+      }
+    }
+    if (!best) return null;
+    rebuildGroup.apply(poses, best.root);
+    for (const index of rebuildGroup.indices) placed.add(index);
+  }
+  const remaining = network.nodes.map((_, index) => index).filter(index => !placed.has(index));
   while (remaining.length) {
     // 联系已摆放设备最多者先入场；同分先放大设备，局部物流随后填缝。
     // AI-CORRECTION 2026-10-05：先安排可换边的边界入口，再按连接优先级填入内部设备。
@@ -70,7 +207,7 @@ export function* compactLayoutProposals(registry: RegistryContract, network: Pla
     remaining.sort((a, b) => Number(boundary.has(b)) - Number(boundary.has(a)) || affinity(b) - affinity(a)
       || geometry(b).width * geometry(b).height - geometry(a).width * geometry(a).height
       || priorities[a]! - priorities[b]!);
-    const index = remaining.shift()!, node = network.nodes[index]!;
+    const index = remaining.shift()!, previous = poses[index]!;
     const neighbors = [...placed].sort((a, b) => Number(incident[index]!.some(edge => edge.source === b || edge.target === b))
       - Number(incident[index]!.some(edge => edge.source === a || edge.target === a))).slice(0, 12);
     let best: { pose: PlannerPose; cost: number } | null = null;
@@ -85,7 +222,7 @@ export function* compactLayoutProposals(registry: RegistryContract, network: Pla
         if (pose.rotation === rotation) add(pose.x, pose.y);
       }
       add(minimumX, minimumY);
-      if (rebuild) add(poses[index]!.x, poses[index]!.y);
+      if (rebuild) add(previous.x, previous.y);
       for (const other of neighbors) {
         const box = rect(other);
         for (const gap of [0, 1, 2]) {
@@ -112,47 +249,9 @@ export function* compactLayoutProposals(registry: RegistryContract, network: Pla
         // Risk: 只持有一个重建游标。Human Review: Required。
         // Original code: if (!evaluateProposal()) return null;
         yield;
-        const selected = new Set([...placed, index]);
-        if (boundary.resolve(poses, selected, { index, pose }).violations) continue;
-        const ownRect = rect(index, pose);
-        if ([...placed].some(other => areGridRectsIntersecting(ownRect, rect(other)) && !allowsPlannerOverlap(registry, node.definition, network.nodes[other]!.definition))) continue;
-        const range = node.definition.placementBehaviors.find(behavior => behavior.type === "no-near-same-entity");
-        if (range?.type === "no-near-same-entity" && [...placed].some(other => network.nodes[other]!.definition.id === node.definition.id
-          && areGridRectsIntersecting({ x: pose.x - range.range, y: pose.y - range.range, width: size.width + range.range * 2, height: size.height + range.range * 2 }, rect(other)))) continue;
-        let valid = true, wireCost = 0;
-// AI-REMOVED 2026-10-05:
-// Reason: 存取线改为盒外边界，统一仓库口与外接入口布局。
-// Trigger: 用户确认外部存取线、最多连续面数及外接传送带互斥规则。
-// Evidence: 旧实现固定设施撑大包围盒并进入面积与导出。
-// Replacement: 上方边界校验共用 selected。
-// Risk: 旧搜索种子失效，按算法版本重置。
-// Human Review: Required
-// Original code:
-//         const selected = new Set([...placed, index]);
-        const endpointOwners = new Map<string, number>();
-        for (const edge of edges) {
-          const source = port(edge.source, edge.wire.source, edge.source === index ? pose : poses[edge.source]!);
-          const target = port(edge.target, edge.wire.target, edge.target === index ? pose : poses[edge.target]!);
-          const direct = selected.has(edge.source) && selected.has(edge.target) && (edge.wire.minimumCells ?? 0) === 0
-            && source.outside.x === target.cell.x && source.outside.y === target.cell.y && target.outside.x === source.cell.x && target.outside.y === source.cell.y
-            && (registry.queries.isGeneralLogisticsDevice(network.nodes[edge.source]!.definition.id) || registry.queries.isGeneralLogisticsDevice(network.nodes[edge.target]!.definition.id));
-          if (!direct) for (const [endpoint, owner] of [[source, edge.source], [target, edge.target]] as const) {
-            if (!selected.has(owner)) continue;
-            const p = endpoint.outside, key = `${p.x},${p.y}/${endpoint.kind}`;
-            if (p.x < minimumX || p.y < minimumY || p.x >= outline.width || p.y >= outline.height
-              || (endpointOwners.has(key) && endpointOwners.get(key) !== edge.index)
-              || [...selected].some(other => contains(rect(other, other === index ? pose : poses[other]!), p)
-                && !allowsPlannerOverlap(registry, network.nodes[other]!.definition, trackDefinitions[endpoint.kind]))) { valid = false; break; }
-            endpointOwners.set(key, edge.index);
-          }
-          if (!valid) break;
-          if (selected.has(edge.source) && selected.has(edge.target)) wireCost += Math.abs(source.outside.x - target.outside.x) + Math.abs(source.outside.y - target.outside.y);
-        }
-        if (!valid) continue;
-        const boxes = [...placed].map(other => rect(other));
-        const width = Math.max(pose.x + size.width, ...boxes.map(box => box.x + box.width));
-        const height = Math.max(pose.y + size.height, ...boxes.map(box => box.y + box.height));
-        const cost = width * height + wireCost * 2 + Math.abs(width - height) * .2;
+        poses[index] = pose;
+        const cost = scorePlacement([index]);
+        if (cost === undefined) continue;
         if (best === null || cost < best.cost) best = { pose, cost };
       }
     }

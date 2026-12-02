@@ -29,6 +29,7 @@ import { boundedPlannerScore, measurePlannerQuality } from "./quality";
 import { capturePlannerSeed, plannerRequestKey, restorePlannerSeed, type PlannerSearchSeed } from "./search-seed";
 import { stashSubmissionProbe } from "./stash-submission";
 import { manualPreparationKey } from "./manual-constraints";
+import { manualBoundarySides, manualBusEdge } from "@/shared/planner-manual-devices";
 
 const isBus = (definitionId: string) => definitionId === "log_hongs_bus" || definitionId === "log_hongs_bus_source";
 
@@ -263,6 +264,25 @@ export function migrateTaskBlueprintSchemas(value: BlueprintPlannerTaskFile): Bl
   });
   const point = file.checkpoint as PlannerCheckpoint;
   if (!point) return file;
+  if (hadProductionLegacyDimensions && point.parallel) {
+    // 去掉旧硬约束只使可行域扩大；成果、累计统计及未消费预算保持，旧框与其进行中状态重建。
+    // AI-CORRECTION 2026-11-29：派生账本、离线分支起点和待验收引用依赖同一旧目录，须在迁移可复用种子前一起失效。
+    const parallel = point.parallel;
+    delete parallel.dimensionSchedule;
+    delete parallel.branchFork;
+    delete point.branches;
+    delete point.branchOrigins;
+    delete point.branchVersions;
+    for (const shard of parallel.shards) {
+      delete shard.dimensions;
+      delete shard.dimensionCursor;
+      delete shard.unitStates;
+      delete shard.strategyStates;
+      delete shard.pendingBranch;
+      shard.pendingCandidate = null;
+    }
+    point.pendingCandidate = null;
+  }
   const pools = (portfolio: PlannerCheckpoint["portfolio"] | undefined) => portfolio === undefined ? portfolio : ({
     ...portfolio, pools: portfolio.pools.map(pool => {
       if (pool.entries.some(entry => entry.seed.requestKey !== pool.key)) throw new Error("检查点与当前生产方案不匹配。");
@@ -282,19 +302,25 @@ export function migrateTaskBlueprintSchemas(value: BlueprintPlannerTaskFile): Bl
     ...(point.parallel ? { parallel: { ...point.parallel, requestKey: upgradeKey(point.parallel.requestKey),
       shards: point.parallel.shards.map(shard => ({ ...shard, portfolio: pools(shard.portfolio), pendingCandidate: candidate(shard.pendingCandidate) })) } } : {}),
   };
-  const upgradedPoint = file.checkpoint as PlannerCheckpoint;
-  if (hadProductionLegacyDimensions && upgradedPoint?.parallel) {
-    // 去掉旧硬约束只使可行域扩大；成果、累计统计及未消费预算保持，旧框与其进行中状态重建。
-    const parallel = upgradedPoint.parallel;
-    delete parallel.dimensionSchedule;
-    for (const shard of parallel.shards) {
-      delete shard.dimensions;
-      delete shard.dimensionCursor;
-      delete shard.unitStates;
-      shard.pendingCandidate = null;
-    }
-    upgradedPoint.pendingCandidate = null;
-  }
+  // AI-REMOVED 2026-11-29:
+  // Reason: 重建旧尺寸目录时，其派生账本不能在此前执行种子转换或保留到下一轮。
+  // Trigger: 归一化历史生产尺寸后恢复确定性分支。
+  // Evidence: 真实旧尺寸恢复因只清空 dimensionSchedule 报告“分支账本与当前目标目录不一致”。
+  // Replacement: 以上在升级种子前同时释放旧目录和派生引用，保留已验收成果与实际计数。
+  // Risk: 无法按旧目录继续未验收候选。Human Review: Required。
+  // Original code:
+  // const upgradedPoint = file.checkpoint as PlannerCheckpoint;
+  // if (hadProductionLegacyDimensions && upgradedPoint?.parallel) {
+  //   const parallel = upgradedPoint.parallel;
+  //   delete parallel.dimensionSchedule;
+  //   for (const shard of parallel.shards) {
+  //     delete shard.dimensions;
+  //     delete shard.dimensionCursor;
+  //     delete shard.unitStates;
+  //     shard.pendingCandidate = null;
+  //   }
+  //   upgradedPoint.pendingCandidate = null;
+  // }
   return file;
 }
 
@@ -307,9 +333,11 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
   }
   const changed = value.algorithmVersion !== PLANNER_ALGORITHM_VERSION;
   // 先从旧任务提取稳定成果，完全不读取旧计算缓存；仅在整次恢复成功后持久化新检查点。
+  // AI-CORRECTION 2026-11-29：兼容版本的已验收种子是交付约束的证据，搜索账本不随成果继承。
   const previous = changed ? value.checkpoint as PlannerCheckpoint | undefined : undefined;
+  const hasV39Checkpoint = value.algorithmVersion === "hierarchical-module-routing-39-deterministic-branches";
   const original = previous?.best?.candidate;
-  const retained = original ? { report: previous!.best!.report, candidate: {
+  const retained = original ? { report: previous!.best!.report, candidate: hasV39Checkpoint ? original : {
     outlineOrigin: original.outlineOrigin, execution: original.execution,
     metrics: original.metrics, connections: original.connections, supplyAudit: original.supplyAudit,
     search: { seed: 0, evaluationLimit: 0, evaluations: 0, acceptedMoves: 0, routingAttempts: 0,
@@ -356,7 +384,9 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
     throw new Error("旧任务剩余预算无效，原始任务已保留。");
   }
   // v38 已记录原始分片归属和实绩。恢复这些事实，确定性分支从零选中开始。
-  const legacyParallel = value.algorithmVersion === "hierarchical-module-routing-38-reactor-routing" ? previous?.parallel : undefined;
+  // AI-CORRECTION 2026-11-29：v39 的分片及计数同样属于任务事实；新尺寸目录重新派发其后续工作。
+  const legacyParallel = hasV39Checkpoint || value.algorithmVersion === "hierarchical-module-routing-38-reactor-routing"
+    ? previous?.parallel : undefined;
   let checkpoint: PlannerCheckpoint = { ...emptyPlannerCheckpoint(), attempt: file.progress.candidateCount,
     evaluations: file.progress.evaluatedProposals, legacyHistoryLength: history.length,
     ...(unspent === undefined ? {} : { unspentEvaluations: unspent }),
@@ -388,12 +418,50 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
   let message = "算法已更新：历史统计与曲线已保留，搜索状态已重建。";
   if (file.checkpoint?.best) {
     // 跨版本只采信成品及其几何证据。人工草稿的实例映射与拓扑依赖旧种子，须由当前算法重新求解。
-    let candidate = file.request.manualLayout?.enabled ? null : migratePlannerCandidate(registry, file.request, file.checkpoint.best.candidate);
+    // AI-CORRECTION 2026-11-29：v39 交付种子包含当前规则可复核的证据，通过实体验证和仿真才继续使用。
+    // AI-REMOVED 2026-11-29:
+    // Reason: 当前版本允许直接使用兼容成品的现有姿态和已确认拓扑证据完成重验。
+    // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+    // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+    // Replacement: 先用当前交付规则校验 v39 结果，再仿真；更早成品仍使用既有迁移。
+    // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+    // Original code:
+    //     let candidate = file.request.manualLayout?.enabled ? null : migratePlannerCandidate(registry, file.request, file.checkpoint.best.candidate);
+    let candidate: PlannerCandidate | null = null;
+    if (hasV39Checkpoint) {
+      const settled = file.checkpoint.best.candidate;
+      const hasGroup = !!file.request.manualLayout?.enabled && file.request.manualLayout.placements.length > 0;
+      try {
+        let seed = settled.seed;
+        if (seed) {
+          const seedRequest = restorePlannerOutputRequest(file.request, seed.network.request.options);
+          const { manualLayout: manual, options: { warehouseBus: shape } } = seedRequest;
+          const requestKey = plannerRequestKey(seedRequest);
+          // v39 指纹省略显式默认物理边。只在旧指纹确实与同一请求的旧等义写法一致时补齐。
+          const legacyRequest = manual && manual.boundary.busEdges !== undefined && manualBoundarySides(shape).every(role =>
+            manualBusEdge(shape, manual.boundary.busEdges, role) === manualBusEdge(shape, undefined, role))
+            ? { ...seedRequest, manualLayout: { ...manual, boundary: { ...manual.boundary, busEdges: undefined } } } : undefined;
+          seed = { ...seed, requestKey: legacyRequest && seed.requestKey === plannerRequestKey(legacyRequest) ? requestKey : seed.requestKey,
+            network: { ...seed.network, manualTransform: hasGroup ? seed.network.manualTransform : undefined } };
+          restorePlannerSeed(registry, seedRequest, seed);
+        }
+        const current = { ...settled, manualTransform: hasGroup ? settled.manualTransform : undefined, seed };
+        assertPlannerCandidateBounds(registry, current);
+        assertPlannerWarehousePorts(registry, file.request, current);
+        candidate = current;
+      } catch {
+        // 无法按当前约束恢复的成品不进入搜索种子池。
+      }
+    }
+    const legacyCandidate = { ...file.checkpoint.best.candidate, seed: undefined };
+    if (!candidate && !file.request.manualLayout?.enabled) {
+      candidate = migratePlannerCandidate(registry, file.request, legacyCandidate);
+    }
     if (!candidate && !file.request.blueprintSource && !file.request.manualLayout?.enabled
       && !hasPlannerAxisConstraints(resolvePlannerDimensionConstraint(registry, file.request))
       && !file.checkpoint.best.candidate.execution.blueprint.regions?.length) {
       for (const rotation of [90, 180, 270] as const) {
-        candidate = migratePlannerCandidate(registry, file.request, file.checkpoint.best.candidate, rotation);
+        candidate = migratePlannerCandidate(registry, file.request, legacyCandidate, rotation);
         if (candidate) break;
       }
     }
@@ -410,7 +478,7 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
           assertBlueprintPreserved(registry, file.request, checkpoint.blueprintBaseline!.candidate.seed!, candidate.execution.blueprint);
         }
         // 2026-11-07：在启动前重建完整种子，确保持久化的是可直接继续的检查点。
-        if (!file.request.blueprintSource) candidate = { ...candidate,
+        if (!file.request.blueprintSource && !candidate.seed) candidate = { ...candidate,
           seed: reconstructVerifiedPlannerSeed(registry, file.request, candidate, report) };
         checkpoint.best = { candidate, report };
         checkpoint.savedBlueprintId = file.checkpoint.savedBlueprintId;
@@ -424,7 +492,8 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
     }
     if (!checkpoint.best) message = "历史统计与曲线已保留；旧成果未通过当前验收，将重新寻找有效布局。";
   }
+  const initialArea = file.request.options.initialArea ?? (file.progress.evaluatedProposals > 0 ? file.progress.initialArea : undefined);
   return parsePlannerTaskFile({ ...file, algorithmVersion: PLANNER_ALGORITHM_VERSION, checkpoint,
-    progress: { ...file.progress, status: "waiting", phase: "preparing", estimatedProgress: null, activeWorkerCount: 0,
+    progress: { ...file.progress, initialArea, status: "waiting", phase: "preparing", estimatedProgress: null, activeWorkerCount: 0,
       roundEvaluatedProposals: 0, bestArea: checkpoint.best?.candidate.metrics.area ?? null, areaHistory: history, message } }, registry);
 }

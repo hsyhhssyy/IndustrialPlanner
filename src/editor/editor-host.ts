@@ -111,12 +111,14 @@ export function createEditorRuntime<TIntent = undefined>(services: EditorService
     validateSceneSpace(value);
     return freezeSnapshot(structuredClone(value));
   }, { equals: comparer.structural });
-  const workspace: EditorServices = space === undefined ? services : {
+  const warehouseConnectivity = options.policy?.warehouseConnectivity;
+  const workspace: EditorServices = space === undefined && warehouseConnectivity === undefined ? services : {
     registry: services.registry,
     includeBaseBuiltins: services.includeBaseBuiltins,
+    warehouseConnectivity,
     get app() { return services.app; },
     get simulation() { return services.simulation; },
-    placement: {
+    placement: space === undefined ? services.placement : {
       // REQ-051：空间与意图在同一会话版本读取，撤销边界不会重建 Editor。
       // AI-REMOVED 2026-11-21: Reason: 精确尺寸可独立于intent变化。Trigger: 两轴配置刷新。
       // Evidence: 前序Options不在document历史内。Replacement: cached computed。

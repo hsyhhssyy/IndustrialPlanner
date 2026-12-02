@@ -273,6 +273,7 @@ export function resolvePlacementValidations(options: {
   applyWarehouseConnectionReasons({
     entries,
     reasonsByEntityId: mutableReasonsByEntityId,
+    requireConnectivity: options.workspace.warehouseConnectivity !== "deferred",
   });
   applyNearSameEntityReasons({
     entries,
@@ -832,14 +833,15 @@ function applyOverlapReasons(options: {
 function applyWarehouseConnectionReasons(options: {
   entries: readonly PlacementValidationEntry[];
   reasonsByEntityId: Map<string, EntityPlacementValidationReason[]>;
+  requireConnectivity: boolean;
 }): void {
-  const sourceEntries = options.entries.filter((entry) =>
+  const sourceEntries = options.requireConnectivity ? options.entries.filter((entry) =>
     isWarehouseBusSeedEntry(entry)
     && hasNoBasePlacementReason(options.reasonsByEntityId, entry.entity.id),
-  );
-  const segmentEntries = options.entries.filter((entry) =>
+  ) : [];
+  const segmentEntries = options.requireConnectivity ? options.entries.filter((entry) =>
     entry.definition.id === WAREHOUSE_BUS_SEGMENT_DEFINITION_ID,
-  );
+  ) : [];
   const validSegmentIds = resolveValidWarehouseBusSegmentIds({
     sourceEntries,
     segmentEntries,
@@ -847,7 +849,7 @@ function applyWarehouseConnectionReasons(options: {
   });
 
   for (const entry of options.entries) {
-    if (isBaseBuiltinEntityId(entry.entity.id)) {
+    if (!options.requireConnectivity || isBaseBuiltinEntityId(entry.entity.id)) {
       continue;
     }
 
@@ -883,6 +885,10 @@ function applyWarehouseConnectionReasons(options: {
     const requiredEdge = resolvePortOppositeWorldEdge(entry);
     if (requiredEdge === null) {
       appendReason(options.reasonsByEntityId, entry.entity.id, "warehouse-bus-disconnected");
+      continue;
+    }
+
+    if (!options.requireConnectivity) {
       continue;
     }
 

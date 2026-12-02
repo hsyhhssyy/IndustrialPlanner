@@ -106,6 +106,7 @@ export function prepareConverterStartups(registry: RegistryContract, network: Pl
     const storage = tank.definition.storageSlotGroups[0]!;
     tank.inputs.push({ itemId: self.itemId, perMinute: input.perMinute, storageGroupIds: [storage.id], sourceEntityIds: [producer.entity.id] });
     tank.outputs.push({ itemId: self.itemId, perMinute: input.perMinute, storageGroupIds: [storage.id] });
+    placement.claimManualNode(tank);
     const selectedInput = producer.inputs.findIndex(flow => flow.itemId === input.itemId && flow.storageGroupIds === input.storageGroupIds);
     producer.inputs[selectedInput] = { ...producer.inputs[selectedInput]!, sourceEntityIds: [tank.entity.id] };
     // 罐体只供给该设备的耗材口，由该设备的真实产出补回，不充当额外的稳态来源。
@@ -348,6 +349,7 @@ export function prepareMaterialCycleStartups(registry: RegistryContract, network
     }
     const source = createPlainNode(registry, "unloader_1", `eda-startup-source-${network.nodes.length}`, "startup");
     configureSource(source, input.itemId, true);
+    placement.claimManualNode(source);
     network.nodes.push(source);
     const storage = source.definition.storageSlotGroups[0]!, sourceSlot = storage.slots[0]!;
     const link = registry.queries.buildWarehouseSlotLinkForEntity({ entityId: source.entity.id, storageSlotGroupId: storage.id, slotId: sourceSlot.id, itemId: input.itemId });

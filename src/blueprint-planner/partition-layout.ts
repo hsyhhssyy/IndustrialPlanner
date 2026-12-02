@@ -1,6 +1,6 @@
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import type { GridRotation } from "@/domain/shared/grid";
-import { resolveEntityGridRect } from "@/shared/geometry/power-range";
+import { areGridRectsIntersecting, resolveEntityGridRect } from "@/shared/geometry/power-range";
 import { PlannerBoundary } from "./boundary";
 import { CompactLayoutSearch, type PlannerLayoutProposal } from "./compact-layout";
 import { compactLayoutProposals, type PlannerPose } from "./constructive-layout";
@@ -9,6 +9,7 @@ import type { PlannerLayoutBackend } from "./layout-backend";
 import { PlannerCandidateError, type PlannerNetwork, type PlannerWire } from "./model";
 import { buildProductionPartition, productionPartitionRegions, type ProductionRegion } from "./production-partition";
 import { PlannerRouter } from "./router";
+import type { PlannerRoutingBottleneck } from "./routing-bottleneck";
 import type { PlannerSearchProfile } from "./search-profile";
 import { plannerRandomStep } from "./search-random";
 import type { PlannerSearchSeed } from "./search-seed";
@@ -20,6 +21,9 @@ interface RoutedLayout { failed: number[]; cells: number; routes: PlannerRouter[
 interface ModuleSearch {
   network: PlannerNetwork;
   wires: PlannerWire[];
+  parentIndices: number[];
+  origin: { x: number; y: number };
+  fixedIds: ReadonlySet<string>;
   wireIndices: number[];
   required: PlannerPort[];
   statistics: PlannerSearchStatistics;
@@ -69,7 +73,12 @@ export class PartitionLayoutSearch {
       network.nodes.map(node => resolveEntityGridRect({ entity: node.entity, definition: node.definition })),
       { width: width - 6, height: height - 6 }) : null;
     // 人工绝对坐标不能随局部分区平移；直接使用完整网表的约束搜索。
-    if (!this.regions || network.nodes.some(node => node.manualPlacement)) this.stage = "fusion";
+    // AI-CORRECTION 2026-11-29：分区共享父候选的组姿态；含跨模块组员的子问题带入整组世界坐标。
+    // AI-REMOVED 2026-11-29: Reason: 有摆位直接略过整个分区。Trigger: 统一自动规划。
+    // Evidence: 此处在几何求解前强制 fusion。Replacement: createModule / mergeModule。Risk: 模块合并需保持刚体。Human Review: Required。
+    // Original code:
+    // if (!this.regions || network.nodes.some(node => node.manualPlacement)) this.stage = "fusion";
+    if (!this.regions) this.stage = "fusion";
   }
 
   private partition(search: CompactLayoutSearch) {
@@ -106,10 +115,10 @@ export class PartitionLayoutSearch {
     Object.assign(this.statistics, { finalWireLength: this.search.statistics.finalWireLength,
       layoutBestCost: this.search.statistics.layoutBestCost, remainingConflicts: this.search.statistics.remainingConflicts });
   }
-  penalize(index: number): void {
+  penalize(index: number, bottleneck?: PlannerRoutingBottleneck): void {
     // 完整布线仍可能被供电/运行供料拒绝；之后回到融合精修，不能重复交付同一布局。
     // AI-CORRECTION 2026-11-14：融合会重新发布线路对象，反馈只保留稳定的网表索引。
-    this.fuse(); this.search.penalize(index);
+    this.fuse(); this.search.penalize(index, bottleneck);
   }
 
   private fuse(): void {
@@ -141,7 +150,7 @@ export class PartitionLayoutSearch {
             node.entity.position = { x: pose.x, y: pose.y }; node.entity.rotation = pose.rotation;
           });
           child.search = new CompactLayoutSearch(this.registry, child.network, child.wires, child.statistics,
-            undefined, undefined, undefined, child.required);
+            undefined, undefined, child.fixedIds, child.required);
         }
         let success = false;
         if (!child.routePending && (child.statistics.evaluations < child.statistics.evaluationLimit || child.search.hasPendingLayouts)) {
@@ -209,29 +218,81 @@ export class PartitionLayoutSearch {
   }
 
   private createModule(): ModuleSearch {
-    const group = this.modules[this.cursor]!, ids = new Set(group.map(index => this.network.nodes[index]!.entity.id));
-    const network = { ...this.network, nodes: group.map(index => structuredClone(this.network.nodes[index]!)) };
-    for (const node of network.nodes) node.entity.position = { x: 1, y: 1 };
+    // AI-REMOVED 2026-11-29:
+    // Reason: 模块局部原点不能表示跨模块设备组。
+    // Trigger: 已摆建筑先成组并在分区中保持共同位姿。
+    // Evidence: 旧子网按成员复制并独立还原坐标。
+    // Replacement: 下方父节点索引及世界坐标投影。
+    // Risk: 核对跨模块成员与物流端点。Human Review: Required。
+    // Original code:
+    // const group = this.modules[this.cursor]!, ids = new Set(group.map(index => this.network.nodes[index]!.entity.id));
+    // const network = { ...this.network, nodes: group.map(index => structuredClone(this.network.nodes[index]!)) };
+    // for (const node of network.nodes) node.entity.position = { x: 1, y: 1 };
+    const group = this.modules[this.cursor]!;
+    const region = this.regions![this.cursor]!;
+    const regionOrigin = { x: region.x + 3, y: region.y + 3 };
+    const members = this.network.nodes.flatMap((_, index) => this.search.isManualGroupMember(index) ? [index] : []);
+    const moduleIndices = new Set(group);
+    const worldRegion = { ...region, ...regionOrigin };
+    const sharesGroup = members.some(index => moduleIndices.has(index) || areGridRectsIntersecting(worldRegion,
+      resolveEntityGridRect({ entity: this.network.nodes[index]!.entity, definition: this.network.nodes[index]!.definition })));
+    if (sharesGroup) for (const member of members) moduleIndices.add(member);
+    // 子问题中只读的环境供给保持父级位置，不让附带纳入的组员失去实际覆盖关系。
+    const fixedIds = new Set<string>();
+    for (const pair of this.search.environmentAssignments) {
+      if (!moduleIndices.has(pair.device) || moduleIndices.has(pair.environment)) continue;
+      moduleIndices.add(pair.environment);
+      fixedIds.add(this.network.nodes[pair.environment]!.entity.id);
+    }
+    const inParentFrame = sharesGroup || fixedIds.size > 0;
+    const origin = inParentFrame ? { x: 0, y: 0 } : regionOrigin;
+    const outline = inParentFrame ? this.statistics.outline : { width: region.width, height: region.height };
+    const parentIndices = [...moduleIndices];
+    const ids = new Set(parentIndices.map(index => this.network.nodes[index]!.entity.id));
+    const network = { ...this.network, request: inParentFrame ? this.network.request : { ...this.network.request,
+      options: { ...this.network.request.options, dimensionLimits: undefined } },
+      nodes: parentIndices.map(index => structuredClone(this.network.nodes[index]!)) };
+    for (const node of network.nodes) {
+      if (node.manualPlacement || fixedIds.has(node.entity.id)) continue;
+      node.entity.position = { x: regionOrigin.x - origin.x + 1, y: regionOrigin.y - origin.y + 1 };
+    }
     const wireIndices = this.wires.flatMap((wire, index) => ids.has(wire.source.entityId) && ids.has(wire.target.entityId) ? [index] : []);
     const wires = wireIndices.map(index => structuredClone(this.wires[index]!));
     const required = this.wires.filter(wire => ids.has(wire.source.entityId) !== ids.has(wire.target.entityId))
       .map(wire => ids.has(wire.source.entityId) ? wire.source : wire.target);
-    const box = this.regions![this.cursor]!, outline = { width: box.width, height: box.height };
+
     // 固定退火时域不随 Worker 切片变化；400k 是整链准备上限，成功模块提前结束。
     const limit = Math.floor(400_000 * group.length / this.modules.reduce((sum, module) => sum + module.length, 0));
     const seed = (this.statistics.seed + this.cursor * 101) >>> 0;
     const statistics: PlannerSearchStatistics = { seed, evaluationLimit: limit, coolingEvaluations: limit, evaluations: 0,
       acceptedMoves: 0, routingAttempts: 0, initialWireLength: 0, finalWireLength: 0, outline, strategy: "compact", experiments: ["constraint-repair"] };
-    const iterator = compactLayoutProposals(this.registry, network, wires, outline, seed);
-    return { network, wires, wireIndices, required, statistics, iterator, next: iterator.next(), routePending: false };
+    const context = fixedIds.size ? { poses: network.nodes.map(node => ({ ...node.entity.position, rotation: node.entity.rotation })),
+      movable: network.nodes.flatMap((node, index) => fixedIds.has(node.entity.id) ? [] : [index]) } : undefined;
+    const iterator = compactLayoutProposals(this.registry, network, wires, outline, seed, context);
+    return { network, wires, parentIndices, origin, fixedIds, wireIndices, required, statistics, iterator, next: iterator.next(), routePending: false };
   }
 
   private mergeModule(child: ModuleSearch): void {
-    const entities = child.search!.snapshotBest(), box = this.regions![this.cursor]!;
-    this.modules[this.cursor]!.forEach((index, at) => {
-      const entity = entities[at]!;
-      Object.assign(this.network.nodes[index]!.entity, entity, { position: { x: entity.position.x + box.x + 3, y: entity.position.y + box.y + 3 } });
-    });
+    // AI-REMOVED 2026-11-29:
+    // Reason: 各模块分别平移部分成员会拆开设备组。
+    // Trigger: 已摆建筑先成组并在分区中保持共同位姿。
+    // Evidence: 旧子网按成员复制并独立还原坐标。
+    // Replacement: 以下按父索引统一发布局部或世界坐标和整组姿态。
+    // Risk: 核对跨模块成员与物流端点。Human Review: Required。
+    // Original code:
+    // const entities = child.search!.snapshotBest(), box = this.regions![this.cursor]!;
+    // this.modules[this.cursor]!.forEach((index, at) => {
+    // const entity = entities[at]!;
+    // Object.assign(this.network.nodes[index]!.entity, entity, { position: { x: entity.position.x + box.x + 3, y: entity.position.y + box.y + 3 } });
+    // });
+    child.search!.applyBest();
+    for (const [at, index] of child.parentIndices.entries()) {
+      const source = child.network.nodes[at]!, target = this.network.nodes[index]!;
+      if (child.fixedIds.has(source.entity.id)) continue;
+      Object.assign(target.entity, source.entity, { position: { x: source.entity.position.x + child.origin.x, y: source.entity.position.y + child.origin.y } });
+      if (source.manualPlacement) target.manualPlacement = source.manualPlacement;
+    }
+    if (child.network.nodes.some(node => node.manualPlacement)) this.network.manualTransform = child.network.manualTransform;
     child.wireIndices.forEach((index, at) => { this.wires[index] = child.wires[at]!; });
   }
 
@@ -261,31 +322,54 @@ export class PartitionLayoutSearch {
   private move(indices: readonly number[], radius: number): void {
     const index = indices[Math.floor(this.random() * indices.length)]!;
     if (this.boundary.has(index)) { this.search.proposeFromNode(index, 0.5); return; }
-    const proposal = this.search.captureProposal(), poses = proposal.poses.map(pose => ({ ...pose })), pose = poses[index]!;
+    // AI-REMOVED 2026-11-29:
+    // Reason: 逐节点写入提案绕开刚体移动和锚定条件。
+    // Trigger: 已摆建筑先成组并在分区中保持共同位姿。
+    // Evidence: 旧子网按成员复制并独立还原坐标。
+    // Replacement: CompactLayoutSearch 的 translateProposalGroup、rotateProposalGroup 与 proposeFromNode。
+    // Risk: 核对跨模块成员与物流端点。Human Review: Required。
+    // Original code:
+    // const proposal = this.search.captureProposal(), poses = proposal.poses.map(pose => ({ ...pose })), pose = poses[index]!;
+    // if (this.random() < 0.5) {
+    // const group = this.modules.find(module => module.includes(index));
+    // if (group) {
+    // if (this.random() < 0.6) {
+    // const step = this.random() < 0.8 ? 1 : 3, delta = this.random() < 0.5 ? step : -step, axis = this.random() < 0.5 ? "x" : "y";
+    // for (const at of group) poses[at]![axis] += delta;
+    // } else {
+    // const sizes = group.map(at => resolveEntityGridRect({ entity: { ...this.network.nodes[at]!.entity,
+    // position: poses[at]!, rotation: poses[at]!.rotation }, definition: this.network.nodes[at]!.definition }));
+    // const x = Math.min(...group.map(at => poses[at]!.x)), y = Math.min(...group.map(at => poses[at]!.y));
+    // const right = Math.max(...group.map((at, n) => poses[at]!.x + sizes[n]!.width));
+    // const bottom = Math.max(...group.map((at, n) => poses[at]!.y + sizes[n]!.height));
+    // group.forEach((at, n) => {
+    // const p = poses[at]!; p.x = x + right - p.x - sizes[n]!.width; p.y = y + bottom - p.y - sizes[n]!.height;
+    // p.rotation = ((p.rotation + 180) % 360) as GridRotation;
+    // });
+    // }
+    // this.search.restoreProposal({ ...proposal, poses }); return;
+    // }
+    // }
+    // if (this.random() < 0.5) { this.search.proposeFromNode(index, 0.5); return; }
+    // if (this.random() < 0.15) pose.rotation = ((pose.rotation + 90 * (1 + Math.floor(this.random() * 3))) % 360) as GridRotation;
+    // else { pose.x += Math.floor(this.random() * (radius * 2 + 1)) - radius; pose.y += Math.floor(this.random() * (radius * 2 + 1)) - radius; }
+    // this.boundary.snap(index, pose); this.search.restoreProposal({ ...proposal, poses });
     if (this.random() < 0.5) {
-      const group = this.modules.find(module => module.includes(index));
-      if (group) {
+      const module = this.modules.find(group => group.includes(index));
+      if (module) {
         if (this.random() < 0.6) {
-          const step = this.random() < 0.8 ? 1 : 3, delta = this.random() < 0.5 ? step : -step, axis = this.random() < 0.5 ? "x" : "y";
-          for (const at of group) poses[at]![axis] += delta;
-        } else {
-          const sizes = group.map(at => resolveEntityGridRect({ entity: { ...this.network.nodes[at]!.entity,
-            position: poses[at]!, rotation: poses[at]!.rotation }, definition: this.network.nodes[at]!.definition }));
-          const x = Math.min(...group.map(at => poses[at]!.x)), y = Math.min(...group.map(at => poses[at]!.y));
-          const right = Math.max(...group.map((at, n) => poses[at]!.x + sizes[n]!.width));
-          const bottom = Math.max(...group.map((at, n) => poses[at]!.y + sizes[n]!.height));
-          group.forEach((at, n) => {
-            const p = poses[at]!; p.x = x + right - p.x - sizes[n]!.width; p.y = y + bottom - p.y - sizes[n]!.height;
-            p.rotation = ((p.rotation + 180) % 360) as GridRotation;
-          });
-        }
-        this.search.restoreProposal({ ...proposal, poses }); return;
+          const step = this.random() < 0.8 ? 1 : 3;
+          const delta = this.random() < 0.5 ? step : -step;
+          const horizontal = this.random() < 0.5;
+          this.search.translateProposalGroup(module, horizontal ? delta : 0, horizontal ? 0 : delta);
+        } else this.search.rotateProposalGroup(module, 180);
+        return;
       }
     }
     if (this.random() < 0.5) { this.search.proposeFromNode(index, 0.5); return; }
-    if (this.random() < 0.15) pose.rotation = ((pose.rotation + 90 * (1 + Math.floor(this.random() * 3))) % 360) as GridRotation;
-    else { pose.x += Math.floor(this.random() * (radius * 2 + 1)) - radius; pose.y += Math.floor(this.random() * (radius * 2 + 1)) - radius; }
-    this.boundary.snap(index, pose); this.search.restoreProposal({ ...proposal, poses });
+    if (this.random() < 0.15) this.search.rotateProposalGroup([index], (90 * (1 + Math.floor(this.random() * 3))) as GridRotation);
+    else this.search.translateProposalGroup([index], Math.floor(this.random() * (radius * 2 + 1)) - radius,
+      Math.floor(this.random() * (radius * 2 + 1)) - radius);
   }
 
   private async routeGlobal(checkBudget: () => void): Promise<RoutedLayout> {

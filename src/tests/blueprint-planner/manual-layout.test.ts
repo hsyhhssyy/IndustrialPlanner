@@ -6,7 +6,9 @@ import { createManualProductionNetwork, prepareManualLayout, stabilizeManualNode
 import { assertManualEntities, assertManualLayoutReady, bindManualPositions, manualNodeView, matchManualPlacements, validateManualLayout } from "@/blueprint-planner/manual-constraints";
 import { prepareProductionDevices } from "@/blueprint-planner/production-preparation";
 import { createPlainNode, PlannerPlacement } from "@/blueprint-planner/placement";
-import { PlannerCandidateError, type PlannerNetwork } from "@/blueprint-planner/model";
+// AI-CORRECTION 2026-11-29：旧固定重启循环已归档，测试直接等待同一候选。
+// Original code: import { PlannerCandidateError, type PlannerNetwork } from "@/blueprint-planner/model";
+import type { PlannerNetwork } from "@/blueprint-planner/model";
 import { resolveSearchProfile } from "@/blueprint-planner/search-profile";
 import { CompactLayoutSearch } from "@/blueprint-planner/compact-layout";
 import { capturePlannerSeed, restorePlannerSeed } from "@/blueprint-planner/search-seed";
@@ -22,14 +24,21 @@ import touchingDevices from "./fixtures/manual-touching-devices.json";
 import boundaryTopology from "./fixtures/manual-boundary-topology.json";
 import narrowTerminal from "./fixtures/manual-narrow-terminal.json";
 import splitFlowPreparation from "./fixtures/manual-reprepare-split-flow.json";
-import { configureManualFrame } from "@/blueprint-planner/manual-frame";
+import { configureManualFrame, manualFrameBounds } from "@/blueprint-planner/manual-frame";
+import { partitionPlannerDimensions } from "@/blueprint-planner/dimension-schedule";
 import { createPlannerCandidate } from "@/blueprint-planner/candidate";
 import { createWorkspaceState } from "@/domain/document/workspace-state";
 import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import { createSimulationHost } from "@/simulation/simulation-host";
-import { assertPlannerCandidateBounds, assertPlannerWarehousePorts } from "@/blueprint-planner/verification";
+import { assertPlannerCandidateBounds, assertPlannerWarehousePorts, meetsProductionTargets } from "@/blueprint-planner/verification";
 import { assertManualFrameOutline } from "@/blueprint-planner/manual-frame";
-import { projectManualBoundaryRect } from "@/shared/geometry/manual-boundary-position";
+// AI-REMOVED 2026-11-29:
+// Reason: 交付外框与世界坐标对齐，不再投影已换算出的边界局部坐标。
+// Trigger: 逐口边的物理方向与预摆组姿态分离。
+// Evidence: assertManualFrameOutline 使用交付原点减组平移即可恢复局部框。
+// Replacement: 文件末尾的原点和组平移换算。Risk: Low。Human Review: Required。
+// Original code:
+// import { projectManualBoundaryRect } from "@/shared/geometry/manual-boundary-position";
 import { transformManualPlacement } from "@/shared/geometry/manual-layout-transform";
 import { fixedOutlineMinimum, initialPlannerOutline, plannerDeviceArea } from "@/blueprint-planner/search-outline";
 
@@ -97,25 +106,48 @@ describe("人工设备约束", () => {
     // Original code:
     // const candidate = await createPlannerCandidate(registry, current, 3, () => {}, () => {},
     //   { targetOutline: { width: 17, height: 11 }, maxEvaluations: 5000 });
-    let candidate: Awaited<ReturnType<typeof createPlannerCandidate>> | undefined;
-    let evaluations = 0;
-    for (let variant = 0; variant < 8 && !candidate; variant++) {
-      try {
-        candidate = await createPlannerCandidate(registry, current, variant, () => {}, () => {},
-          { targetOutline: { width: 17, height: 11 }, maxEvaluations: 625 });
-        evaluations += candidate.search.evaluations;
-      } catch (error) {
-        if (!(error instanceof PlannerCandidateError) || !error.search) throw error;
-        expect(error.search.evaluations).toBeGreaterThan(0);
-        evaluations += error.search.evaluations;
-      }
-    }
-    expect(evaluations).toBeLessThanOrEqual(5000);
-    expect(candidate).toBeDefined();
-    if (!candidate) throw new Error("固定边界拓扑在 5000 次内未布通。");
-    expect(candidate.metrics.area).toBe(187);
+    // AI-REMOVED 2026-11-29:
+    // Reason: 统一自动 EDA 的正常搜索单元在同一候选内消费局部额度并接受布线反馈。
+    // Trigger: 高级选项共用普通候选搜索，原测试按人工变体提前重启 8 次。
+    // Evidence: 同一 17×11 外框的第一个候选在 5000 次内交付并经真实仿真达到 30/min。
+    // Replacement: 下方将相同总预算交给一个真实候选，继续检查冻结拓扑、面积、位姿及产率。
+    // Risk: Low。Human Review: Required。
+    // Original code:
+    // let candidate: Awaited<ReturnType<typeof createPlannerCandidate>> | undefined;
+    // let evaluations = 0;
+    // for (let variant = 0; variant < 8 && !candidate; variant++) {
+    //   try {
+    //     candidate = await createPlannerCandidate(registry, current, variant, () => {}, () => {},
+    //       { targetOutline: { width: 17, height: 11 }, maxEvaluations: 625 });
+    //     evaluations += candidate.search.evaluations;
+    //   } catch (error) {
+    //     if (!(error instanceof PlannerCandidateError) || !error.search) throw error;
+    //     expect(error.search.evaluations).toBeGreaterThan(0);
+    //     evaluations += error.search.evaluations;
+    //   }
+    // }
+    // expect(evaluations).toBeLessThanOrEqual(5000);
+    // expect(candidate).toBeDefined();
+    // if (!candidate) throw new Error("固定边界拓扑在 5000 次内未布通。");
+    const candidate = await createPlannerCandidate(registry, current, 0, () => {}, () => {},
+      { targetOutline: { width: 17, height: 11 }, maxEvaluations: 5000 });
+    expect(candidate.search.evaluations).toBeGreaterThan(0);
+    expect(candidate.search.evaluations).toBeLessThanOrEqual(5000);
+    expect(candidate.metrics).toMatchObject({ width: 17, height: 11, area: 187 });
+    assertPlannerCandidateBounds(registry, candidate);
+    assertPlannerWarehousePorts(registry, current, candidate);
     assertManualEntities(registry, current, Object.values(candidate.execution.blueprint.entities), candidate.manualTransform);
+    const restored = restorePlannerSeed(registry, current, candidate.seed!);
+    assertManualTopology(registry, restored.network, restored.wires);
     expect(input.manualLayout!.placements).toEqual(current.manualLayout.placements);
+    const workspace: WorkspaceContract = { state: createWorkspaceState(), registry, app: null, editor: null, render: null,
+      simulation: null, sync: null, audio: null, blueprintPlanner: null };
+    const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+    try {
+      const report = await simulation.actions.runBlueprint(candidate.execution);
+      expect(report.status).toBe("completed");
+      expect(meetsProductionTargets(current, report)).toBe(true);
+    } finally { simulation.dispose(); }
   });
   it.each([false, true])("全部设备固定后，完整布局检查仍消耗预算且可取消（重叠=%s）", async overlap => {
     const nodes = [0, 1].map(index => {
@@ -258,24 +290,56 @@ describe("人工设备约束", () => {
       await expect(verifyManualPreparation(registry, current)).resolves.toBeUndefined();
     }
   });
-  it("搜索下界取人工设备群跨度，与草图原点无关；停用草稿恢复普通下界", async () => {
-    const base = await prepare({ ...structuredClone(separator.request) as BlueprintPlannerRequest, manualLayout: request().manualLayout });
-    const referenceNode = base.manualLayout.preparation.nodes.find(node => node.purpose === "production")!;
-    const current = await prepare({ ...base, manualLayout: { ...base.manualLayout,
-      placements: [{ referenceNode, position: { x: 40, y: 30 }, rotation: 90 }] } });
-    const network = createManualProductionNetwork(registry, current);
-    expect(network.nodes.some(node => node.entity.id === referenceNode.id)).toBe(true);
-    const minimum = fixedOutlineMinimum(registry, network.nodes, current.manualLayout);
-    const footprint = registry.queries.findEntityDefinition(referenceNode.definitionId)!.footprint;
-    expect(minimum.width).toBeGreaterThanOrEqual(footprint.height);
-    expect(minimum.width).toBeLessThan(40);
-    expect(minimum.height).toBeGreaterThanOrEqual(footprint.width);
-    expect(minimum.height).toBeLessThan(30);
-    const outline = initialPlannerOutline(plannerDeviceArea(registry, network.nodes), minimum, 0);
-    expect(outline.width).toBeGreaterThanOrEqual(minimum.width);
-    expect(outline.height).toBeGreaterThanOrEqual(minimum.height);
-    expect(fixedOutlineMinimum(registry, network.nodes, { ...current.manualLayout, enabled: false }))
-      .toEqual(fixedOutlineMinimum(registry, network.nodes));
+  // AI-REMOVED 2026-11-29:
+  // Reason: 公共下界不再读取已摆设备的跨度和朝向。
+  // Trigger: 有无手摆组共用生产设备清单和尺寸调度。
+  // Evidence: 候选摆放独立对实际整组占地执行校验。
+  // Replacement: 下方断言相同单体尺寸和候选拒绝过小外框。
+  // Risk: Low。Human Review: Required。
+  // Original code:
+  // it("搜索下界取人工设备群跨度，与草图原点无关；停用草稿恢复普通下界", async () => {
+  //   const base = await prepare({ ...structuredClone(separator.request) as BlueprintPlannerRequest, manualLayout: request().manualLayout });
+  //   const referenceNode = base.manualLayout.preparation.nodes.find(node => node.purpose === "production")!;
+  //   const current = await prepare({ ...base, manualLayout: { ...base.manualLayout,
+  //     placements: [{ referenceNode, position: { x: 40, y: 30 }, rotation: 90 }] } });
+  //   const network = createManualProductionNetwork(registry, current);
+  //   expect(network.nodes.some(node => node.entity.id === referenceNode.id)).toBe(true);
+  //   const minimum = fixedOutlineMinimum(registry, network.nodes, current.manualLayout);
+  //   const footprint = registry.queries.findEntityDefinition(referenceNode.definitionId)!.footprint;
+  //   expect(minimum.width).toBeGreaterThanOrEqual(footprint.height);
+  //   expect(minimum.width).toBeLessThan(40);
+  //   expect(minimum.height).toBeGreaterThanOrEqual(footprint.width);
+  //   expect(minimum.height).toBeLessThan(30);
+  //   const outline = initialPlannerOutline(plannerDeviceArea(registry, network.nodes), minimum, 0);
+  //   expect(outline.width).toBeGreaterThanOrEqual(minimum.width);
+  //   expect(outline.height).toBeGreaterThanOrEqual(minimum.height);
+  //   expect(fixedOutlineMinimum(registry, network.nodes, { ...current.manualLayout, enabled: false }))
+  //     .toEqual(fixedOutlineMinimum(registry, network.nodes));
+  // });
+  it("同一设备清单有无预摆组使用相同尺寸目录，由候选拒绝放不下设备组的外框", () => {
+    const nodes = [0, 1].map(index => createPlainNode(registry, "furnance_1", `machine-${index}`, "production"));
+    const base = request();
+    const current = { ...base, manualLayout: { ...base.manualLayout!, placements: nodes.map((node, index) => ({
+      referenceNode: manualNodeView(node), position: { x: 1000 + index * 15, y: -800 }, rotation: 0 as const,
+    })) } };
+    const withGroup: PlannerNetwork = { request: current, nodes, slotLinks: [], initialSlots: [], preferredGasCount: 0 };
+    const plain = { ...withGroup, request: { ...base, manualLayout: undefined } };
+    const baseline = fixedOutlineMinimum(registry, plain.nodes);
+    expect(baseline).toEqual({ width: 3, height: 3 });
+    const minimum = fixedOutlineMinimum(registry, withGroup.nodes);
+    expect(minimum).toEqual(baseline);
+    const bodyArea = plannerDeviceArea(registry, withGroup.nodes);
+    expect(bodyArea).toBe(18);
+    expect(initialPlannerOutline(bodyArea, minimum, 0)).toEqual(initialPlannerOutline(bodyArea, baseline, 0));
+    const shards = partitionPlannerDimensions(144, minimum, undefined, true);
+    expect(shards).toEqual(partitionPlannerDimensions(144, baseline, undefined, true));
+    expect(shards).toHaveLength(32);
+    expect(shards.flat()).toEqual(expect.arrayContaining([expect.objectContaining({ width: 12, height: 12, area: 144 })]));
+    expect(manualFrameBounds(registry, current.manualLayout, 0)).toEqual({ x: 1000, y: -800, width: 18, height: 3 });
+    expect(() => configureManualFrame(registry, plain, { width: 12, height: 12 })).not.toThrow();
+    expect(() => configureManualFrame(registry, withGroup, { width: 12, height: 12 })).toThrow("无法放入");
+    configureManualFrame(registry, withGroup, { width: 18, height: 8 });
+    expect(withGroup.manualTransform?.translation.x).toBe(-1000);
   });
   it.each(["recipe", "topology"] as const)("%s：同物料的两个职责按模式决定能否互换，未摆的上下游同样受第三档约束", async mode => {
     const sources = [0, 1].map(index => {
@@ -391,13 +455,21 @@ describe("人工设备约束", () => {
     const current = await prepare({ ...base, manualLayout: { ...base.manualLayout,
       placements: [{ referenceNode, position: { x: 10, y: 10 }, rotation: 90 }] } });
     const network = createManualProductionNetwork(registry, current);
+    const outline = { width: 70, height: 70 };
+    configureManualFrame(registry, network, outline);
     const placement = new PlannerPlacement(registry, 70, 1, 1, 1, 1);
     await prepareProductionDevices(registry, network, placement, 0, resolveSearchProfile(), { strategy: "compact" }, () => {});
-    stabilizeManualNodes(registry, network, current.manualLayout.preparation); bindManualPositions(registry, network);
+    stabilizeManualNodes(registry, network, current.manualLayout.preparation);
+    // AI-REMOVED 2026-11-29:
+    // Reason: 生产准备已按真实候选框绑定并预留整组，初排后重绑会丢失避让对应关系。
+    // Trigger: 所有组员先占位。Evidence: prepareProductionDevices 的完整组预留。
+    // Replacement: 上方 configureManualFrame 与 prepareProductionDevices。
+    // Risk: Low。Human Review: Required。
+    // Original code: bindManualPositions(registry, network);
     placement.remove([...placement.placed]); placement.reserve(network.nodes);
     const wires = await wireProductionNetwork(registry, network, placement, undefined, true);
     const statistics = { seed: 1, evaluationLimit: 100, evaluations: 0, acceptedMoves: 0, routingAttempts: 0,
-      initialWireLength: 0, finalWireLength: 0, outline: { width: 70, height: 70 }, strategy: "compact" as const };
+      initialWireLength: 0, finalWireLength: 0, outline, strategy: "compact" as const };
     const search = new CompactLayoutSearch(registry, network, wires, statistics);
     await search.advance(100, () => {}); search.applyBest();
     assertManualEntities(registry, current, network.nodes.map(node => node.entity), network.manualTransform);
@@ -413,15 +485,24 @@ describe("人工设备约束", () => {
   });
 
   it("禁止通过 purpose 伪装物流设备，拒绝过期或伪造的准备数据", async () => {
-    const current = await prepare(request());
+    // AI-CORRECTION 2026-11-29：空画布使用普通自动准备，只有实际依赖清单的请求才校验清单新鲜度。
+    // Original code: const current = await prepare(request());
+    const base = await prepare({ ...structuredClone(separator.request) as BlueprintPlannerRequest, manualLayout: request().manualLayout });
+    const referenceNode = base.manualLayout.preparation.nodes.find(node => node.purpose === "production")!;
+    const current = await prepare({ ...base, manualLayout: { ...base.manualLayout,
+      placements: [{ referenceNode, position: { x: 8, y: 8 }, rotation: 0 }] } });
     const node = current.manualLayout.preparation.nodes[0]!;
     const logistics = registry.entityDefinitions.find(definition => registry.queries.isGeneralLogisticsDevice(definition.id))!;
     expect(() => validateManualLayout(registry, { ...current, manualLayout: { ...current.manualLayout,
       placements: [{ referenceNode: { ...node, definitionId: logistics.id, recipeId: null, purpose: "power" }, position: { x: 0, y: 0 }, rotation: 0 }] } })).toThrow();
     const changed = { ...current, options: { ...current.options, warehouseBus: "corner" as const } };
     expect(() => assertManualLayoutReady(registry, changed)).toThrow("重新准备");
+    expect(referenceNode.outputs.length).toBeGreaterThan(0);
+    // AI-CORRECTION 2026-11-29：篡改有产出的真实角色，清单排序或无输出的首个仓库终端不影响测试。
+    // Original comparison: index === 0
     const forged = { ...current, manualLayout: { ...current.manualLayout, preparation: { ...current.manualLayout.preparation,
-      nodes: current.manualLayout.preparation.nodes.map((entry, index) => index === 0 ? { ...entry, outputs: entry.outputs.map(flow => ({ ...flow, perMinute: flow.perMinute * 2 })) } : entry) } } };
+      nodes: current.manualLayout.preparation.nodes.map(entry => entry.id === referenceNode.id
+        ? { ...entry, outputs: entry.outputs.map(flow => ({ ...flow, perMinute: flow.perMinute * 2 })) } : entry) } } };
     await expect(verifyManualPreparation(registry, forged)).rejects.toThrow("过期");
   });
 });
@@ -596,8 +677,17 @@ it("实际狭长产线从已生成外框锁定底边及双侧，再生成候选�
   const baseline = await createPlannerCandidate(registry, original, 0, () => {}, () => {},
     { targetOutline: outline, maxEvaluations: 5000 });
   const transform = baseline.manualTransform!;
-  const rotation = baseline.seed!.network.manualBoundaryRotation!;
-  const draftOutline = projectManualBoundaryRect({ x: -transform.translation.x, y: -transform.translation.y, ...outline }, rotation);
+  // AI-REMOVED 2026-11-29:
+  // Reason: 旧的虚构物理边旋转已退出，锁边依据边界局部格线及真实组姿态。
+  // Trigger: 仓库口所属边与实际组变换独立。Evidence: assertManualFrameOutline。
+  // Replacement: 交付原点减组平移，草稿旧方向取实际组旋转的逆。
+  // Risk: Low。Human Review: Required。
+  // Original code:
+  // const rotation = baseline.seed!.network.manualBoundaryRotation!;
+  // const draftOutline = projectManualBoundaryRect({ x: -transform.translation.x, y: -transform.translation.y, ...outline }, rotation);
+  const rotation = ((360 - transform.rotation) % 360) as typeof transform.rotation;
+  const origin = baseline.outlineOrigin ?? { x: 0, y: 0 };
+  const draftOutline = { x: origin.x - transform.translation.x, y: origin.y - transform.translation.y, ...outline };
   const current: BlueprintPlannerRequest = { ...original, manualLayout: { ...original.manualLayout!,
     orientation: "fixed", boundary: { ...original.manualLayout!.boundary, rotation,
       position: { base: draftOutline.y + draftOutline.height, left: draftOutline.x, right: draftOutline.x + draftOutline.width } } } };

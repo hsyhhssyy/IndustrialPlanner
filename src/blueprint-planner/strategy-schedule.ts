@@ -22,8 +22,17 @@ export interface PlannerAttemptStrategy {
   readonly packingSeed: number;
   readonly branchOutput?: string;
   readonly branchPacking?: string;
-  /** 人工摆位与相容职责分配的随机入口，独立于实际派发编号。 */
-  readonly preparationVariant?: number;
+  // AI-REMOVED 2026-11-29:
+  // Reason: 局部刚体姿态使用通用执行访次顺序覆盖。
+  // Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+  // Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+  // Replacement: groupPoseVisit 只用于候选内姿态。
+  // Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+  // Original code:
+  //   /** 人工摆位与相容职责分配的随机入口，独立于实际派发编号。 */
+  //   readonly preparationVariant?: number;
+  /** 从零开始的分支执行访次。每次切片的重试沿用原先选中的姿态。 */
+  readonly groupPoseVisit?: number;
   readonly converterSeed: number;
   readonly boundarySeed: number;
   readonly outlineSeed: number;

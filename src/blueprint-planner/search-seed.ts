@@ -1,4 +1,4 @@
-import { assertManualBusEdges, manualBusEdge, normalizeManualBusEdges, manualBoundarySides } from "@/shared/planner-manual-devices";
+import { assertManualBusEdges, normalizeManualBusEdges } from "@/shared/planner-manual-devices";
 import { normalizePlannerProductionDimensionOptions } from "@/shared/planner-production-dimensions";
 import { assertPlannerManualDimensionCompatibility, validatePlannerDimensionOptions } from "@/shared/planner-dimension-limits";
 import { hasPlannerAxisConstraints } from "@/shared/planner-dimension-limits";
@@ -10,13 +10,18 @@ import type { PlannerNetwork, PlannerNode, PlannerWire } from "./model";
 import type { PlannerRouter } from "./router";
 import { transformManualPlacement } from "@/shared/geometry/manual-layout-transform";
 import { manualBindingKey } from "@/shared/planner-manual-binding";
-import { assertManualFrameOutline, manualWarehouseSide } from "./manual-frame";
-import { assertManualEntities } from "./manual-constraints";
+import { assertManualFrameOutline, hasManualWarehouseEdges, manualFrameAnchor, manualWarehouseSide } from "./manual-frame";
+import { assertManualEntities, isManualNode, manualNodeView } from "./manual-constraints";
 import { preparePlantPreload } from "./support";
+import { assertPlannerSupplyExchangeProgress, type PlannerSupplyExchangeProgress } from "./equal-supply-exchange";
 
 /** 续搜只序列化可变状态和 Registry id，不复制设备定义，也不把已验证结果作为可修改对象传入。 */
 export interface PlannerSearchSeed {
   readonly unitKey?: string;
+  /** 记录这个刚体姿态所处的分支访次，供候选区分原切片和重访。 */
+  readonly groupPoseVisit?: number;
+  /** 额度耗尽前未枚举完的同摆位供料配对。 */
+  readonly supplyExchange?: PlannerSupplyExchangeProgress;
   readonly requestKey: string;
   readonly network: Omit<PlannerNetwork, "nodes"> & {
     readonly nodes: readonly (Omit<PlannerNode, "definition" | "recipe"> & { readonly recipeId: string | null })[];
@@ -64,10 +69,16 @@ export function plannerRequestKey(request: BlueprintPlannerRequest): string {
   const boundary = request.manualLayout?.boundary;
   if (boundary) {
     assertManualBusEdges(request.options.warehouseBus, boundary.busEdges);
-    const isDefault = manualBoundarySides(request.options.warehouseBus).every(role =>
-      manualBusEdge(request.options.warehouseBus, boundary.busEdges, role) === manualBusEdge(request.options.warehouseBus, undefined, role));
+    // AI-REMOVED 2026-11-29: Reason: 显式选定默认物理侧仍是约束，和自动探索默认侧有不同几何域。
+    // Trigger: 普通与高级 EDA 共用边组合。Evidence: 旧归一省略用户明确选择的默认边。
+    // Replacement: 仅无显式覆盖时省略，显式值规范化。Risk: 旧成果需复验后重新计算种子指纹。Human Review: Required。
+    // Original code:
+    // const isDefault = manualBoundarySides(request.options.warehouseBus).every(role =>
+    //   manualBusEdge(request.options.warehouseBus, boundary.busEdges, role) === manualBusEdge(request.options.warehouseBus, undefined, role));
+    // request = { ...request, manualLayout: { ...request.manualLayout!, boundary: { ...boundary,
+    //   busEdges: isDefault ? undefined : normalizeManualBusEdges(request.options.warehouseBus, boundary.busEdges) } } };
     request = { ...request, manualLayout: { ...request.manualLayout!, boundary: { ...boundary,
-      busEdges: isDefault ? undefined : normalizeManualBusEdges(request.options.warehouseBus, boundary.busEdges) } } };
+      busEdges: hasManualWarehouseEdges(request) ? normalizeManualBusEdges(request.options.warehouseBus, boundary.busEdges) : undefined } } };
   }
   if (!request.blueprintSource) request = { ...request, options: normalizePlannerProductionDimensionOptions(request.options),
     ...(request.manualLayout?.orientation === "free" ? { manualLayout: { ...request.manualLayout,
@@ -116,6 +127,10 @@ export function capturePlannerSeed(request: BlueprintPlannerRequest, network: Pl
 }
 
 export function restorePlannerSeed(registry: RegistryContract, request: BlueprintPlannerRequest, seed: PlannerSearchSeed) {
+  if (seed.groupPoseVisit !== undefined && (!Number.isSafeInteger(seed.groupPoseVisit) || seed.groupPoseVisit < 0)) {
+    throw new Error("续搜刚体姿态访次无效。");
+  }
+  assertPlannerSupplyExchangeProgress(seed.supplyExchange, seed.wires, seed.width, seed.height);
   validatePlannerDimensionOptions(request.options);
   assertPlannerManualDimensionCompatibility(request);
   if (seed.requestKey !== plannerRequestKey(request)) throw new Error("续搜布局与当前生产方案或供给条件不一致。");
@@ -139,44 +154,94 @@ export function restorePlannerSeed(registry: RegistryContract, request: Blueprin
     throw new Error("续搜底边方向或精确长度与当前约束不一致。");
   }
   if (request.manualLayout?.enabled) {
-    assertManualEntities(registry, request, network.nodes.map(node => node.entity), network.manualTransform);
-    assertManualFrameOutline(request.manualLayout, network.manualTransform, seed);
+    // AI-REMOVED 2026-11-29:
+    // Reason: 种子应按实际组成员和独立的存取口所属边恢复。
+    // Trigger: 无摆位不需要变换，同一存取口同时摆位/指定边需要对应同一实例。
+    // Evidence: 旧恢复强制 manualBoundaryRotation；组成员仅按占地与朝向随意匹配。
+    // Replacement: 下方按实际实体及每条约束一次对齐。
+    // Risk: v39 只有通过当前约束的种子可复用。
+    // Human Review: Required
+    // Original code:
+    //     assertManualEntities(registry, request, network.nodes.map(node => node.entity), network.manualTransform);
+    //     assertManualFrameOutline(request.manualLayout, network.manualTransform, seed);
+    //     const manual = request.manualLayout;
+    //     if (network.manualBoundaryRotation !== 0) {
+    //       throw new Error("续搜存取线方向与人工约束不一致。");
+    //     }
+    //     const used = new Set<string>();
+    //     for (const node of network.nodes) {
+    //       const reference = node.manualBoundaryReference;
+    //       node.manualBoundarySide = undefined;
+    //       if (!reference) continue;
+    //       const assignment = manual.boundary.assignments.find(entry => entry.referenceNode.id === reference.id);
+    //       const view = { id: node.entity.id, definitionId: node.definition.id, recipeId: node.recipe?.id ?? null,
+    //         purpose: node.purpose as typeof reference.purpose, inputs: node.inputs, outputs: node.outputs };
+    //       // AI-REMOVED 2026-11-21: Reason: topology 身份匹配仍须核验真实设备与配方，不能仅信任持久化引用。
+    //       // Trigger: REQ051 恢复通道审计。Evidence: manualBindingKey(topology) 仅返回 id。
+    //       // Replacement: 下方与 matchManualPlacements 一致的设备、配方与职责校验。
+    //       // Risk: 篡改种子将被明确拒绝。Human Review: Required。
+    //       // Original code:
+    //       // if (!assignment || used.has(reference.id) || manualBindingKey(view, manual.mode) !== manualBindingKey(assignment.referenceNode, manual.mode)) {
+    //       if (!assignment || used.has(reference.id) || node.definition.id !== assignment.referenceNode.definitionId
+    //         || manual.mode !== "device" && (node.recipe?.id ?? null) !== assignment.referenceNode.recipeId
+    //         || manualBindingKey(view, manual.mode) !== manualBindingKey(assignment.referenceNode, manual.mode)) {
+    //         throw new Error("续搜存取口职责与人工约束不一致。");
+    //       }
+    //       used.add(reference.id);
+    //       node.manualBoundaryReference = assignment.referenceNode;
+    //       node.manualBoundarySide = manualWarehouseSide(network, assignment.side);
+    //     }
+    //     if (used.size !== manual.boundary.assignments.length) throw new Error("续搜丢失人工存取口边关联。");
+    //     // 约束来自任务请求；种子只保存候选，不能通过省略固定标记绕过后续搜索约束。
+    //     for (const node of network.nodes) {
+    //       node.manualPlacement = request.manualLayout.placements.map(placement => transformManualPlacement(placement,
+    //         registry.queries.findEntityDefinition(placement.referenceNode.definitionId)!, network.manualTransform!)).find(placement => placement.position.x === node.entity.position.x
+    //         && placement.position.y === node.entity.position.y && placement.rotation === node.entity.rotation
+    //         && placement.referenceNode.definitionId === node.definition.id);
+    //       Object.assign(node, { manualFacility: request.manualLayout.facilities.some(facility => facility.id === node.entity.id) });
+    //     }
+    //   }
     const manual = request.manualLayout;
-    if (network.manualBoundaryRotation !== 0) {
-      throw new Error("续搜存取线方向与人工约束不一致。");
+    if (!manual.placements.length) network.manualTransform = undefined;
+    network.manualBoundaryRotation = undefined;
+    assertManualEntities(registry, request, network.nodes.map(node => node.entity), network.manualTransform);
+    assertManualFrameOutline(manual, network.manualTransform, seed);
+    const transform = network.manualTransform;
+    if (transform) {
+      const anchor = manualFrameAnchor(registry, network, transform.rotation, seed);
+      if (!anchor || anchor.x !== undefined && transform.translation.x !== anchor.x
+        || anchor.y !== undefined && transform.translation.y !== anchor.y) throw new Error("续搜预摆设备组未保持锁定的边界。");
     }
+    const manualNodes = network.nodes.filter(node => isManualNode(registry, node));
+    const compatible = (node: typeof manualNodes[number], reference: NonNullable<typeof node.manualBoundaryReference>) =>
+      node.definition.id === reference.definitionId
+      && (manual.mode === "device" || (node.recipe?.id ?? null) === reference.recipeId)
+      && manualBindingKey(manualNodeView(node), manual.mode) === manualBindingKey(reference, manual.mode);
     const used = new Set<string>();
+    const placed = new Map<string, (typeof manual.placements)[number]>();
+    for (const source of manual.placements) {
+      const pose = transformManualPlacement(source, registry.queries.findEntityDefinition(source.referenceNode.definitionId)!, transform!);
+      const matches = manualNodes.filter(node => !placed.has(node.entity.id) && compatible(node, source.referenceNode)
+        && node.entity.position.x === pose.position.x && node.entity.position.y === pose.position.y && node.entity.rotation === pose.rotation);
+      const node = matches.find(node => node.manualPlacement?.referenceNode.id === source.referenceNode.id) ?? matches[0];
+      if (!node) throw new Error("续搜丢失预摆设备的实例绑定。");
+      placed.set(node.entity.id, pose);
+    }
     for (const node of network.nodes) {
+      node.manualPlacement = placed.get(node.entity.id);
+      Object.assign(node, { manualFacility: manual.facilities.some(facility => facility.id === node.entity.id) });
       const reference = node.manualBoundaryReference;
       node.manualBoundarySide = undefined;
       if (!reference) continue;
       const assignment = manual.boundary.assignments.find(entry => entry.referenceNode.id === reference.id);
-      const view = { id: node.entity.id, definitionId: node.definition.id, recipeId: node.recipe?.id ?? null,
-        purpose: node.purpose as typeof reference.purpose, inputs: node.inputs, outputs: node.outputs };
-      // AI-REMOVED 2026-11-21: Reason: topology 身份匹配仍须核验真实设备与配方，不能仅信任持久化引用。
-      // Trigger: REQ051 恢复通道审计。Evidence: manualBindingKey(topology) 仅返回 id。
-      // Replacement: 下方与 matchManualPlacements 一致的设备、配方与职责校验。
-      // Risk: 篡改种子将被明确拒绝。Human Review: Required。
-      // Original code:
-      // if (!assignment || used.has(reference.id) || manualBindingKey(view, manual.mode) !== manualBindingKey(assignment.referenceNode, manual.mode)) {
-      if (!assignment || used.has(reference.id) || node.definition.id !== assignment.referenceNode.definitionId
-        || manual.mode !== "device" && (node.recipe?.id ?? null) !== assignment.referenceNode.recipeId
-        || manualBindingKey(view, manual.mode) !== manualBindingKey(assignment.referenceNode, manual.mode)) {
-        throw new Error("续搜存取口职责与人工约束不一致。");
-      }
+      if (!assignment || used.has(reference.id) || !isManualNode(registry, node) || !compatible(node, assignment.referenceNode)
+        || placed.size && [...placed.values()].some(pose => pose.referenceNode.id === reference.id)
+          && node.manualPlacement?.referenceNode.id !== reference.id) throw new Error("续搜存取口职责与高级约束不一致。");
       used.add(reference.id);
       node.manualBoundaryReference = assignment.referenceNode;
       node.manualBoundarySide = manualWarehouseSide(network, assignment.side);
     }
-    if (used.size !== manual.boundary.assignments.length) throw new Error("续搜丢失人工存取口边关联。");
-    // 约束来自任务请求；种子只保存候选，不能通过省略固定标记绕过后续搜索约束。
-    for (const node of network.nodes) {
-      node.manualPlacement = request.manualLayout.placements.map(placement => transformManualPlacement(placement,
-        registry.queries.findEntityDefinition(placement.referenceNode.definitionId)!, network.manualTransform!)).find(placement => placement.position.x === node.entity.position.x
-        && placement.position.y === node.entity.position.y && placement.rotation === node.entity.rotation
-        && placement.referenceNode.definitionId === node.definition.id);
-      Object.assign(node, { manualFacility: request.manualLayout.facilities.some(facility => facility.id === node.entity.id) });
-    }
+    if (used.size !== manual.boundary.assignments.length) throw new Error("续搜丢失存取口所属边。");
   }
   const nodes = new Map(network.nodes.map(node => [node.entity.id, node]));
   preparePlantPreload(registry, network);

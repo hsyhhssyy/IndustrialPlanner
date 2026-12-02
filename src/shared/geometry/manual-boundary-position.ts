@@ -4,7 +4,7 @@ import type { SceneBounds } from "@/domain/shared/scene-space";
 import { rotateManualPoint } from "./manual-layout-transform";
 
 export function getManualBoundaryPosition(manual: BlueprintPlannerManualLayout | undefined) {
-  return manual?.enabled && manual.orientation === "fixed"
+  return manual?.enabled && hasManualBoundaryPositionPrerequisites(manual)
     ? manual.boundary.position ?? undefined : undefined;
 }
 
@@ -12,7 +12,8 @@ export function getManualBoundaryPosition(manual: BlueprintPlannerManualLayout |
 // AI-CORRECTION 2026-11-21：布局底边固定南向，定位仅要求固定设备组朝向，不再要求选择四向。
 export function hasManualBoundaryPositionPrerequisites(manual: BlueprintPlannerManualLayout | undefined): boolean {
   if (!manual?.enabled || manual.boundary.position === null || manual.boundary.position === undefined) return true;
-  return manual.orientation === "fixed";
+  // AI-CORRECTION 2026-11-29：空画布的绝对格线只约束外框，无需设定设备组朝向。
+  return !manual.placements.length || manual.orientation === "fixed";
 }
 
 /** 执行入口必须拒绝不完整绝对模式；草稿几何查询仍允许前两步编辑和修正。 */

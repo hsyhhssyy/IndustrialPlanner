@@ -35,10 +35,24 @@ it("暂停立即提示通知 Worker，等待最终保存期间保持锁定，重
   const app = createAppTestHost(session.workspace);
   let releaseSave = () => {};
   const saveGate = new Promise<void>(resolve => { releaseSave = resolve; });
-  let holdSave = false, waitingForSave = false, workerStarted = false;
+  // AI-REMOVED 2026-11-29:
+  // Reason: Worker 冷启动可能超过轮询默认超时；断言应等待真实保存回调。
+  // Trigger: Node 22 并行 normal 检查。Evidence: 注入 Worker 加载延迟后复现。
+  // Replacement: saveStarted 在注入的 storage.save 进入保存门时完成。
+  // Risk: Low。Human Review: Required。
+  // Original code:
+  // let holdSave = false, waitingForSave = false, workerStarted = false;
+  // if (holdSave && file.progress.status !== "running") { waitingForSave = true; await saveGate; }
+  // await vi.waitFor(() => expect(waitingForSave).toBe(true));
+  let markSaveStarted = () => {};
+  const saveStarted = new Promise<void>(resolve => { markSaveStarted = resolve; });
+  let holdSave = false, workerStarted = false;
   const planner = createBlueprintPlannerHost(session.workspace, {
     storage: { load: async () => [], delete: async () => {}, save: async file => {
-      if (holdSave && file.progress.status !== "running") { waitingForSave = true; await saveGate; }
+      if (holdSave && file.progress.status !== "running") {
+        markSaveStarted();
+        await saveGate;
+      }
     } },
     worker: {
       build: (...args) => {
@@ -80,7 +94,7 @@ it("暂停立即提示通知 Worker，等待最终保存期间保持锁定，重
     await clickTestElement(buttonWithText(view.container, "暂停计算"));
     expect(buttonWithText(view.container, "正在暂停").disabled).toBe(true);
     expect(view.container.textContent).toContain("正在通知各个Worker");
-    await vi.waitFor(() => expect(waitingForSave).toBe(true));
+    await act(async () => { await saveStarted; });
     await settleTestDom();
     expect(session.planner.threadId).not.toBeNull();
     expect(planner.queries.getTask(id)?.status).not.toBe("running");

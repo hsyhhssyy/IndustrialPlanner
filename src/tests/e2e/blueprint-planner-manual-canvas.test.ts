@@ -30,9 +30,9 @@ for (const profile of SCREEN_PROFILES) {
       // Original code:
       // const manual=dialog.getByRole('region',{name:'人工摆放',exact:true});
       // await manual.getByLabel('人工摆放预设建筑',{exact:true}).check();
-      const options=dialog.getByRole('region',{name:'人工介入选项',exact:true});
-      await options.getByRole('switch',{name:'人工摆放预设建筑',exact:true}).check();
-      const enabled=await options.getByRole('switch',{name:'人工摆放预设建筑',exact:true}).isChecked();
+      const options=dialog.getByRole('region',{name:'高级模式',exact:true});
+      await options.getByRole('switch',{name:'开启高级模式',exact:true}).check();
+      const enabled=await options.getByRole('switch',{name:'开启高级模式',exact:true}).isChecked();
       // AI-CORRECTION 2026-11-21：三态控件替代独立朝向，保留相对固定场景。
       // Original code: await options.getByRole('radio',{name:'固定当前朝向',exact:true}).check();
       await options.getByRole('radiogroup',{name:'摆放模式',exact:true}).getByRole('radio',{name:'允许自由平移',exact:true}).check();

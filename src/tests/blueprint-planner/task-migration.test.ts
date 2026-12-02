@@ -166,7 +166,10 @@ it.each(["compact-portfolio-1", "compact-portfolio-2", "compact-breadth-1", "unk
         expect(resumed.progress.bestArea).toBeLessThanOrEqual(60);
         expect(resumed.progress.bestArea).toBe(resumed.checkpoint.result!.metrics.area);
         expect(resumed.checkpoint.best!.report.probes[0]!.perMinute).toBeGreaterThanOrEqual(60);
-        expect(resumed.progress.evaluatedProposals! + (resumed.checkpoint.unspentEvaluations ?? 0)).toBe(12345 + 5000);
+        // AI-CORRECTION 2026-11-30：REQ-004 保留本次 10,000 次授权，单轮执行至多 5,000。
+        // Original code: expect(resumed.progress.evaluatedProposals! + (resumed.checkpoint.unspentEvaluations ?? 0)).toBe(12345 + 5000);
+        expect(resumed.progress.roundEvaluatedProposals).toBeLessThanOrEqual(5000);
+        expect(resumed.progress.evaluatedProposals! + (resumed.checkpoint.unspentEvaluations ?? 0)).toBe(12345 + 10000);
         expect(resumed.checkpoint.parallel?.baseVariant).toBe(0);
         // AI-REMOVED 2026-11-14:
         // Reason: 续算得到更小成果时会追加历史，原历史作为前缀完整保留。
@@ -233,7 +236,10 @@ it("旧边界不合格仍保留曲线，真实 Worker 从原累计次数续算",
     host.actions.continuePlanning(id, 10000, 1);
     while (host.state.activeTaskId !== null) await new Promise(resolve => setTimeout(resolve, 20));
     const continued = parsePlannerTaskFile(host.queries.exportTask(id), session.workspace.registry);
-    expect(continued.checkpoint.evaluations + (continued.checkpoint.unspentEvaluations ?? 0)).toBe(12345 + 5000);
+    // AI-CORRECTION 2026-11-30：REQ-004 保留本次 10,000 次授权，单轮执行至多 5,000。
+    // Original code: expect(continued.checkpoint.evaluations + (continued.checkpoint.unspentEvaluations ?? 0)).toBe(12345 + 5000);
+    expect(continued.progress.roundEvaluatedProposals).toBeLessThanOrEqual(5000);
+    expect(continued.checkpoint.evaluations + (continued.checkpoint.unspentEvaluations ?? 0)).toBe(12345 + 10000);
     expect(continued.progress.areaHistory!.slice(0, 3)).toEqual(file.progress.areaHistory);
     expect(continued.progress.elapsedMs).toBeGreaterThan(54321);
     expect(continued.checkpoint.legacyHistoryLength).toBe(3);
@@ -293,8 +299,12 @@ it("启动只读取历史；用户继续时才验收持久化，刷新仍保持�
     host.actions.continuePlanning(id, 10000, 1);
     while (host.state.activeTaskId !== null) await new Promise(resolve => setTimeout(resolve, 20));
     const continued = parsePlannerTaskFile(host.queries.exportTask(id), session.workspace.registry);
+    // AI-CORRECTION 2026-11-30：REQ-004 续算账面包含旧余量和全部用户授权，实际执行仍受单轮限制。
+    // Original code: expect(host.queries.getTask(id)!.evaluatedProposals! + (continued.checkpoint.unspentEvaluations ?? 0))
+    //   .toBe(persisted.progress.evaluatedProposals! + (persisted.checkpoint.unspentEvaluations ?? 0) + 5000);
+    expect(continued.progress.roundEvaluatedProposals).toBeLessThanOrEqual(5000);
     expect(host.queries.getTask(id)!.evaluatedProposals! + (continued.checkpoint.unspentEvaluations ?? 0))
-      .toBe(persisted.progress.evaluatedProposals! + (persisted.checkpoint.unspentEvaluations ?? 0) + 5000);
+      .toBe(persisted.progress.evaluatedProposals! + (persisted.checkpoint.unspentEvaluations ?? 0) + 10000);
     // AI-REMOVED 2026-11-14:
     // Reason: 再次续算也允许缩面积，不能恢复为原固定答案。
     // Trigger/Evidence: 同上真实续算改善。Replacement: 下方比较已持久化最优及验收成果。

@@ -252,9 +252,20 @@ it.each([
     expect(minimumBase).toBe(9);
     expect(measured).toMatchObject({ base: 9, depth: 12 });
     expect((first.checkpoint as PlannerCheckpoint).best!.candidate.metrics.area).toBe(minimumBase * 12);
-    const remaining = (first.checkpoint as PlannerCheckpoint).parallel!.shards.flatMap(shard => shard.dimensions ?? []);
-    expect(remaining.length).toBeGreaterThan(0);
-    expect(remaining.every(outline => (outline.baseSide! % 2 === 0 ? outline.width : outline.height) < minimumBase)).toBe(true);
+    // AI-REMOVED 2026-11-29:
+    // Reason: 明确指派的同边口宽度下界在公共目录生成时应用，原测试要求保留不满足显式边约束的尺寸。
+    // Trigger: 统一高级自动规划的尺寸目录与分片归属。
+    // Evidence: 真正的 9×12 首解已落盘；同边三口共需 9 格，面积低于 108 时没有满足精确纵深 12 的框。
+    // Replacement: 下方核对真实宽度下界和空目录；恢复断言仍要求零派发、成果与预算保持。
+    // Risk: Low。Human Review: Required。
+    // Original code:
+    // const remaining = (first.checkpoint as PlannerCheckpoint).parallel!.shards.flatMap(shard => shard.dimensions ?? []);
+    // expect(remaining.length).toBeGreaterThan(0);
+    // expect(remaining.every(outline => (outline.baseSide! % 2 === 0 ? outline.width : outline.height) < minimumBase)).toBe(true);
+    const parallel = (first.checkpoint as PlannerCheckpoint).parallel!;
+    expect(parallel.dimensionSchedule).toMatchObject({ targetArea: minimumBase * 12, inclusive: false,
+      boundaryMinimum: { width: minimumBase } });
+    expect(parallel.shards.flatMap(shard => shard.dimensions ?? [])).toEqual([]);
   }
   const path = resolve(evidence, `persisted-${label}.json`); await writeFile(path, JSON.stringify(first));
   const loaded = JSON.parse(await readFile(path, "utf8")) as BlueprintPlannerTaskFile;

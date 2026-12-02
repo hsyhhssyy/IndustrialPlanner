@@ -392,13 +392,22 @@ it("三态摆放模式在准备前配置并回显旧草稿，中英文不改变�
     for (const [orientation, position, expected] of [
       ["free", null, "relative-free"], ["fixed", null, "relative-fixed"],
       ["fixed", { base: 16, left: null, right: null }, "absolute"],
-      ["free", { base: 16, left: null, right: null }, undefined],
+      // AI-CORRECTION 2026-11-29：空画布可独立设置定位线，只有已摆设备组才需要约束整体朝向。
+      // Original case: ["free", { base: 16, left: null, right: null }, undefined],
+      ["free", { base: 16, left: null, right: null }, "absolute"],
     ] as const) {
       await act(async () => { c.manual.load({ ...valid, orientation, boundary: { ...valid.boundary, position } }); });
       expect(c.manual.placementMode).toBe(expected);
       const group = view.container.querySelector('[role="radiogroup"][aria-label="摆放模式"]')!;
       expect(group.querySelector<HTMLInputElement>('input:checked')?.value).toBe(expected);
     }
+    const preparation = await planner.actions.prepareManualLayout({ ...c.getRequest(), manualLayout: valid });
+    const referenceNode = preparation.nodes.find(node => node.purpose === "production")!;
+    await act(async () => { c.manual.load({ ...valid, orientation: "free", preparation,
+      boundary: { ...valid.boundary, position: { base: 16, left: null, right: null } },
+      placements: [{ referenceNode, position: { x: 2, y: 2 }, rotation: 0 }] }); });
+    expect(c.manual.placementMode).toBeUndefined();
+    expect(view.container.querySelector('[role="radiogroup"][aria-label="摆放模式"] input:checked')).toBeNull();
     const before = JSON.stringify(c.getRequest());
     await act(async () => { app.internalActions.setLocale("en-US"); });
     const group = view.container.querySelector('[role="radiogroup"][aria-label="Placement mode"]')!;

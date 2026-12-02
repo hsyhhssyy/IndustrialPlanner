@@ -6,13 +6,14 @@ import { manualFixedIds } from "./manual-constraints";
 import { yieldPlannerTask } from "./yield-task";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import type { PlannerSearchSeed } from "./search-seed";
-import type { GridRotation } from "@/domain/shared/grid";
+import type { GridPoint, GridRotation } from "@/domain/shared/grid";
 import { resolveEntityGridRect, resolveGasDiffusionRangeGridRect, resolvePowerRangeGridRect, areGridRectsIntersecting } from "@/shared/geometry/power-range";
-import { allowsPlannerOverlap, getPlannerPorts, opposite, ROTATIONS, type PlannerPort } from "./geometry";
+import { allowsPlannerOverlap, getPlannerPorts, opposite, plannerPortGroupStorageKey, ROTATIONS, type PlannerPort } from "./geometry";
 import type { LogisticsKind } from "@/domain/shared/logistics";
 import { PlannerCandidateError, type PlannerNetwork, type PlannerWire } from "./model";
 import { DEFAULT_SEARCH_PROFILE, type PlannerSearchProfile } from "./search-profile";
 import type { PlannerLayoutIssue, PlannerSearchStatistics } from "./search-types";
+import { findPlannerRoutingBottleneck, verifyPlannerRoutingCut, type PlannerRoutingBottleneck } from "./routing-bottleneck";
 import { buildLayoutGraph } from "./layout-graph";
 import { compactSequencePair } from "./sequence-pair";
 import { restrictPort } from "./wiring";
@@ -39,7 +40,8 @@ import { compactPlannerFailureMessage } from "./failure-summary";
 
 import { PlannerBoundary } from "./boundary";
 import { PlannerCpuLayout } from "./cpu-layout";
-import { PLANNER_LAYOUT_GEOMETRY_STRIDE, plannerLayoutBatchSize, type PlannerLayoutBackend, type PlannerLayoutBatch } from "./layout-backend";
+import { ManualPlacementGroup } from "./manual-placement-group";
+import { PLANNER_LAYOUT_GEOMETRY_STRIDE, PLANNER_LAYOUT_MANUAL_GROUP, plannerLayoutBatchSize, type PlannerLayoutBackend, type PlannerLayoutBatch } from "./layout-backend";
 
 interface Pose { x: number; y: number; rotation: GridRotation; }
 interface Geometry { width: number; height: number; ports: Map<string, PlannerPort>; }
@@ -64,6 +66,9 @@ export class CompactLayoutSearch {
   private readonly originalSourceKeys: string[];
   private readonly junctionPorts: Array<{ node: number; source: boolean; edges: number[]; keys: string[] }>;
   private readonly movable: number[];
+  private readonly independentlyMovable: number[];
+  private readonly manualGroup?: ManualPlacementGroup;
+  private failedManualRoot?: Pose;
   private readonly poses: Pose[];
 // AI-REMOVED 2026-10-05:
 // Reason: 存取线改为盒外边界，统一仓库口与外接入口布局。
@@ -122,6 +127,7 @@ export class CompactLayoutSearch {
   private readonly connectivity = { grid: new Int32Array(0), queue: new Int32Array(0) };
   private readonly endpoints: Array<{ source: PlannerPort; target: PlannerPort; direct: boolean }> = [];
   private focus: number[] = [];
+  private bridgeRepair?: { readonly focus: number[]; readonly bottleneck: PlannerRoutingBottleneck };
   private repairIssues: PlannerLayoutIssue[] = [];
   private repairFocus: number[] = [];
   private reheatUntil = 0;
@@ -144,8 +150,21 @@ export class CompactLayoutSearch {
     private readonly layoutBackend?: PlannerLayoutBackend, private readonly fixedNodeIds: ReadonlySet<string> = new Set(),
     private readonly requiredPorts: readonly PlannerPort[] = []) {
     const fixedPortNodeIds = fixedNodeIds;
-    fixedNodeIds = new Set([...fixedNodeIds, ...manualFixedIds(network)]);
-    this.fixedNodeIds = fixedNodeIds;
+    // AI-REMOVED 2026-11-29:
+    // Reason: 区分显式固定与参加搜索的手摆刚体。
+    // Trigger: 已手摆建筑参加同一候选的刚体搜索。
+    // Evidence: 原构造将全部手摆实体过滤出 movable。
+    // Replacement: 下方完整刚体成员索引。
+    // Risk: 固定设备与模型约束变化需复核。
+    // Human Review: Required
+    // Original code:
+    // fixedNodeIds = new Set([...fixedNodeIds, ...manualFixedIds(network)]);
+    this.manualGroup = ManualPlacementGroup.create(registry, network, statistics.outline, fixedNodeIds);
+    const effectiveFixedIds = new Set([...fixedNodeIds, ...manualFixedIds(network)]);
+    if (this.manualGroup?.movable) for (const index of this.manualGroup.indices) {
+      effectiveFixedIds.delete(network.nodes[index]!.entity.id);
+    }
+    this.fixedNodeIds = fixedNodeIds = effectiveFixedIds;
     this.coolingHorizon = statistics.coolingEvaluations ?? statistics.evaluationLimit;
     // 2026-10-11：策略分离后布局种子可占满 32 位；使用整数乘法避免精度丢失，并排除 xorshift 零状态。
     this.randomState = (Math.imul(statistics.seed + 1, 2654435761) >>> 0) || 1;
@@ -195,14 +214,48 @@ export class CompactLayoutSearch {
       const role = registry.queries.resolveLogisticsRole(node.definition.id);
       if (role !== "splitter" && role !== "converger") {
         if (statistics.strategy !== "compact") return [];
-        return node.definition.portGroups.flatMap((_, groupIndex) => (["input", "output"] as const).flatMap(direction => {
+        // 与物料和流向兼容时，同一储槽的等价端口组可以共同参与分配。
+        const groupsByStorage = new Map<string, number[]>();
+        for (const index of node.definition.portGroups.keys()) {
+          const signature = plannerPortGroupStorageKey(node.definition, index);
+          const groupIndices = groupsByStorage.get(signature) ?? [];
+          groupIndices.push(index);
+          groupsByStorage.set(signature, groupIndices);
+        }
+        const assignmentGroup = (groupIndices: readonly number[], direction: "input" | "output") => {
           const source = direction === "output";
           const edges = this.edges.flatMap((edge, at) => (source ? edge.source : edge.target) === index
-            && Number((source ? edge.sourceKey : edge.targetKey).split("/")[0]) === groupIndex ? [at] : []);
-          const keys = [...this.geometry[index]![0]!.ports].filter(([, port]) => port.direction === direction && port.groupIndex === groupIndex
+            && groupIndices.includes(Number((source ? edge.sourceKey : edge.targetKey).split("/")[0])) ? [at] : []);
+          if (!edges.length) return undefined;
+          const keys = [...this.geometry[index]![0]!.ports].filter(([, port]) => port.direction === direction && groupIndices.includes(port.groupIndex)
             && edges.every(at => wires[at]!.itemIds.every(item => getPlannerPorts(registry, node.entity, node.definition, direction, item)
               .some(candidate => candidate.groupIndex === port.groupIndex && candidate.portIndex === port.portIndex)))).map(([key]) => key).filter(key => !requiredPorts.some(port => port.entityId === node.entity.id && portKey(port) === key));
-          return edges.length && keys.length >= edges.length && keys.length <= 6 ? [{ node: index, source, edges, keys }] : [];
+          return keys.length >= edges.length && keys.length <= 6 ? { node: index, source, edges, keys } : undefined;
+        };
+        // AI-REMOVED 2026-11-30:
+        // Reason: 以初始端口组边界限制分配，永久排除同储槽上另一组的合法端口。
+        // Trigger: 混池出口 2/0 受阻时，同储槽出口 3/0 可在相同位姿完成布线。
+        // Evidence: R4-routing/port-counterexample-before.jsonl。
+        // Replacement: 上方按储槽语义分组并检查物料，无法合并时保留逐组分配域。
+        // Risk: 普通生产端口的搜索轨迹可能变化。Human Review: Required。
+        // Original code:
+        // return node.definition.portGroups.flatMap((_, groupIndex) => (["input", "output"] as const).flatMap(direction => {
+        //   const source = direction === "output";
+        //   const edges = this.edges.flatMap((edge, at) => (source ? edge.source : edge.target) === index
+        //     && Number((source ? edge.sourceKey : edge.targetKey).split("/")[0]) === groupIndex ? [at] : []);
+        //   const keys = [...this.geometry[index]![0]!.ports].filter(([, port]) => port.direction === direction && port.groupIndex === groupIndex
+        //     && edges.every(at => wires[at]!.itemIds.every(item => getPlannerPorts(registry, node.entity, node.definition, direction, item)
+        //       .some(candidate => candidate.groupIndex === port.groupIndex && candidate.portIndex === port.portIndex)))).map(([key]) => key).filter(key => !requiredPorts.some(port => port.entityId === node.entity.id && portKey(port) === key));
+        //   return edges.length && keys.length >= edges.length && keys.length <= 6 ? [{ node: index, source, edges, keys }] : [];
+        // }));
+        return [...groupsByStorage.values()].flatMap(groupIndices => (["input", "output"] as const).flatMap(direction => {
+          if (groupIndices.length === 1) return assignmentGroup(groupIndices, direction) ?? [];
+          const original = groupIndices.flatMap(groupIndex => assignmentGroup([groupIndex], direction) ?? []);
+          const merged = assignmentGroup(groupIndices, direction);
+          // 共享储槽不能消除某一物料专属的合法端口，亦须保留当前实际分配的有效端口。
+          if (!merged || original.some(group => group.keys.some(key => !merged.keys.includes(key)))
+            || merged.edges.some(index => !merged.keys.includes((merged.source ? this.edges[index]!.sourceKey : this.edges[index]!.targetKey)))) return original;
+          return [merged];
         }));
       }
       const source = role === "splitter";
@@ -220,7 +273,7 @@ export class CompactLayoutSearch {
       && !group.some(index => fixedPortNodeIds.has(wires[index]!.target.entityId)));
     this.localTerminals = network.nodes.flatMap((node, terminal) => {
       const parent = indices.get(node.supplyTarget?.entityId ?? node.outputSource?.entityId ?? "");
-      return parent === undefined || fixedNodeIds.has(node.entity.id) ? [] : [{ parent, terminal }];
+      return parent === undefined || fixedNodeIds.has(node.entity.id) || this.manualGroup?.has(terminal) ? [] : [{ parent, terminal }];
     });
 // AI-REMOVED 2026-10-05:
 // Reason: 存取线改为盒外边界，统一仓库口与外接入口布局。
@@ -244,6 +297,7 @@ export class CompactLayoutSearch {
 
     this.boundary = new PlannerBoundary(registry, network, statistics.outline);
     this.movable = network.nodes.flatMap((node, index) => fixedNodeIds.has(node.entity.id) ? [] : [index]);
+    this.independentlyMovable = this.movable.filter(index => !this.manualGroup?.has(index));
     this.neighbors = network.nodes.map((_, index) => this.edges.flatMap(edge => edge.source === index ? [edge.target] : edge.target === index ? [edge.source] : []));
     this.environmentPairs = network.nodes.flatMap((node, device) => {
       if (!node.recipe?.requiredEnvironmentAnyOf?.[0]) return [];
@@ -271,6 +325,7 @@ export class CompactLayoutSearch {
 
   restoreProposal(proposal: PlannerLayoutProposal): void {
     if (proposal.poses.length !== this.poses.length || proposal.ports.length !== this.edges.length) throw new Error("布局提案不属于当前网表。");
+    if (this.manualGroup && !this.manualGroup.contains(proposal.poses)) throw new Error("布局提案改变了人工设备组的相对位姿或边界约束。");
     this.restore(proposal.poses);
     this.edges.forEach((edge, index) => { [edge.sourceKey, edge.targetKey] = proposal.ports[index]!; });
   }
@@ -280,7 +335,56 @@ export class CompactLayoutSearch {
     return { evaluation: this.evaluate(issues), issues };
   }
 
-  proposeFromNode(index: number, progress: number): void { this.propose(index, progress); }
+  proposeFromNode(index: number, progress: number): void {
+    if (this.movable.includes(index)) this.propose(index, progress);
+  }
+
+  isManualGroupMember(index: number): boolean { return this.manualGroup?.has(index) === true; }
+
+  translateProposalGroup(indices: readonly number[], dx: number, dy: number): boolean {
+    return this.changeProposalGroup(indices, (_index, pose) => ({ ...pose, x: pose.x + dx, y: pose.y + dy }));
+  }
+
+  rotateProposalGroup(indices: readonly number[], turn: GridRotation): boolean {
+    const selected = this.proposalGroup(indices);
+    if (!selected.length) return false;
+    const left = Math.min(...selected.map(index => this.poses[index]!.x));
+    const top = Math.min(...selected.map(index => this.poses[index]!.y));
+    const right = Math.max(...selected.map(index => this.poses[index]!.x + this.dimensions(index).width));
+    const bottom = Math.max(...selected.map(index => this.poses[index]!.y + this.dimensions(index).height));
+    return this.changeProposalGroup(selected, (index, pose) => {
+      const { width, height } = this.dimensions(index);
+      return {
+        x: turn === 90 ? left + bottom - pose.y - height : turn === 180 ? left + right - pose.x - width
+          : turn === 270 ? left + pose.y - top : pose.x,
+        y: turn === 90 ? top + pose.x - left : turn === 180 ? top + bottom - pose.y - height
+          : turn === 270 ? top + right - pose.x - width : pose.y,
+        rotation: ((pose.rotation + turn) % 360) as GridRotation,
+      };
+    });
+  }
+
+  private proposalGroup(indices: readonly number[]): number[] {
+    const selected = new Set(indices.filter(index => this.movable.includes(index)));
+    if (this.manualGroup && this.manualGroup.indices.some(index => selected.has(index))) {
+      for (const index of this.manualGroup.indices) selected.add(index);
+    }
+    return [...selected];
+  }
+
+  private changeProposalGroup(indices: readonly number[], move: (index: number, pose: Pose) => Pose): boolean {
+    const proposed = this.snapshot();
+    let changed = false;
+    for (const index of this.proposalGroup(indices)) {
+      const previous = proposed[index]!, pose = move(index, previous);
+      if (!this.manualGroup?.has(index)) this.boundary.snap(index, pose);
+      changed ||= pose.x !== previous.x || pose.y !== previous.y || pose.rotation !== previous.rotation;
+      proposed[index] = pose;
+    }
+    if (!changed || (this.manualGroup && !this.manualGroup.contains(proposed))) return false;
+    this.restore(proposed);
+    return true;
+  }
 
   publishProposal(proposal: PlannerLayoutProposal): void {
     this.restoreProposal(proposal);
@@ -309,7 +413,17 @@ export class CompactLayoutSearch {
 
   /** 从已有成果按切线整体缩边，保留两侧内部相对位置；每个提案仍须完整几何和布线验收。 */
   prepareContraction(seed: PlannerSearchSeed): void {
-    if (this.network.request.blueprintSource || this.fixedNodeIds.size || this.contraction) return;
+    // AI-REMOVED 2026-11-29:
+    // Reason: 存在固定节点就放弃整轮收缩，会阻断同面积内的有效提案。
+    // Trigger: 已手摆建筑参加同一候选的刚体搜索。
+    // Evidence: 下方切线提案可分别保留固定节点与手摆组形状。
+    // Replacement: prepareContraction 的逐动作固定约束。
+    // Risk: 固定设备与模型约束变化需复核。
+    // Human Review: Required
+    // Original code:
+    // if (this.network.request.blueprintSource || this.fixedNodeIds.size || this.contraction) return;
+    // AI-CORRECTION 2026-11-29：手摆组随切线整体移动；其他固定设备仍锚定原位。
+    if (this.network.request.blueprintSource || this.contraction || (!this.manualGroup && this.fixedNodeIds.size)) return;
     const { width, height } = this.statistics.outline;
     const axis = width < seed.width && height === seed.height ? "x"
       : height < seed.height && width === seed.width ? "y" : undefined;
@@ -344,8 +458,20 @@ export class CompactLayoutSearch {
         this.restore(contraction.poses);
         const cut = contraction.cuts[contraction.cursor++]!;
         for (const [index, pose] of this.poses.entries()) {
+          if (this.manualGroup?.has(index)) continue;
+          if (this.fixedNodeIds.has(this.network.nodes[index]!.entity.id)) {
+            Object.assign(pose, previous[index]!);
+            continue;
+          }
           if (pose[contraction.axis] >= cut) pose[contraction.axis] -= contraction.delta;
           this.boundary.snap(index, pose);
+        }
+        if (this.manualGroup) {
+          const group = this.manualGroup, root = group.read(this.poses);
+          const coordinate = root[contraction.axis] >= cut ? root[contraction.axis] - contraction.delta : root[contraction.axis];
+          const rotation = group.domain(root.rotation) ? root.rotation : group.read(previous).rotation;
+          const next = group.movable ? group.project({ ...root, [contraction.axis]: coordinate, rotation }) : group.read(previous);
+          if (next) group.apply(this.poses, next);
         }
         const evaluation = this.evaluate();
         this.statistics.evaluations++;
@@ -359,6 +485,7 @@ export class CompactLayoutSearch {
       }
       this.restore(previous); this.current = this.evaluate();
     }
+    if (this.bridgeRepair && this.statistics.evaluations < end && await this.repairRoutingBridge(this.bridgeRepair, end, checkBudget)) return true;
     const rebuilding = this.pendingRebuild || (this.statistics.experiments?.includes("partial-rebuild") && this.statistics.maximumArea !== undefined
       && this.statistics.evaluations >= this.nextRebuildEvaluation && (!this.bestEvaluation.feasible || this.focus.length > 0));
     const batch = this.statistics.strategy !== "baseline" && this.statistics.evaluations >= this.nextBatchEvaluation
@@ -387,6 +514,7 @@ export class CompactLayoutSearch {
         for (const poses of result.poses) {
           if (poses.length !== this.poses.length || poses.some(pose => !Number.isSafeInteger(pose.x)
             || !Number.isSafeInteger(pose.y) || !ROTATIONS.includes(pose.rotation))) continue;
+          if (this.manualGroup && !this.manualGroup.contains(poses)) continue;
           this.restore(poses);
           const evaluation = this.evaluate();
           if (gpu) this.statistics.gpuCheckedLayouts = (this.statistics.gpuCheckedLayouts ?? 0) + 1;
@@ -409,6 +537,7 @@ export class CompactLayoutSearch {
     }
     const repairEnabled = this.statistics.experiments?.includes("constraint-repair") === true;
     let refreshRepairAt = this.statistics.evaluations;
+    let feedbackLayout: { poses: Pose[]; cost: number } | undefined;
     // 2026-11-14：全部设备固定时仍需完整检查端口和几何；计入本次实际评估并让出线程，避免零计数空转及取消饥饿。
     if (!this.movable.length && this.statistics.evaluations < end) {
       this.current = this.evaluate();
@@ -434,10 +563,10 @@ export class CompactLayoutSearch {
         this.current = this.evaluate(this.repairIssues);
         const causes = new Set(this.repairIssues.flatMap(issue => issue.entityIds));
         const affected = this.network.nodes.flatMap((node, index) => causes.has(node.entity.id) ? [index] : []);
-        this.repairFocus = this.movable.filter(index => affected.some(cause => index === cause
+        this.repairFocus = this.proposalGroup(this.movable.filter(index => affected.some(cause => index === cause
           || areGridRectsIntersecting({ ...this.poses[cause]!, width: this.dimensions(cause).width + 2,
             height: this.dimensions(cause).height + 2, x: this.poses[cause]!.x - 1, y: this.poses[cause]!.y - 1 },
-          { ...this.poses[index]!, ...this.dimensions(index) })));
+          { ...this.poses[index]!, ...this.dimensions(index) }))));
         refreshRepairAt = this.statistics.evaluations + 64;
       }
       const age = this.elapsedEvaluations + this.statistics.evaluations;
@@ -484,7 +613,7 @@ export class CompactLayoutSearch {
         child.y = after.y + (turn === 90 ? x : turn === 180 ? oldParentSize.height - y - oldSize.height : turn === 270 ? oldParentSize.width - x - oldSize.width : y);
         child.rotation = ((oldChild.rotation + turn) % 360) as GridRotation;
       }
-      for (const entry of this.boundary.entries) if (this.movable.includes(entry.index)) this.boundary.snap(entry.index, this.poses[entry.index]!);
+      for (const entry of this.boundary.entries) if (this.independentlyMovable.includes(entry.index)) this.boundary.snap(entry.index, this.poses[entry.index]!);
       // AI-REMOVED 2026-10-10:
       // Reason: 中间布局的面约束必须进入评分，不能把渐进修复全部拦截。
       // Trigger: 灼铜 54×11 第二片 3439 个局部提案中 3435 个被拒、接受数为零。
@@ -510,6 +639,9 @@ export class CompactLayoutSearch {
       //   continue;
       // }
       const candidate = this.evaluate();
+      if (candidate.feasible && this.manualPoseChangedAfterFailure() && (!feedbackLayout || candidate.cost < feedbackLayout.cost)) {
+        feedbackLayout = { poses: this.snapshot(), cost: candidate.cost };
+      }
       // 2026-09-30：可交付候选的保留独立于退火接受，避免合法但代理分较高的布局被遗漏。
       if ((candidate.feasible && !this.bestEvaluation.feasible) || (candidate.feasible === this.bestEvaluation.feasible && candidate.cost < this.bestEvaluation.cost)) {
         this.best = this.snapshot(); this.bestEvaluation = candidate;
@@ -531,6 +663,10 @@ export class CompactLayoutSearch {
       // Replacement: yieldPlannerTask；Risk: 必须验证协作取消；Human Review: Required
       // Original code: if (this.statistics.evaluations % 128 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
       if (this.statistics.evaluations % 128 === 0) await yieldPlannerTask();
+    }
+    if (!this.pendingRebuild && feedbackLayout && !this.manualPoseChangedAfterFailure(this.best)) {
+      this.pendingLayouts.push(feedbackLayout);
+      this.takePendingLayout(checkBudget);
     }
     this.statistics.layoutBestCost = this.bestEvaluation.cost;
     this.statistics.remainingConflicts = this.bestEvaluation.conflicts;
@@ -555,10 +691,17 @@ export class CompactLayoutSearch {
 
   get hasPendingLayouts(): boolean { return this.pendingLayouts.length > 0; }
 
+  private manualPoseChangedAfterFailure(poses: readonly Pose[] = this.poses): boolean {
+    if (!this.failedManualRoot || !this.manualGroup) return false;
+    const root = this.manualGroup.read(poses);
+    return root.x !== this.failedManualRoot.x || root.y !== this.failedManualRoot.y || root.rotation !== this.failedManualRoot.rotation;
+  }
+
   private takePendingLayout(checkBudget: () => void): boolean {
     while (this.pendingLayouts.length) {
       checkBudget();
-      this.restore(this.pendingLayouts.shift()!.poses);
+      const preferred = this.pendingLayouts.findIndex(layout => this.manualPoseChangedAfterFailure(layout.poses));
+      this.restore(this.pendingLayouts.splice(Math.max(0, preferred), 1)[0]!.poses);
       const evaluation = this.evaluate();
       if (!evaluation.feasible) continue;
       this.best = this.snapshot(); this.bestEvaluation = evaluation; this.current = evaluation;
@@ -612,6 +755,22 @@ export class CompactLayoutSearch {
       geometry[start + 76] = this.boundary.warehouseMask() + 1;
       geometry[start + 77] = this.boundary.combinations() + 1;
       geometry[start + 40] = Number(this.fixedNodeIds.has(node.entity.id));
+      const group = PLANNER_LAYOUT_MANUAL_GROUP;
+      if (i === 0 && this.manualGroup) geometry[start + group.leader] = this.manualGroup.indices[0]! + 1;
+      if (this.manualGroup?.has(i)) {
+        const rotation = ROTATIONS[turn]!;
+        const offset = this.manualGroup.offset(i, rotation), domain = this.manualGroup.domain(rotation);
+        geometry[start + group.member] = ((offset.rotation - rotation + 360) % 360) / 90 + 1;
+        if (domain) {
+          geometry[start + group.x] = offset.x;
+          geometry[start + group.y] = offset.y;
+          geometry[start + group.minX] = domain.minX;
+          geometry[start + group.minY] = domain.minY;
+          geometry[start + group.maxX] = domain.maxX;
+          geometry[start + group.maxY] = domain.maxY;
+          geometry[start + group.allowed] = 1;
+        }
+      }
       geometry[start + 41] = noNear?.type === "no-near-same-entity" ? noNear.range : 0;
       geometry[start + 42] = definitions.indexOf(node.definition.id);
       geometry[start + 43] = Number(!!this.network.request.blueprintSource && !this.network.deferPowerPlacement && node.definition.requiresPower);
@@ -701,7 +860,7 @@ export class CompactLayoutSearch {
       //     return true;
       //   }, { poses: this.poses, movable: group });
       const iterator = compactLayoutProposals(this.registry, this.network, wires, this.statistics.outline,
-        Math.floor(this.random() * 0x7fffffff), { poses: this.poses, movable: group });
+        Math.floor(this.random() * 0x7fffffff), { poses: this.poses, movable: this.proposalGroup(group) });
       this.pendingRebuild = { iterator, next: iterator.next(), previous };
     }
     const pending = this.pendingRebuild;
@@ -770,6 +929,7 @@ export class CompactLayoutSearch {
     this.restore(this.best);
     const issues: PlannerLayoutIssue[] | undefined = this.statistics.diagnostics ? [] : undefined;
     this.current = this.evaluate(issues);
+    this.manualGroup?.publish(this.poses);
     if (issues && this.statistics.diagnostics) this.statistics.diagnostics.lastLayout = {
       evaluation: this.statistics.evaluations, feasible: this.current.feasible, cost: this.current.cost,
       issues, conflicts: this.current.conflicts,
@@ -800,8 +960,134 @@ export class CompactLayoutSearch {
     }
   }
 
+  private bottleneckFocus(bottleneck: PlannerRoutingBottleneck): number[] {
+    const adjacent = bottleneck.edges.flatMap(([first, second]) => [first, second].flatMap(cell => first.x === second.x
+      ? [{ x: cell.x - 1, y: cell.y }, { x: cell.x + 1, y: cell.y }]
+      : [{ x: cell.x, y: cell.y - 1 }, { x: cell.x, y: cell.y + 1 }]));
+    const endpointNodes = new Set(bottleneck.wireIndices.flatMap(index => {
+      const edge = this.edges[index];
+      return edge ? [edge.source, edge.target] : [];
+    }));
+    const mask = bottleneck.kind === "belt" ? 1 : 2;
+    return this.independentlyMovable.filter(index => {
+      if (endpointNodes.has(index)) return true;
+      if (!(this.blockedKinds[index]! & mask)) return false;
+      const { x, y } = this.poses[index]!;
+      const { width, height } = this.dimensions(index);
+      return adjacent.some(cell => contains({ x, y, width, height }, cell));
+    });
+  }
+
+  private routingBridgeExcess(known: PlannerRoutingBottleneck, checkBudget: () => void): number {
+    const { width, height } = this.statistics.outline;
+    const occupied = new Uint8Array(width * height);
+    for (const { x, y, width: w, height: h, blockedKinds } of this.evaluationRects) {
+      for (let row = Math.max(0, y); row < Math.min(height, y + h); row++) {
+        for (let col = Math.max(0, x); col < Math.min(width, x + w); col++) occupied[row * width + col]! |= blockedKinds;
+      }
+    }
+    const bounds = { x: 0, y: 0, width, height };
+    return (["belt", "pipe"] as const).reduce((sum, kind, bit) => {
+      const endpoints = this.endpoints.flatMap(({ source, target, direct }, index) => direct || source.kind !== kind
+        ? [] : [{ index, source: source.outside, target: target.outside }]);
+      const isOpen = (x: number, y: number) => (occupied[y * width + x]! & (1 << bit)) === 0;
+      const single = findPlannerRoutingBottleneck(bounds, kind, endpoints, isOpen, checkBudget, false);
+      const current = known.kind === kind && known.edges.length > 1
+        ? verifyPlannerRoutingCut(bounds, kind, endpoints, isOpen, known.edges, checkBudget) : undefined;
+      return sum + Math.max(single ? single.wireIndices.length - single.edges.length : 0,
+        current ? current.wireIndices.length - current.edges.length : 0);
+    }, 0);
+  }
+
+  private *bridgeRepairProposals(poses: readonly Pose[], focus: readonly number[], checkBudget: () => void): Generator<{ index: number; pose: Pose }> {
+    const { width, height } = this.statistics.outline;
+    const boxes = poses.map((pose, index) => ({ ...pose, ...this.geometry[index]![pose.rotation / 90]! }));
+    for (const index of focus) {
+      const origin = poses[index]!, node = this.network.nodes[index]!;
+      const points = new Map<string, GridPoint>();
+      const add = (x: number, y: number) => points.set(`${x},${y}`, { x, y });
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        if (Math.abs(dx) + Math.abs(dy) <= 4) add(origin.x + dx, origin.y + dy);
+      }
+      const required = node.recipe?.requiredEnvironmentAnyOf ?? [];
+      if (required.length) for (const [at, environment] of this.network.nodes.entries()) {
+        const output = environment.recipe?.environmentOutput;
+        if (!output || !required.includes(output.itemId)) continue;
+        const range = resolveGasDiffusionRangeGridRect({ entity: { ...environment.entity,
+          position: poses[at]!, rotation: poses[at]!.rotation }, definition: environment.definition, rangeId: output.rangeId });
+        if (!range) continue;
+        const footprint = node.definition.footprint;
+        const minimumSpan = Math.min(footprint.width, footprint.height);
+        for (let y = Math.ceil(range.y); y <= range.y + range.height - minimumSpan; y++) {
+          for (let x = Math.ceil(range.x); x <= range.x + range.width - minimumSpan; x++) add(x, y);
+        }
+      }
+      const offered = new Set<string>();
+      for (const point of points.values()) for (const rotation of ROTATIONS) {
+        checkBudget();
+        const pose = { ...point, rotation };
+        this.boundary.snap(index, pose);
+        if (pose.x === origin.x && pose.y === origin.y && pose.rotation === origin.rotation) continue;
+        const key = `${pose.x},${pose.y}/${pose.rotation}`;
+        if (offered.has(key)) continue;
+        offered.add(key);
+        const footprint = this.geometry[index]![pose.rotation / 90]!;
+        const rect = { ...pose, width: footprint.width, height: footprint.height };
+        if (rect.x < 0 || rect.y < 0 || rect.x + rect.width > width || rect.y + rect.height > height
+          || boxes.some((box, other) => index !== other && !this.overlaps[index * poses.length + other] && areGridRectsIntersecting(rect, box))) continue;
+        yield { index, pose };
+      }
+    }
+  }
+
+  private async repairRoutingBridge({ focus, bottleneck }: NonNullable<CompactLayoutSearch["bridgeRepair"]>, end: number, checkBudget: () => void): Promise<boolean> {
+    this.bridgeRepair = undefined;
+    const previous = this.snapshot();
+    const start = this.best;
+    let best: { poses: Pose[]; evaluation: Evaluation } | undefined;
+    // 用已有批次额度给绕开已证窄道少量机会，其余提案仍交给常规搜索。
+    const limit = this.statistics.evaluations + Math.min(256, Math.max(1, Math.floor((end - this.statistics.evaluations) / 3)));
+    const proposals = this.bridgeRepairProposals(start, focus, checkBudget);
+    try {
+      this.restore(start);
+      this.evaluate();
+      let bestExcess = this.routingBridgeExcess(bottleneck, checkBudget);
+      while (bestExcess > 0 && this.statistics.evaluations < limit) {
+        checkBudget();
+        const next = proposals.next();
+        if (next.done) break;
+        this.restore(start);
+        this.poses[next.value.index] = next.value.pose;
+        this.statistics.evaluations++;
+        const evaluation = this.evaluate();
+        if (evaluation.feasible) {
+          const excess = this.routingBridgeExcess(bottleneck, checkBudget);
+          if (excess < bestExcess || best && excess === bestExcess && evaluation.cost < best.evaluation.cost) {
+            bestExcess = excess;
+            best = { poses: this.snapshot(), evaluation };
+          }
+        }
+        if (this.statistics.evaluations % 32 === 0) await yieldPlannerTask();
+      }
+    } finally {
+      this.restore(previous);
+      this.current = this.evaluate();
+    }
+    checkBudget();
+    if (!best) return false;
+    this.restore(best.poses);
+    this.current = this.evaluate();
+    this.best = best.poses;
+    this.bestEvaluation = this.current;
+    this.statistics.acceptedMoves++;
+    this.statistics.layoutBestCost = this.current.cost;
+    this.statistics.remainingConflicts = this.current.conflicts;
+    this.statistics.finalWireLength = this.current.wireLength;
+    return true;
+  }
+
   // AI-CORRECTION 2026-11-14：线路索引在同一网表内稳定，发布摆位替换对象后仍指向实际失败边。
-  penalize(index: number): void {
+  penalize(index: number, bottleneck?: PlannerRoutingBottleneck): void {
     const wire = this.wires[index];
     if (!Number.isInteger(index) || !wire) throw new Error("布线反馈不属于当前网表。");
     const sourceId = wire.source.entityId, targetId = wire.target.entityId;
@@ -816,8 +1102,27 @@ export class CompactLayoutSearch {
     const key = `${sourceId}/${targetId}`;
     this.penalties.set(key, (this.penalties.get(key) ?? 0) + this.profile.routeFeedbackWeight);
     const endpoints = this.network.nodes.flatMap((node, index) => node.entity.id === sourceId || node.entity.id === targetId ? [index] : []);
-    this.focus = this.movable.filter(index => endpoints.some(endpoint => index === endpoint
-      || Math.abs(this.poses[index]!.x - this.poses[endpoint]!.x) + Math.abs(this.poses[index]!.y - this.poses[endpoint]!.y) < 9));
+    // AI-REMOVED 2026-11-30:
+    // Reason: 布线两端附近的设备不一定形成限制多线通过的窄道。
+    // Trigger: 原北仓大样的同族通道由自由设备与固定组共同夹窄。
+    // Evidence: R4-routing/mandatory-blockers.jsonl 及 mandatory-relocations-3.json。
+    // Replacement: 证实共享桥时优先采样其侧壁及涉线可移动端点，其他情况沿用原距离范围。
+    // Risk: 改变候选搜索顺序；原几何约束和真布线检查仍生效。Human Review: Required。
+    // Original code:
+    // this.focus = this.proposalGroup(this.movable.filter(index => endpoints.some(endpoint => index === endpoint
+    //   || Math.abs(this.poses[index]!.x - this.poses[endpoint]!.x) + Math.abs(this.poses[index]!.y - this.poses[endpoint]!.y) < 9)));
+    const aroundBottleneck = bottleneck ? this.bottleneckFocus(bottleneck) : [];
+    this.bridgeRepair = bottleneck && aroundBottleneck.length ? { focus: aroundBottleneck, bottleneck } : undefined;
+    this.focus = aroundBottleneck.length ? aroundBottleneck
+      : this.proposalGroup(this.movable.filter(index => endpoints.some(endpoint => index === endpoint
+        || Math.abs(this.poses[index]!.x - this.poses[endpoint]!.x) + Math.abs(this.poses[index]!.y - this.poses[endpoint]!.y) < 9)));
+    if (this.manualGroup?.movable) {
+      this.failedManualRoot = this.manualGroup.read(this.poses);
+      if (this.layoutStates) {
+        this.layoutStates[1] = 0;
+        this.layoutStates.set(this.poses.flatMap(pose => [pose.x, pose.y, pose.rotation / 90]), 2);
+      }
+    }
     this.reheatUntil = this.statistics.evaluations + 500;
     this.current = this.evaluate(); this.bestEvaluation = this.current; this.best = this.snapshot();
     // AI-CORRECTION 2026-11-05：布线反馈改变评分函数后同步已发布评分，保证下一切片的初始评分等于本切片最终评分。
@@ -827,10 +1132,13 @@ export class CompactLayoutSearch {
   /** 只产生一个待评价提案；接受、回退及计数仍由 advance 的共同路径负责。 */
   private proposeRepair(issue: PlannerLayoutIssue): boolean {
     if (issue.kind === "boundary-access") {
+      const attempt = this.manualGroup?.movable && this.manualGroup.indices.some(index => this.boundary.has(index)) ? this.snapshot() : undefined;
+      if (attempt) this.proposeManualGroup(0.5);
       try {
-        this.restore(this.boundary.arrange(Math.floor(this.random() * 4), { poses: this.poses, movable: new Set(this.movable) }));
+        this.restore(this.boundary.arrange(Math.floor(this.random() * 4), { poses: this.poses, movable: new Set(this.independentlyMovable) }));
         return true;
       } catch (error) {
+        if (attempt) this.restore(attempt);
         if (!(error instanceof PlannerCandidateError)) throw error;
         return false;
       }
@@ -885,11 +1193,37 @@ export class CompactLayoutSearch {
       ({ x: dx, y: dy } = shifts[0]!);
     } else return false;
     if (dx !== 0 && dy !== 0) { if (this.random() < 0.5) dx = 0; else dy = 0; }
+    if (this.manualGroup?.has(index)) {
+      const root = this.manualGroup.read(this.poses);
+      const next = this.manualGroup.project({ ...root, x: root.x + Math.round(dx), y: root.y + Math.round(dy) });
+      if (!next || (root.x === next.x && root.y === next.y)) return false;
+      this.manualGroup.apply(this.poses, next);
+      return true;
+    }
     pose.x += dx; pose.y += dy;
     return dx !== 0 || dy !== 0;
   }
 
+  private proposeManualGroup(progress: number): void {
+    const group = this.manualGroup!, root = group.read(this.poses), mode = this.random();
+    const rotation = mode < 0.35 ? group.rotations[Math.floor(this.random() * group.rotations.length)]! : root.rotation;
+    const domain = group.domain(rotation)!;
+    if (mode < 0.2) {
+      group.apply(this.poses, { rotation, x: domain.minX + Math.floor(this.random() * (domain.maxX - domain.minX + 1)),
+        y: domain.minY + Math.floor(this.random() * (domain.maxY - domain.minY + 1)) });
+      return;
+    }
+    const step = this.random() < progress ? 1 : 3;
+    const delta = this.random() < 0.5 ? -step : step;
+    const axis = this.random() < 0.5 ? "x" : "y";
+    group.apply(this.poses, group.project({ ...root, rotation, [axis]: root[axis] + delta })!);
+  }
+
   private propose(index: number, progress: number): void {
+    if (this.manualGroup?.has(index)) {
+      this.proposeManualGroup(progress);
+      return;
+    }
     // AI-REMOVED 2026-10-10:
     // Reason: 整组提案应复用已有边界算子，不额外打断所有设备的局部提案。
     // Trigger: 全局修复改变可行产线续搜轨迹，12500 次内未能完成布线。
@@ -913,7 +1247,7 @@ export class CompactLayoutSearch {
       const warehouse = this.boundary.entries.filter(entry => entry.kind === "warehouse");
       if (this.network.request.options.warehouseBus === "straight"
         && (this.network.request.options.warehousePortPlacement ?? "any") !== "any"
-        && warehouse.some(entry => entry.index === index) && warehouse.every(entry => this.movable.includes(entry.index))) {
+        && warehouse.some(entry => entry.index === index) && warehouse.every(entry => this.independentlyMovable.includes(entry.index))) {
         if (this.boundary.resolve(this.poses).violations || mode < 0.15) {
           if (this.proposeRepair({ kind: "boundary-access", amount: 1,
             entityIds: warehouse.map(entry => this.network.nodes[entry.index]!.entity.id) })) return;
@@ -960,7 +1294,7 @@ export class CompactLayoutSearch {
       const limit = 2 + Math.floor(this.random() * 4);
       for (let cursor = 0; cursor < group.length && group.length < limit; cursor++) {
         for (const neighbor of this.neighbors[group[cursor]!]!) {
-          if (!group.includes(neighbor) && this.movable.includes(neighbor)
+          if (!group.includes(neighbor) && this.independentlyMovable.includes(neighbor)
             && (!this.boundary.has(neighbor) || (this.network.request.options.warehousePortPlacement ?? "any") === "any")
             && this.random() < 0.65) group.push(neighbor);
           if (group.length >= limit) break;
@@ -983,7 +1317,7 @@ export class CompactLayoutSearch {
     if (this.statistics.strategy === "compact" && this.random() < 0.06) {
       // 存取线的几何槽位固定，同尺寸取货口可交换槽位，供料配对随布局变化。
       // AI-CORRECTION 2026-10-05：槽位改为四边约束下可移动，交换位置时同时交换朝向。
-      const docks = this.boundary.entries.map(entry => entry.index).filter(member => this.movable.includes(member)
+      const docks = this.boundary.entries.map(entry => entry.index).filter(member => this.independentlyMovable.includes(member)
         && this.network.nodes[member]!.definition.id === "unloader_1");
       if (docks.length > 1) {
         const a = docks[Math.floor(this.random() * docks.length)]!, b = docks[Math.floor(this.random() * docks.length)]!;
@@ -1019,7 +1353,7 @@ export class CompactLayoutSearch {
         // 订正 2026-09-17：constraint-repair 实验优先选择违例相关实体，实验分组不保证两两相邻。
         const distance = (other: number) => Math.abs(this.poses[other]!.x - pose.x) + Math.abs(this.poses[other]!.y - pose.y)
           - (this.neighbors[index]!.includes(other) ? 4 : 0) - (this.repairFocus.includes(other) ? 100 : 0);
-        const group = [...this.movable].sort((a, b) => distance(a) - distance(b)).slice(0, 3 + Math.floor(this.random() * 4));
+        const group = [...this.independentlyMovable].sort((a, b) => distance(a) - distance(b)).slice(0, 3 + Math.floor(this.random() * 4));
         const positive = group.map((_, local) => local).sort((a, b) => this.poses[group[a]!]!.y - this.poses[group[b]!]!.y
           || this.poses[group[a]!]!.x - this.poses[group[b]!]!.x);
         const negative = group.map((_, local) => local).sort((a, b) => this.poses[group[a]!]!.x - this.poses[group[b]!]!.x
@@ -1040,7 +1374,7 @@ export class CompactLayoutSearch {
       const dimension = horizontal ? "width" : "height";
       const cross = horizontal ? "y" : "x";
       const crossDimension = horizontal ? "height" : "width";
-      const ordered = [...this.movable].sort((a, b) => this.poses[a]![axis] - this.poses[b]![axis]);
+      const ordered = [...this.independentlyMovable].sort((a, b) => this.poses[a]![axis] - this.poses[b]![axis]);
       const settled: number[] = [];
       for (const current of ordered) {
         const position = this.poses[current]!, size = this.dimensions(current);
@@ -1058,7 +1392,7 @@ export class CompactLayoutSearch {
     }
     if (mode < 0.16) pose.rotation = ROTATIONS[Math.floor(this.random() * 4)]!;
     else if (mode < 0.26) {
-      const other = this.movable[Math.floor(this.random() * this.movable.length)]!;
+      const other = this.independentlyMovable[Math.floor(this.random() * this.independentlyMovable.length)]!;
       if (other === index) return;
       const second = this.poses[other]!;
       [pose.x, second.x] = [second.x, pose.x]; [pose.y, second.y] = [second.y, pose.y];
@@ -1090,7 +1424,7 @@ export class CompactLayoutSearch {
     }
     // 环境与受覆盖设备作为局部刚性组平移，避免覆盖约束把二者锁死。
     if (mode >= 0.26) for (const pair of this.environmentPairs) {
-      if (pair.environment === index && this.movable.includes(pair.device)) {
+      if (pair.environment === index && this.independentlyMovable.includes(pair.device)) {
         const device = this.poses[pair.device]!;
         device.x += pose.x - origin.x; device.y += pose.y - origin.y;
       }
@@ -1182,7 +1516,9 @@ export class CompactLayoutSearch {
           const direct = edge.minimumCells === 0 && own.outside.x === other.cell.x && own.outside.y === other.cell.y
             && other.outside.x === own.cell.x && other.outside.y === own.cell.y
             && (this.logistics[edge.source]! || this.logistics[edge.target]!);
-          const blocked = !direct && isOccupied(own.outside.x, own.outside.y, own.kind);
+          // 2026-11-30：非直连的两端都需要出入口空间，重配一端可能使对端失去原先合法的贴面直连。
+          const blocked = !direct && (isOccupied(own.outside.x, own.outside.y, own.kind)
+            || isOccupied(other.outside.x, other.outside.y, other.kind));
           const length = Math.abs(own.outside.x - other.outside.x) + Math.abs(own.outside.y - other.outside.y);
           costs[offset * junction.keys.length + index] = (blocked ? 1000 : 0) + Math.max(length, edge.minimumCells - 1)
             + Math.max(0, edge.minimumCells - length - 1) * 50
@@ -1837,6 +2173,8 @@ function assignPlannerPorts(workspace: PortAssignmentWorkspace, keys: readonly s
 //
 // import { PlannerBoundary } from "./boundary";
 // import { PlannerCpuLayout } from "./cpu-layout";
+// AI-CORRECTION 2026-11-29：此处属于原实现的归档段，活动导入位于文件头。
+// import { ManualPlacementGroup } from "./manual-placement-group";
 // import { ROUTE_RESERVED_AXIS_SHIFT } from "./routing-grid";
 // import { plannerPortAssignmentGroups, plannerPortKey as portKey, proposePlannerPortKeys, type PlannerPortAssignmentGroup } from "./port-assignment";
 // import { PLANNER_LAYOUT_GEOMETRY_STRIDE, plannerLayoutBatchSize, type PlannerLayoutBackend, type PlannerLayoutBatch } from "./layout-backend";

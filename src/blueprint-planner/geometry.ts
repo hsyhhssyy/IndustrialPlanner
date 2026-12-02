@@ -95,6 +95,14 @@ export function getPlannerPorts(
   });
 }
 
+/** 无储槽绑定的端口组独立处理；其余组按库存、方向和物流类别识别等价范围。 */
+export function plannerPortGroupStorageKey(definition: EntityDefinition, groupIndex: number): string {
+  const group = definition.portGroups[groupIndex]!;
+  const storageIds = definition.portStorageBindings.filter(binding => binding.portGroupId === group.id)
+    .map(binding => binding.storageSlotGroupId).sort();
+  return storageIds.length ? JSON.stringify([storageIds, group.direction, group.kind, group.isPipe]) : String(groupIndex);
+}
+
 export function opposite(edge: GridEdge): GridEdge { return EDGES[(EDGES.indexOf(edge) + 2) % 4]!; }
 export function cellKey(point: GridPoint): string { return `${point.x},${point.y}`; }
 

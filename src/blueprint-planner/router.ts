@@ -9,6 +9,7 @@ import { PlannerCandidateError } from "./model";
 import { PlannerRoutingGrid, ROUTE_BLOCKED, ROUTE_RESERVED, ROUTE_OCCUPIED, ROUTE_OBSTACLE, ROUTE_OPEN, ROUTE_ENTER_SHIFT, allowsPlannerReservationTransit } from "./routing-grid";
 import { PlannerRoutingSearch } from "./routing-search";
 import type { PlannerRoutingBackend } from "./routing-backend";
+import { findPlannerRoutingBottleneck, verifyPlannerRoutingCut, type PlannerRoutingBottleneck } from "./routing-bottleneck";
 import { yieldPlannerTask } from "./yield-task";
 // AI-REMOVED 2026-10-21:
 // Reason: 同源类型合并到已有 model 导入；Trigger: 新增静态容量接口时避免重复导入。
@@ -246,6 +247,21 @@ export class PlannerRouter {
       path.push({ x: this.grid.x[cell]!, y: this.grid.y[cell]! });
     }
     return path.reverse();
+  }
+
+  staticBottleneck(wires: readonly { readonly source: PlannerPort; readonly target: PlannerPort }[],
+    kind: LogisticsKind, checkBudget: () => void, edges?: PlannerRoutingBottleneck["edges"]) {
+    const { minimumX: x, minimumY: y, maximumX, maximumY, escapeLength } = this.boundary;
+    if (escapeLength !== 0 || y === undefined || maximumX === undefined || maximumY === undefined) return undefined;
+    const width = maximumX - x + 1, height = maximumY - y + 1;
+    if (![x, y, width, height].every(Number.isSafeInteger) || width <= 0 || height <= 0) return undefined;
+    const endpoints = wires.flatMap(({ source, target }, index) =>
+      source.kind === kind && target.kind === kind && !(cellKey(source.outside) === cellKey(target.cell) && opposite(source.edge) === target.edge)
+        ? [{ index, source: source.outside, target: target.outside }] : []);
+    const bounds = { x, y, width, height };
+    const isOpen = (col: number, row: number) => !this.isBlocked(this.grid.cell(col, row), kind);
+    return edges ? verifyPlannerRoutingCut(bounds, kind, endpoints, isOpen, edges, checkBudget)
+      : findPlannerRoutingBottleneck(bounds, kind, endpoints, isOpen, checkBudget);
   }
 
   /** 初次布线排序的局部空间估计；复用真实静态占用与端口预留，不替代 A* 可达性验证。 */

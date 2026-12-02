@@ -147,7 +147,7 @@ export async function mergePlannerTaskFiles(values: readonly BlueprintPlannerTas
     generation: Math.max(...files.map(file => file.checkpoint.parallel?.dimensionSchedule?.generation ?? 0)) + 1 } : selectedSchedule;
   if (schedule) {
     const dimensions = partitionPlannerDimensions(schedule.targetArea, schedule.minimum, schedule.warehousePorts,
-      schedule.inclusive, schedule.boundaryLength, schedule.limits, schedule.manualSpans, schedule.manualPosition, schedule.warehouseSides);
+      schedule.inclusive, schedule.boundaryLength, schedule.limits, schedule.manualPosition, schedule.warehouseSides, schedule.boundaryMinimum);
     for (const shard of shards) {
       const source = files.find(file => file.checkpoint.parallel!.ownedShards.includes(shard.index))!.checkpoint.parallel!;
       const sameTarget = source.dimensionSchedule?.targetArea === schedule.targetArea

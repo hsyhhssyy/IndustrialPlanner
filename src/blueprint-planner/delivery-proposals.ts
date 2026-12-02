@@ -1,9 +1,11 @@
 import type { RegistryContract } from "@/domain/registry/registry-contract";
+import { resolveEntityGridRect } from "@/shared/geometry/power-range";
 import { cellKey, DELTAS, findLogisticsDevice, getPlannerPorts, ROTATIONS } from "./geometry";
 import { createPlainNode } from "./placement";
 import { restrictPort } from "./wiring";
 import { refreshDeliveryLines, type DeliveryLayout, type DeliveryLine } from "./delivery-routing";
 import type { PlannerNode } from "./model";
+import { ManualPlacementGroup } from "./manual-placement-group";
 
 export interface DeliveryEdit {
   layout: DeliveryLayout;
@@ -24,8 +26,13 @@ function* permutations(values: number[]): Generator<number[]> {
 }
 
 /** 口位归属按相交的真实线路分组，包括远离取货口的桥。物料配置与仓库关联保留在原实体 ID 上。 */
-export function* warehouseEdits(registry: RegistryContract, layout: DeliveryLayout): Generator<DeliveryEdit> {
-  const depots = layout.network.nodes.filter((n) => n.definition.id === "unloader_1" && movable(n));
+export function* warehouseEdits(registry: RegistryContract, layout: DeliveryLayout,
+  outline: { width: number; height: number; warehouseSide?: number }): Generator<DeliveryEdit> {
+  const initialPoses = layout.network.nodes.map(node => ({ ...node.entity.position, rotation: node.entity.rotation }));
+  const rigidGroup = ManualPlacementGroup.create(registry, layout.network, outline);
+  const groupNodes = rigidGroup?.indices.map(index => layout.network.nodes[index]!) ?? [];
+  const depots = layout.network.nodes.filter(node => node.definition.id === "unloader_1"
+    && (movable(node) || rigidGroup?.movable && groupNodes.includes(node)));
   const owners = new Map<string, number[]>(),
     adjacent = new Map<number, Set<number>>();
   const lines = depots.map((n) =>
@@ -79,15 +86,41 @@ export function* warehouseEdits(registry: RegistryContract, layout: DeliveryLayo
         const moved = members.filter((v, i) => v !== order[i]);
         if (!moved.length) continue;
         const positions = new Map(members.map((v, i) => [depots[v]!.entity.id, depots[order[i]!]!.entity.position]));
+        const movedMember = groupNodes.find(node => {
+          const next = positions.get(node.entity.id);
+          return next && (next.x !== node.entity.position.x || next.y !== node.entity.position.y);
+        });
+        if (rigidGroup && movedMember) {
+          const requested = positions.get(movedMember.entity.id)!;
+          const dx = requested.x - movedMember.entity.position.x, dy = requested.y - movedMember.entity.position.y;
+          const root = rigidGroup.read(initialPoses);
+          const projected = rigidGroup.project({ ...root, x: root.x + dx, y: root.y + dy });
+          if (!projected || projected.x !== root.x + dx || projected.y !== root.y + dy) continue;
+          if (groupNodes.some(node => {
+            const desired = positions.get(node.entity.id);
+            return desired && (desired.x !== node.entity.position.x + dx || desired.y !== node.entity.position.y + dy);
+          })) continue;
+          for (const node of groupNodes) positions.set(node.entity.id, { x: node.entity.position.x + dx, y: node.entity.position.y + dy });
+        }
         const network = {
           ...layout.network,
           nodes: layout.network.nodes.map((n) =>
             positions.has(n.entity.id) ? { ...n, entity: { ...n.entity, position: positions.get(n.entity.id)! } } : n,
           ),
         };
+        const changed = new Set(members.flatMap(m => lines[m]!));
+        if (movedMember) {
+          const poses = network.nodes.map(node => ({ ...node.entity.position, rotation: node.entity.rotation }));
+          ManualPlacementGroup.create(registry, network, outline)!.publish(poses);
+          const footprints = rigidGroup!.indices.map(index => resolveEntityGridRect(network.nodes[index]!));
+          for (const [index, line] of layout.lines.entries()) {
+            if (positions.has(line.wire.source.entityId) || positions.has(line.wire.target.entityId) || line.cells.some(cell =>
+              footprints.some(rect => cell.x >= rect.x && cell.x < rect.x + rect.width && cell.y >= rect.y && cell.y < rect.y + rect.height))) changed.add(index);
+          }
+        }
         yield {
           layout: { network, lines: refreshDeliveryLines(registry, { ...layout, network }) },
-          changed: members.flatMap((m) => lines[m]!),
+          changed: [...changed],
         };
       }
   }

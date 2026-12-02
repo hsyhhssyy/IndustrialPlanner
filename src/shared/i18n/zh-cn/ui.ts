@@ -58,7 +58,7 @@ const UI: Record<string, string> = {
     "eda.manual.selectedBaseDistance": "选中设备距底边（格）",
     "eda.manual.singleSide": "固定单侧方向",
     "eda.manual.sidePosition.single": "固定单侧",
-    "eda.wizard.manual-options": "人工介入选项",
+    "eda.wizard.manual-options": "高级模式",
     "eda.manual.boundaryInactive": "定位未生效：请固定整体朝向并选择底边方向。",
     "eda.manual.boundaryConflict": "固定双侧宽度与前序尺寸上限冲突。",
     "eda.manual.lockBoundary": "锁定边界位置",
@@ -156,10 +156,10 @@ const UI: Record<string, string> = {
     // AI-REMOVED 2026-11-13: 用户取消节点标记；Evidence: 人工条目已移除 badge。
     // Replacement: None；Risk: Low；Human Review: Required；Original code:
     // "eda.manual.node": "点 {number}",
-    "eda.manual.preview.title": "人工介入效果预览",
+    "eda.manual.preview.title": "摆位规则预览",
     // AI-CORRECTION 2026-11-21：预览文案按网格和实际绑定职责订正。
     // Original wording: "eda.manual.preview.disabled": "关闭人工介入后，由规划器自动摆放全部设备。",
-    "eda.manual.preview.disabled": "关闭人工介入后，规划器遵守布局尺寸设置，自动摆放全部设备。",
+    "eda.manual.preview.disabled": "规划器按当前布局设置自动摆放全部设备。",
     // AI-CORRECTION 2026-11-21：预览文案按网格和实际绑定职责订正。
     // Original wording: "eda.manual.preview.example": "示例：两台设备，不代表当前布局或实际尺寸。",
     "eda.manual.preview.example": "两台设备的摆放示例 · 网格间距 1 格",
@@ -267,7 +267,7 @@ const UI: Record<string, string> = {
     "eda.wizard.previous": "上一步",
     "eda.wizard.next": "下一步",
     "eda.wizard.taskActions": "任务操作",
-    "eda.wizard.manualPreset": "人工摆放预设建筑",
+    "eda.wizard.manualPreset": "开启高级模式",
     "eda.wizard.planSummary": "生产方案",
     "eda.wizard.layoutSummary": "布局约束",
     "eda.wizard.automaticPlacement": "自动摆放",

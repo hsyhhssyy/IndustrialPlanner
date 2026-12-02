@@ -2,7 +2,7 @@ import type { RegistryContract } from "@/domain/registry/registry-contract";
 import type { EntityAcceptRuleDefinition } from "@/domain/registry/types/entity-definition";
 import { ItemDomainFlag } from "@/domain/shared/item-domain-flags";
 import { LOGISTICS_KIND } from "@/domain/shared/logistics";
-import { findLogisticsDevice, getPlannerPorts, transportCapacity, type PlannerPort } from "./geometry";
+import { findLogisticsDevice, getPlannerPorts, plannerPortGroupStorageKey, transportCapacity, type PlannerPort } from "./geometry";
 import { PlannerCandidateError, type PlannerNetwork, type PlannerNode, type PlannerWire } from "./model";
 import { createPlainNode, type PlannerPlacement } from "./placement";
 import { buildLayoutGraph } from "./layout-graph";
@@ -143,11 +143,17 @@ export async function wireProductionNetwork(registry: RegistryContract, network:
     const returning = group.find(connection => connection.target.entityId === source.entityId || network.nodes.some(target =>
       target.entity.id === connection.target.entityId && target.purpose === "startup" && target.outputSource?.entityId === source.entityId));
     if (!returning) continue;
-    const items = [...returning.amounts.keys()];
-    const spare = getPlannerPorts(registry, node.entity, node.definition, "output", items[0])
-      .filter(port => port.groupIndex === source.groupIndex && !connections.some(connection => samePort(connection.source, port))
-        && items.every(item => getPlannerPorts(registry, node.entity, node.definition, "output", item).some(candidate => samePort(candidate, port))))
-      .sort((a, b) => distance(a, returning.target) - distance(b, returning.target))[0];
+    // AI-REMOVED 2026-11-30:
+    // Reason: 只查原端口组会排除同库存的其他合法出口。
+    // Trigger: 同一混池两个出口可独立供给两个下游。Evidence: R4-routing/spare-counterexample-before.jsonl。
+    // Replacement: spareOutputPort。Risk: 可能减少分流设施；最终仍需布线和产率验证。Human Review: Required。
+    // Original code:
+    // const items = [...returning.amounts.keys()];
+    // const spare = getPlannerPorts(registry, node.entity, node.definition, "output", items[0])
+    //   .filter(port => port.groupIndex === source.groupIndex && !connections.some(connection => samePort(connection.source, port))
+    //     && items.every(item => getPlannerPorts(registry, node.entity, node.definition, "output", item).some(candidate => samePort(candidate, port))))
+    //   .sort((a, b) => distance(a, returning.target) - distance(b, returning.target))[0];
+    const spare = spareOutputPort(registry, node, source, returning, connections, !network.request.blueprintSource);
     if (spare) returning.source = spare;
   }
   // 同一库存组的空闲输出口优先直连，避免先合并再分流引入限速、缓冲和额外占地。
@@ -156,11 +162,17 @@ export async function wireProductionNetwork(registry: RegistryContract, network:
     const node = network.nodes.find(entry => entry.entity.id === group[0]!.source.entityId)!;
     const original = group[0]!.source;
     for (const connection of group.slice(1)) {
-      const items = [...connection.amounts.keys()];
-      const spare = getPlannerPorts(registry, node.entity, node.definition, "output", items[0])
-        .filter(port => port.groupIndex === original.groupIndex && !connections.some(other => samePort(other.source, port))
-          && items.every(item => getPlannerPorts(registry, node.entity, node.definition, "output", item).some(other => samePort(other, port))))
-        .sort((a, b) => distance(a, connection.target) - distance(b, connection.target))[0];
+      // AI-REMOVED 2026-11-30:
+      // Reason: 普通直连与回填共用实际库存限制。
+      // Trigger: 同储槽端口扩展。Evidence: R4-routing/spare-counterexample-before.jsonl。
+      // Replacement: spareOutputPort。Risk: Low。Human Review: Required。
+      // Original code:
+      // const items = [...connection.amounts.keys()];
+      // const spare = getPlannerPorts(registry, node.entity, node.definition, "output", items[0])
+      //   .filter(port => port.groupIndex === original.groupIndex && !connections.some(other => samePort(other.source, port))
+      //     && items.every(item => getPlannerPorts(registry, node.entity, node.definition, "output", item).some(other => samePort(other, port))))
+      //   .sort((a, b) => distance(a, connection.target) - distance(b, connection.target))[0];
+      const spare = spareOutputPort(registry, node, original, connection, connections, !network.request.blueprintSource && !assignedWires);
       if (spare) connection.source = spare;
     }
   }
@@ -507,6 +519,17 @@ function isSink(node: PlannerNode): boolean { return node.purpose === "product" 
 function portKey(port: PlannerPort): string { return `${port.entityId}/${port.groupIndex}/${port.portIndex}`; }
 function samePort(left: PlannerPort, right: PlannerPort): boolean { return portKey(left) === portKey(right); }
 function distance(left: PlannerPort, right: PlannerPort): number { return Math.abs(left.cell.x - right.cell.x) + Math.abs(left.cell.y - right.cell.y); }
+
+function spareOutputPort(registry: RegistryContract, node: PlannerNode, source: PlannerPort, connection: Connection,
+  connections: readonly Connection[], allowSameStorage: boolean): PlannerPort | undefined {
+  const items = [...connection.amounts.keys()];
+  const storage = plannerPortGroupStorageKey(node.definition, source.groupIndex);
+  return getPlannerPorts(registry, node.entity, node.definition, "output", items[0])
+    .filter(port => (port.groupIndex === source.groupIndex || allowSameStorage && plannerPortGroupStorageKey(node.definition, port.groupIndex) === storage)
+      && !connections.some(other => samePort(other.source, port))
+      && items.every(item => getPlannerPorts(registry, node.entity, node.definition, "output", item).some(other => samePort(other, port))))
+    .sort((left, right) => distance(left, connection.target) - distance(right, connection.target))[0];
+}
 
 /** 按即将生成的分流树逐层均分，只有每个末端份额都等于需求时才允许入口共用限速。 */
 function matchesSplitShares(leaves: readonly Connection[], incomingRate: number, branchCount: number): boolean {

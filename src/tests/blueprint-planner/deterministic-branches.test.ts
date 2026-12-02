@@ -284,31 +284,80 @@ describe("确定性分支调度", () => {
     } finally { scheduler.dispose(); }
   });
 
-  it("57×53 外框复用原人工准备首值，离线和切片保持位姿，重访逐个推进偏移", () => {
+  // AI-REMOVED 2026-11-29:
+  // Reason: 首排访次不再根据分片序号、分区深度或准备路径生成。
+  // Trigger: 自动规划和高级约束共用生产搜索。
+  // Evidence: 当前候选契约及实际约束回归。
+  // Replacement: 下方以组访次验证分片、续切、重访与整组初排。
+  // Risk: Low。Human Review: Required。
+  // Original code:
+  // it("57×53 外框复用原人工准备首值，离线和切片保持位姿，重访逐个推进偏移", () => {
+  //   const outline = { width: 57, height: 53, baseSide: 2, area: 3021, weight: 1 };
+  //   const previousOwners = [3, 10, 17, 24, 31];
+  //   const shards = Array.from({ length: 32 }, (_, index) => ({ index, dimensions: previousOwners.includes(index) ? [outline] : [] }));
+  //   const options = { ...single, shards, manualPreparationVariants: true,
+  //     units: { ...single.units, partitionDepths: [0, 1, 0, 2],
+  //       outputBranches: { fixedPacking: "1", decisions: [], seedByOutput: { "0": 0 } } } };
+  //   const whole = new PlannerDeterministicBranchScheduler({ ...options, owned: shards.map(shard => shard.index) });
+  //   const target = Array.from({ length: 4 }, () => whole.select()!).find(choice => choice.values.partition === "1")!;
+  //   expect(target).toMatchObject({ owner: 9, dimension: outline, strategy: { preparationVariant: 10, partitionDepth: 1 } });
+  //
+  //   const offline = new PlannerDeterministicBranchScheduler({ ...options, owned: [9] });
+  //   const selected = offline.select()!;
+  //   expect(selected).toMatchObject({ combinationId: target.combinationId, owner: 9, strategy: target.strategy });
+  //   const firstSlice = offline.claim(9, 25)!;
+  //   expect(offline.settle(firstSlice, { used: 25, outcome: "cancelled" })).toBe(true);
+  //   const resumed = new PlannerDeterministicBranchScheduler({ ...options, owned: [9],
+  //     checkpoint: JSON.parse(JSON.stringify(offline.checkpoint)) });
+  //   const secondSlice = resumed.claim(9, 100)!;
+  //   expect(secondSlice).toMatchObject({ quota: 75, cursor: 25,
+  //     selection: { sequence: selected.sequence, strategy: { preparationVariant: 10 } } });
+  //   expect(resumed.settle(secondSlice, { used: 75, outcome: "failed" })).toBe(true);
+  //   const revisited = resumed.select()!;
+  //   expect(revisited).toMatchObject({ combinationId: target.combinationId, sequence: 2, cycle: 2,
+  //     strategy: { preparationVariant: 11, partitionDepth: 1 } });
+  //
+  //   const registry = createRegistryContract();
+  //   const network = createProductionNetwork(registry, powerFixture.request as BlueprintPlannerRequest);
+  //   const [left, right] = network.nodes.filter(node => node.purpose === "production").slice(-2);
+  //   const manualNetwork: typeof network = { ...network, request: { ...network.request,
+  //     manualLayout: { enabled: true, mode: "recipe", orientation: "fixed",
+  //       boundary: { position: null, rotation: 0, assignments: [] }, facilities: [],
+  //       placements: [
+  //         { referenceNode: manualNodeView(left!), position: { x: 0, y: 0 }, rotation: 0 },
+  //         { referenceNode: manualNodeView(right!), position: { x: 54 - right!.definition.footprint.width, y: 0 }, rotation: 0 },
+  //       ], preparation: { sourceKey: "", nodes: [], connections: [], facilityTemplates: [], placementIssues: [] },
+  //     } } };
+  //   expect(manualFrameBounds(registry, manualNetwork.request.manualLayout!, 0)).toMatchObject({ x: 0, width: 54 });
+  //   configureManualFrame(registry, manualNetwork, outline, secondSlice.selection.strategy.preparationVariant);
+  //   expect(manualNetwork.manualTransform?.translation.x).toBe(3);
+  //   configureManualFrame(registry, manualNetwork, outline, revisited.strategy.preparationVariant);
+  //   expect(manualNetwork.manualTransform?.translation.x).toBe(0);
+  // });
+  it("57×53 外框在全量和离线分片上从组访次0起步，续切不变，重访推进", () => {
     const outline = { width: 57, height: 53, baseSide: 2, area: 3021, weight: 1 };
     const previousOwners = [3, 10, 17, 24, 31];
     const shards = Array.from({ length: 32 }, (_, index) => ({ index, dimensions: previousOwners.includes(index) ? [outline] : [] }));
-    const options = { ...single, shards, manualPreparationVariants: true,
+    const options = { ...single, shards,
       units: { ...single.units, partitionDepths: [0, 1, 0, 2],
         outputBranches: { fixedPacking: "1", decisions: [], seedByOutput: { "0": 0 } } } };
     const whole = new PlannerDeterministicBranchScheduler({ ...options, owned: shards.map(shard => shard.index) });
     const target = Array.from({ length: 4 }, () => whole.select()!).find(choice => choice.values.partition === "1")!;
-    expect(target).toMatchObject({ owner: 9, dimension: outline, strategy: { preparationVariant: 10, partitionDepth: 1 } });
-
-    const offline = new PlannerDeterministicBranchScheduler({ ...options, owned: [9] });
+    expect(target).toMatchObject({ owner: 9, dimension: outline, strategy: { groupPoseVisit: 0, partitionDepth: 1 } });
+    const offline = new PlannerDeterministicBranchScheduler({ ...options, owned: [target.owner] });
     const selected = offline.select()!;
-    expect(selected).toMatchObject({ combinationId: target.combinationId, owner: 9, strategy: target.strategy });
-    const firstSlice = offline.claim(9, 25)!;
+    expect(selected).toMatchObject({ combinationId: target.combinationId, owner: target.owner, strategy: target.strategy });
+    const firstSlice = offline.claim(target.owner, 25)!;
     expect(offline.settle(firstSlice, { used: 25, outcome: "cancelled" })).toBe(true);
-    const resumed = new PlannerDeterministicBranchScheduler({ ...options, owned: [9],
+    const resumed = new PlannerDeterministicBranchScheduler({ ...options, owned: [target.owner],
       checkpoint: JSON.parse(JSON.stringify(offline.checkpoint)) });
-    const secondSlice = resumed.claim(9, 100)!;
+    const secondSlice = resumed.claim(target.owner, 100)!;
     expect(secondSlice).toMatchObject({ quota: 75, cursor: 25,
-      selection: { sequence: selected.sequence, strategy: { preparationVariant: 10 } } });
+      selection: { sequence: selected.sequence, strategy: { groupPoseVisit: 0 } } });
     expect(resumed.settle(secondSlice, { used: 75, outcome: "failed" })).toBe(true);
     const revisited = resumed.select()!;
     expect(revisited).toMatchObject({ combinationId: target.combinationId, sequence: 2, cycle: 2,
-      strategy: { preparationVariant: 11, partitionDepth: 1 } });
+      strategy: { groupPoseVisit: 1, partitionDepth: 1 } });
 
     const registry = createRegistryContract();
     const network = createProductionNetwork(registry, powerFixture.request as BlueprintPlannerRequest);
@@ -322,10 +371,18 @@ describe("确定性分支调度", () => {
         ], preparation: { sourceKey: "", nodes: [], connections: [], facilityTemplates: [], placementIssues: [] },
       } } };
     expect(manualFrameBounds(registry, manualNetwork.request.manualLayout!, 0)).toMatchObject({ x: 0, width: 54 });
-    configureManualFrame(registry, manualNetwork, outline, secondSlice.selection.strategy.preparationVariant);
-    expect(manualNetwork.manualTransform?.translation.x).toBe(3);
-    configureManualFrame(registry, manualNetwork, outline, revisited.strategy.preparationVariant);
-    expect(manualNetwork.manualTransform?.translation.x).toBe(0);
+    configureManualFrame(registry, manualNetwork, outline, selected.strategy.groupPoseVisit);
+    const initial = structuredClone(manualNetwork.manualTransform);
+    configureManualFrame(registry, manualNetwork, outline, secondSlice.selection.strategy.groupPoseVisit);
+    expect(manualNetwork.manualTransform).toEqual(initial);
+    configureManualFrame(registry, manualNetwork, outline, revisited.strategy.groupPoseVisit);
+    expect(manualNetwork.manualTransform?.rotation).toBe(initial?.rotation);
+    expect(manualNetwork.manualTransform?.translation.x).not.toBe(initial?.translation.x);
+    expect(manualNetwork.manualTransform?.translation.x).toBeGreaterThanOrEqual(0);
+    expect(manualNetwork.manualTransform?.translation.x).toBeLessThanOrEqual(outline.width - 54);
+    whole.dispose();
+    offline.dispose();
+    resumed.dispose();
   });
 
   it("最低深度下每次阈值跳过仍算选中，第 20 次获选将末位组合的结算记到账本", () => {

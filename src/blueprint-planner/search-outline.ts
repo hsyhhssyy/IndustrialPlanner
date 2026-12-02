@@ -1,10 +1,18 @@
-import { manualLayoutRotationCandidates } from "@/shared/geometry/manual-layout-transform";
-import { manualFrameBounds, manualPositionOutlineConstraint, matchesManualPositionOutline, type ManualPositionOutlineConstraint } from "./manual-frame";
+// AI-REMOVED 2026-11-29:
+// Reason: 公共尺寸下界只依赖设备清单，设备组形状交给候选约束。
+// Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+// Evidence: 原路径读取摆位状态或单独推导人工准备游标。
+// Replacement: 单体设备 footprint 与显式精确边界。
+// Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+// Original code:
+// import { manualLayoutRotationCandidates } from "@/shared/geometry/manual-layout-transform";
+// import { manualFrameBounds, manualPositionOutlineConstraint, matchesManualPositionOutline, type ManualPositionOutlineConstraint } from "./manual-frame";
+// import type { BlueprintPlannerManualLayout } from "@/domain/blueprint-planner";
+// import { resolveEntityGridRect } from "@/shared/geometry/power-range";
+import { matchesManualPositionOutline, type ManualPositionOutlineConstraint } from "./manual-frame";
 import { PlannerCandidateError } from "./model";
-import type { BlueprintPlannerManualLayout } from "@/domain/blueprint-planner";
 import type { WorldEntity } from "@/domain/document/world-document";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
-import { resolveEntityGridRect } from "@/shared/geometry/power-range";
 
 export interface PlannerOutline { readonly width: number; readonly height: number; readonly warehouseSide?: number; readonly storageCount?: number; readonly baseSide?: number; }
 
@@ -46,27 +54,34 @@ export function initialPlannerOutline(bodyArea: number, minimum: PlannerOutline,
 
 /** 搜索盒子必须容纳固定设施，也至少容纳任一单体设备。 */
 // AI-CORRECTION 2026-10-05：设施均可移动或换边；最小宽高仅取可旋转单体的必要下界，实际长边在布局验证。
-export function fixedOutlineMinimum(registry: RegistryContract,
-  nodes: readonly { readonly entity: WorldEntity; readonly purpose: string; readonly external?: boolean; readonly manualPlacement?: { readonly position: { readonly x: number; readonly y: number }; readonly rotation: WorldEntity["rotation"] } }[],
-  manual?: BlueprintPlannerManualLayout): PlannerOutline {
+// AI-REMOVED 2026-11-29:
+// Reason: 设备组坐标与其相对边界距离不应改变公共形状目录。
+// Trigger: 普通自动规划和高级自动规划共用生产准备、尺寸分片及组合调度。
+// Evidence: 同两台 3×3 设备在面积 144 的例子中，摆位将同一目录的尺寸从 19 降到了 12。
+// Replacement: 下方只取单体短边，显式双边尺寸由 dimension-schedule.ts 校验。
+// Risk: 旧算法计算缓存需要迁移。Human Review: Required。
+// Original code:
+// export function fixedOutlineMinimum(registry: RegistryContract,
+//   nodes: readonly { readonly entity: WorldEntity; readonly purpose: string; readonly external?: boolean; readonly manualPlacement?: { readonly position: { readonly x: number; readonly y: number }; readonly rotation: WorldEntity["rotation"] } }[],
+//   manual?: BlueprintPlannerManualLayout): PlannerOutline {
   // 仓库、出口等节点在后续准备才生成；下界必须提前计入请求中的所有人工位置。
-  const fixed = manual?.enabled ? manual.placements.map(placement => ({
-    entity: { id: placement.referenceNode.id, definitionId: placement.referenceNode.definitionId,
-      position: placement.position, rotation: placement.rotation, config: {}, tags: [] },
-    purpose: placement.referenceNode.purpose, manualPlacement: placement,
-  })) : [];
-  const span = manual?.enabled ? manualFrameBounds(registry, manual, manualLayoutRotationCandidates(manual)[0]!) : { width: 0, height: 0 };
-  const positioning = manualPositionOutlineConstraint(registry, manual);
-  const minimum = positioning ? positioning.rotation % 180
-    ? { width: positioning.minimumHeight, height: positioning.minimumWidth }
-    : { width: positioning.minimumWidth, height: positioning.minimumHeight }
-    : manual?.orientation === "free" ? { width: Math.min(span.width, span.height), height: Math.min(span.width, span.height) } : span;
-  return [...nodes, ...fixed].reduce((bounds, node) => {
-    const definition = registry.queries.findEntityDefinition(node.entity.definitionId);
-    if (!definition) throw new Error(`续搜布局引用了不存在的设备：${node.entity.definitionId}`);
+//   const fixed = manual?.enabled ? manual.placements.map(placement => ({
+//     entity: { id: placement.referenceNode.id, definitionId: placement.referenceNode.definitionId,
+//       position: placement.position, rotation: placement.rotation, config: {}, tags: [] },
+//     purpose: placement.referenceNode.purpose, manualPlacement: placement,
+//   })) : [];
+//   const span = manual?.enabled ? manualFrameBounds(registry, manual, manualLayoutRotationCandidates(manual)[0]!) : { width: 0, height: 0 };
+//   const positioning = manualPositionOutlineConstraint(registry, manual);
+//   const minimum = positioning ? positioning.rotation % 180
+//     ? { width: positioning.minimumHeight, height: positioning.minimumWidth }
+//     : { width: positioning.minimumWidth, height: positioning.minimumHeight }
+//     : manual?.orientation === "free" ? { width: Math.min(span.width, span.height), height: Math.min(span.width, span.height) } : span;
+//   return [...nodes, ...fixed].reduce((bounds, node) => {
+//     const definition = registry.queries.findEntityDefinition(node.entity.definitionId);
+//     if (!definition) throw new Error(`续搜布局引用了不存在的设备：${node.entity.definitionId}`);
     // AI-CORRECTION 2026-11-11：人工位置不可移动，最小盒子必须包含其完整绝对坐标。
     // AI-CORRECTION 2026-11-13：草稿可整体变换，下界改为占地跨度；具体旋转与边距由候选校验。
-    const rect = resolveEntityGridRect({ entity: node.manualPlacement ? { ...node.entity, ...node.manualPlacement } : node.entity, definition });
+//     const rect = resolveEntityGridRect({ entity: node.manualPlacement ? { ...node.entity, ...node.manualPlacement } : node.entity, definition });
 // AI-REMOVED 2026-10-05:
 // Reason: 存取线改为盒外边界，统一仓库口与外接入口布局。
 // Trigger: 用户确认外部存取线、最多连续面数及外接传送带互斥规则。
@@ -79,10 +94,20 @@ export function fixedOutlineMinimum(registry: RegistryContract,
 //       || node.entity.definitionId === "loader_1";
 //     return { width: Math.max(bounds.width, rect.width, fixed ? rect.x + rect.width : 1),
 //       height: Math.max(bounds.height, rect.height, fixed ? rect.y + rect.height : 1) };
-    const smaller = Math.min(rect.width, rect.height);
-    return { width: Math.max(bounds.width, smaller),
-      height: Math.max(bounds.height, smaller) };
-  }, { width: Math.max(1, minimum.width), height: Math.max(1, minimum.height) });
+//     const smaller = Math.min(rect.width, rect.height);
+//     return { width: Math.max(bounds.width, smaller),
+//       height: Math.max(bounds.height, smaller) };
+//   }, { width: Math.max(1, minimum.width), height: Math.max(1, minimum.height) });
+// }
+// AI-CORRECTION 2026-11-29：单体设备下界使用同一份生产清单，组内姿态只在候选框内校验。
+export function fixedOutlineMinimum(registry: RegistryContract,
+  nodes: readonly { readonly entity: Pick<WorldEntity, "definitionId"> }[]): PlannerOutline {
+  return nodes.reduce((bounds, node) => {
+    const definition = registry.queries.findEntityDefinition(node.entity.definitionId);
+    if (!definition) throw new Error(`续搜布局引用了不存在的设备：${node.entity.definitionId}`);
+    const smaller = Math.min(definition.footprint.width, definition.footprint.height);
+    return { width: Math.max(bounds.width, smaller), height: Math.max(bounds.height, smaller) };
+  }, { width: 1, height: 1 });
 }
 
 /** 在面积边界上覆盖所有可行整数宽度；中点递归顺序让任意前缀分散于不同长宽比。 */

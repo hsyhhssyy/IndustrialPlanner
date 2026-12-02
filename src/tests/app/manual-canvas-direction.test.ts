@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { BlueprintPlannerRequest } from "@/domain/blueprint-planner";
+import type { BlueprintPlannerManualLayout, BlueprintPlannerRequest } from "@/domain/blueprint-planner";
 import type { GridRotation } from "@/domain/shared/grid";
 import { createBlueprintPlannerHost } from "@/blueprint-planner/blueprint-planner-host";
 import { createEditableCanvasScene } from "@/app/canvas";
@@ -9,6 +9,7 @@ import { resolveViewportPointFromWorldPoint } from "@/shared/geometry/viewport-t
 import { rotateGridEdge, resolveGridEdgeDelta } from "@/shared/geometry/port";
 import { createAppTestWorkspace } from "../helpers/app-test-workspace";
 import input from "../blueprint-planner/fixtures/environment-supply.json";
+import narrowTerminal from "../blueprint-planner/fixtures/manual-narrow-terminal.json";
 
 const directions = [
   { rotation: 0, edge: "SOUTH", delta: { x: 0, y: 1 }, bounds: { minX: 0, maxX: null, minY: null, maxY: 16 } },
@@ -23,9 +24,26 @@ it.each(directions)("四向共享几何/$rotation：底边法向、端口方向�
   expect(normal.x === delta.x && normal.y === delta.y).toBe(true);
   expect(rotateGridEdge("SOUTH", rotation)).toBe(edge);
   expect(resolveGridEdgeDelta(edge)).toEqual(delta);
-  const manual = { enabled: true, orientation: "fixed", boundary: { rotation, position: { base: 16, left: 0, right: null }, assignments: [] } } as unknown as NonNullable<BlueprintPlannerRequest["manualLayout"]>;
-  const actualBounds = manualBoundarySceneBounds(manual);
-  for (const key of ["minX", "maxX", "minY", "maxY"] as const) expect(actualBounds[key] === bounds[key]).toBe(true);
+  // AI-REMOVED 2026-11-29:
+  // Reason: 旧夹具省略真实 placements，无法表达有组和空画布各自的绝对边界行为。
+  // Trigger: 高级自动 EDA 只从实际设备创建组。
+  // Evidence: hasManualBoundaryPositionPrerequisites 读取完整布局的设备列表。
+  // Replacement: 下方在相同四向格线下比较真实固定设备、空画布与可旋转设备。
+  // Risk: Low。Human Review: Required。
+  // Original code:
+  // const manual = { enabled: true, orientation: "fixed", boundary: { rotation, position: { base: 16, left: 0, right: null }, assignments: [] } } as unknown as NonNullable<BlueprintPlannerRequest["manualLayout"]>;
+  const draft = (narrowTerminal as BlueprintPlannerRequest).manualLayout!;
+  const machine = draft.placements.find(placement => placement.referenceNode.purpose === "production")!;
+  const manual: BlueprintPlannerManualLayout = { ...draft, orientation: "fixed",
+    boundary: { rotation, position: { base: 16, left: 0, right: null }, assignments: [] },
+    placements: [{ ...machine, position: rotateManualPoint({ x: 6, y: 6 }, rotation), rotation }] };
+  const empty: BlueprintPlannerManualLayout = { ...manual, orientation: "free", placements: [] };
+  for (const layout of [manual, empty]) {
+    const actualBounds = manualBoundarySceneBounds(layout);
+    for (const key of ["minX", "maxX", "minY", "maxY"] as const) expect(actualBounds[key] === bounds[key]).toBe(true);
+  }
+  expect(manualBoundarySceneBounds({ ...manual, orientation: "free" }))
+    .toEqual({ minX: null, maxX: null, minY: null, maxY: null });
 });
 
 it.each(directions)("人工会话/$rotation：相机永不旋转，选边与单设备/EDA整体旋转互不改写", async ({ rotation, delta }) => {

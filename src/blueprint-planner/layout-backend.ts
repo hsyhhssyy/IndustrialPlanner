@@ -55,7 +55,11 @@ export function plannerLayoutBatchSize(nodes: number, cells: number, budget: num
 // AI-CORRECTION 2026-11-06：上述软分区字段已撤回，75～79 留空；模块接口使用完整裁判，保留布局步长。
 // AI-CORRECTION 2026-11-13：75 为每节点允许边掩码加一，76 为存取线允许边掩码加一；0 为不限制。
 // AI-CORRECTION 2026-11-13：77 为尺寸允许的存取线组合索引位集加一；0 为不限制。
+// AI-CORRECTION 2026-11-29：8～14 复用为手摆刚体的偏移及可选组根范围，78 存原始转角索引加一，79 存首成员索引加一。
+// AI-CORRECTION 2026-11-29：原始转角索引和首成员索引使用相邻的 15、16；旧软分区矩形的 78、79 保持可忽略。
+// 组字段按整体方向取值；其余几何字段仍按单台设备的实际方向取值。
 export const PLANNER_LAYOUT_GEOMETRY_STRIDE = 80;
+export const PLANNER_LAYOUT_MANUAL_GROUP = { x: 8, y: 9, minX: 10, minY: 11, maxX: 12, maxY: 13, allowed: 14, member: 15, leader: 16 } as const;
 export const PLANNER_LAYOUT_COOLING_STEPS = 4096;
 
 /** 连续存取面的共同枚举；冲突按需要换面的入口数量计分，保留中间修复方向。 */
