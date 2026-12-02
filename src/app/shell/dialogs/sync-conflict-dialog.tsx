@@ -1,3 +1,5 @@
+import { orangeCloudAssetKey, readOrangeCloudView } from "@/shared/storage/orange-cloud-data";
+import { readOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
 import { makeAutoObservable } from "mobx";
 import {
   useEffect,
@@ -93,7 +95,7 @@ export const SyncConflictDialog = observer(function SyncConflictDialog({
     };
   }, [nameLookupItems]);
 
-  if (!sync.state.settings.enabled || conflict === null) {
+  if ((!sync.state.settings.enabled && !readOrangeCloudAccount().canSync) || conflict === null) {
     return null;
   }
 
@@ -377,6 +379,19 @@ async function loadStoredConflictItemNames(
   }
 
   try {
+    if (readOrangeCloudAccount().modeEnabled) {
+      const view = await readOrangeCloudView();
+      const names = new Map<string, string>();
+      for (const item of items) {
+        if (item.adapterId !== "blueprints" && item.adapterId !== "blueprint-folders") continue;
+        const row = view.assets[orangeCloudAssetKey(item.adapterId, item.assetId)];
+        const value = row?.value;
+        const name = value && typeof value === "object" && "name" in value && typeof value.name === "string"
+          ? value.name : item.assetId;
+        names.set(createConflictItemKey(item.adapterId, item.assetId), name);
+      }
+      return names;
+    }
     const [blueprints, blueprintFolders] = await Promise.all([
       blueprintIds.size === 0
         ? Promise.resolve([])

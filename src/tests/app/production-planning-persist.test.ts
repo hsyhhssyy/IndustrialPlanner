@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  clearLocalPlannerState,
   createDefaultPlannerSessionState,
   loadPlannerState,
   normalizePlannerPersistedState,
@@ -8,6 +9,7 @@ import {
   savePlannerState,
   type PlannerPersistedState,
 } from "@/shared/storage/planner-storage";
+import * as orangeBusiness from "@/shared/storage/orange-cloud-business-access";
 import { saveToIndexedDbWithVersion } from "@/shared/storage/migration";
 import type { IndexedDbStorageLocation } from "@/shared/storage/browser-storage";
 import {
@@ -51,6 +53,43 @@ describe("production planning persistence", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("前台保存等待远端，采用远端的冲突结果不会被原本地请求覆盖", async () => {
+    const localDraft = createPlannerState();
+    const serverCopy = createPlannerState({ viewMode: "flow" });
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const access = vi.spyOn(orangeBusiness, "saveOrangeBusiness").mockImplementation(async edits => {
+      expect(edits).toEqual([{ collection: "production-planning", assetId: "single", value: localDraft }]);
+      await wait;
+      await savePlannerState(serverCopy, { origin: "remote-sync" });
+      return true;
+    });
+    try {
+      const pending = savePlannerState(localDraft);
+      expect(await loadPlannerState()).toBeNull();
+      release();
+      await pending;
+      expect(await loadPlannerState()).toEqual(serverCopy);
+      expect(access).toHaveBeenCalledTimes(1);
+    } finally { release(); access.mockRestore(); }
+  });
+
+  it("运行中的规划跟随确认副本和墓碑更新，打开和应用远端内容不会触发上传", async () => {
+    const access = vi.spyOn(orangeBusiness, "saveOrangeBusiness");
+    const store = new ProductionPlanningInputStore();
+    const stop = hookPlannerIndexedDbPersistence(store);
+    try {
+      await vi.waitFor(() => expect(store.hydrated).toBe(true));
+      const changed = createPlannerState({ viewMode: "process" });
+      await savePlannerState(changed, { origin: "remote-sync" });
+      await vi.waitFor(() => expect(store.viewMode).toBe("process"));
+      await clearLocalPlannerState();
+      await vi.waitFor(() => expect(store.targets).toHaveLength(0));
+      expect(await loadPlannerState()).toBeNull();
+      expect(access).not.toHaveBeenCalled();
+    } finally { stop(); access.mockRestore(); }
   });
 
   it("persists and reloads planner session state", async () => {

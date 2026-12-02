@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { AdoptedRemoteBlueprint } from "@/shared/storage/orange-cloud-blueprint-conflicts";
+import { reportOrangeCloudError } from "@/shared/storage/orange-cloud-account";
+import { createUuid } from "@/domain/shared/uuid";
 import { observer } from "mobx-react-lite";
 
 import type { AppHost } from "@/app/host/app-host";
@@ -8,9 +11,8 @@ import type { WorkbenchBlueprintFolderDialogController } from "@/app/shell/state
 import {
   canDeleteBlueprintFolder,
   createBlueprintFolder,
-  deleteBlueprintFolder,
-  renameBlueprintFolder,
-} from "@/shared/storage/blueprint-storage";
+  changeBlueprintFolder,
+} from "@/shared/storage/orange-cloud-blueprints";
 import styles from "@/app/shell/app-shell.module.scss";
 import { cm } from "@/app/shell/shared/css-module-class";
 
@@ -37,10 +39,12 @@ export const BlueprintFolderDialog = observer(function BlueprintFolderDialog({
   const [folderName, setFolderName] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const operation = useRef("");
   const [isDeleteConfirming, setIsDeleteConfirming] = useState(false);
 
   useEffect(() => {
     if (!dialogState.visible) {
+      operation.current = "";
       setFolderName("");
       setErrorMessage(null);
       setIsSubmitting(false);
@@ -78,6 +82,14 @@ export const BlueprintFolderDialog = observer(function BlueprintFolderDialog({
     }
     : undefined;
 
+  const showFailure = (error: unknown) => {
+    if (error instanceof AdoptedRemoteBlueprint) {
+      controller.markMutated();
+      controller.close();
+      reportOrangeCloudError(error.message);
+    } else setErrorMessage(error instanceof Error ? error.message : t("workbench.blueprint.folderCreateFailed"));
+  };
+
   const handleCreateSubmit = async () => {
     const normalizedName = folderName.trim();
 
@@ -90,10 +102,11 @@ export const BlueprintFolderDialog = observer(function BlueprintFolderDialog({
     setErrorMessage(null);
 
     try {
+      if (!operation.current) operation.current = createUuid();
       const createdFolder = await createBlueprintFolder({
         name: normalizedName,
         parentFolderId: controller.parentFolderId,
-      });
+      }, controller.parentFolder, operation.current);
 
       if (createdFolder === null) {
         setErrorMessage(t("workbench.blueprint.folderCreateFailed"));
@@ -102,6 +115,8 @@ export const BlueprintFolderDialog = observer(function BlueprintFolderDialog({
 
       controller.markCreated();
       controller.close();
+    } catch (error) {
+      showFailure(error);
     } finally {
       setIsSubmitting(false);
     }
@@ -123,10 +138,7 @@ export const BlueprintFolderDialog = observer(function BlueprintFolderDialog({
     setErrorMessage(null);
 
     try {
-      const renamedFolder = await renameBlueprintFolder({
-        folderId: editingFolder.folderId,
-        name: normalizedName,
-      });
+      const renamedFolder = await changeBlueprintFolder(editingFolder, normalizedName);
 
       if (renamedFolder === null) {
         setErrorMessage(t("workbench.blueprint.folderRenameFailed"));
@@ -135,6 +147,8 @@ export const BlueprintFolderDialog = observer(function BlueprintFolderDialog({
 
       controller.markMutated();
       controller.close();
+    } catch (error) {
+      showFailure(error);
     } finally {
       setIsSubmitting(false);
     }
@@ -149,7 +163,7 @@ export const BlueprintFolderDialog = observer(function BlueprintFolderDialog({
     setErrorMessage(null);
 
     try {
-      const deletedFolder = await deleteBlueprintFolder(editingFolder.folderId);
+      const deletedFolder = await changeBlueprintFolder(editingFolder);
 
       if (deletedFolder === null) {
         const canDelete = await canDeleteBlueprintFolder(editingFolder.folderId);
@@ -166,6 +180,8 @@ export const BlueprintFolderDialog = observer(function BlueprintFolderDialog({
 
       controller.markMutated();
       controller.close();
+    } catch (error) {
+      showFailure(error);
     } finally {
       setIsSubmitting(false);
     }
@@ -193,6 +209,8 @@ export const BlueprintFolderDialog = observer(function BlueprintFolderDialog({
       }
 
       setIsDeleteConfirming(true);
+    } catch (error) {
+      showFailure(error);
     } finally {
       setIsSubmitting(false);
     }

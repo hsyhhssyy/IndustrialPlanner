@@ -5,10 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   listModuleBalancingCustomModuleEntries,
   loadModuleBalancingState,
+  moduleBalancingEdits,
+  normalizeRemoteModuleCanvas,
   normalizeModuleBalancingState,
   saveModuleBalancingState,
   writeModuleBalancingCustomModuleEntry,
 } from "@/app/storage/module-balancing-storage";
+import { settleOrangeLocalCopy } from "@/shared/storage/orange-cloud-business-access";
 import { createDefaultModuleBalancingState } from "@/app/state/state-impl";
 import { createFakeIndexedDbFactory } from "../shared/fake-indexed-db";
 
@@ -16,6 +19,52 @@ describe("module-balancing-storage", () => {
   afterEach(() => {
     localStorage.clear();
     vi.unstubAllGlobals();
+  });
+
+  it("仅既有画布的正文编辑允许后台处理，目录变动及增删改名等待确认", () => {
+    const previous = createDefaultModuleBalancingState();
+    const next = structuredClone(previous);
+    const canvas = next.canvases[0]!;
+    canvas.warehouseCapacity = 123;
+    expect(moduleBalancingEdits(previous, next)).toMatchObject([
+      { collection: "module-canvases", assetId: canvas.id, foreground: false },
+    ]);
+    canvas.name = "改名";
+    expect(moduleBalancingEdits(previous, next)[0]?.foreground).toBe(true);
+    canvas.name = previous.canvases[0]!.name;
+    next.canvasFolders.push({ id: "folder", name: "目录" });
+    canvas.folderId = "folder";
+    expect(moduleBalancingEdits(previous, next).map(entry => entry.foreground)).toEqual([true, true]);
+    next.activeCanvasId = null;
+    expect(moduleBalancingEdits(next, { ...next, activeCanvasId: canvas.id })).toEqual([]);
+    expect(moduleBalancingEdits(null, next).every(entry => entry.foreground)).toBe(true);
+    expect(moduleBalancingEdits(next, { ...next, canvases: [] })).toMatchObject([
+      { collection: "module-canvases", deleted: true, foreground: true },
+    ]);
+    expect(normalizeRemoteModuleCanvas(canvas)?.folderId).toBe("folder");
+  });
+
+  it("停用同步时，等待已确认副本恢复后再进行普通本地保存", async () => {
+    vi.stubGlobal("indexedDB", createFakeIndexedDbFactory());
+    let release!: () => void;
+    settleOrangeLocalCopy(new Promise<void>(resolve => { release = resolve; }));
+    try {
+      const state = createDefaultModuleBalancingState();
+      state.canvases[0]!.name = "普通编辑";
+      const pending = saveModuleBalancingState(state);
+      expect(await loadModuleBalancingState()).toBeNull();
+      release();
+      await pending;
+      expect((await loadModuleBalancingState())?.canvases[0]?.name).toBe("普通编辑");
+    } finally { release(); settleOrangeLocalCopy(Promise.resolve()); }
+  });
+
+  it("确认删除最后一张模块画布后保持空目录", async () => {
+    vi.stubGlobal("indexedDB", createFakeIndexedDbFactory());
+    const state = { ...createDefaultModuleBalancingState(), activeCanvasId: null, canvases: [] };
+    await saveModuleBalancingState(state, { origin: "remote-sync" });
+    expect((await loadModuleBalancingState())?.canvases).toEqual([]);
+    expect(normalizeModuleBalancingState({}).canvases).toHaveLength(1);
   });
 
   it("migrates legacy single icons to an item array", () => {

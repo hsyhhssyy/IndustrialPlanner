@@ -1,3 +1,4 @@
+import { readOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
 import type { AppAction } from "@/domain/app/app-action";
 import type { SyncState } from "@/domain/sync";
 import { WorkbenchIcon } from "@/app/shell/shared/workbench-icons";
@@ -15,13 +16,15 @@ export const SyncSaveIndicator = observer(function SyncSaveIndicator({
   syncState: SyncState;
   translate: AppAction["translate"];
 }) {
-  if (!syncState.settings.enabled) {
+  const orange = readOrangeCloudAccount().canSync;
+  if (!syncState.settings.enabled && !orange) {
     return null;
   }
 
   const saveState = syncState.status.saveState;
   const syncFailed = syncState.status.phase === "error";
-  if (saveState === "idle" && !syncFailed) {
+  const confirmed = orange && saveState === "idle" && !!syncState.status.lastUploadAt;
+  if (saveState === "idle" && !syncFailed && !confirmed) {
     return null;
   }
 
@@ -29,7 +32,7 @@ export const SyncSaveIndicator = observer(function SyncSaveIndicator({
   const label = translate(
     syncFailed
       ? "syncSave.syncFailed"
-      : failed ? "syncSave.failed" : "syncSave.saving",
+      : failed ? "syncSave.failed" : confirmed ? "syncSave.confirmed" : orange && saveState === "pending" ? "syncSave.pending" : "syncSave.saving",
   );
 
   return (
@@ -42,13 +45,13 @@ export const SyncSaveIndicator = observer(function SyncSaveIndicator({
           ? "sync-save-indicator sync-save-indicator-failed"
           : "sync-save-indicator sync-save-indicator-saving",
       )}
-      data-sync-save-state={failed ? "error" : saveState}
+      data-sync-save-state={failed ? "error" : confirmed ? "confirmed" : saveState}
       role={failed ? "alert" : "status"}
       title={label}
     >
       {failed ? (
         <WorkbenchIcon kind="save-failed" />
-      ) : (
+      ) : confirmed ? <WorkbenchIcon kind="confirm" /> : (
         <span className={cm(styles, "sync-save-icon-stack")}>
           <WorkbenchIcon
             className={cm(styles, "sync-save-base-icon")}

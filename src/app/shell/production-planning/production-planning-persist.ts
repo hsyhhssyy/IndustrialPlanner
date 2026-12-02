@@ -1,5 +1,8 @@
 import { isDataMigrationFrozen } from "@/shared/data-migration";
 import { reaction, runInAction } from "mobx";
+import { waitForOrangeLocalCopy } from "@/shared/storage/orange-cloud-business-access";
+import { readOrangeCloudAccount, reportOrangeCloudError } from "@/shared/storage/orange-cloud-account";
+import { subscribeToStorageChanges } from "@/shared/storage/storage-change-event";
 import { reportStorageFailure } from "@/shared/storage/storage-failure";
 import {
   loadPlannerState,
@@ -43,6 +46,8 @@ export function hookPlannerIndexedDbPersistence(
   let disposed = false;
   let loaded = false;
   let writeQueue = Promise.resolve();
+  let readVersion = 0;
+  let applyingCopy = false;
 // AI-REMOVED 2026-10-09:
 // Reason: 迁移只在页面启动执行，运行期通过刷新重建工作台。
 // Trigger: 用户要求迁移仅做 JSON 转换，移除仿真验收与运行态恢复。
@@ -52,38 +57,49 @@ export function hookPlannerIndexedDbPersistence(
 // Human Review: Required
 // Original code:
 //   let writeError: unknown = null;
-  const baseline = JSON.stringify(toPersistedState(store));
+  const initialBaseline = JSON.stringify(toPersistedState(store));
   runInAction(() => { store.hydrated = false; });
   // Step 1: 异步加载持久化状态
-  const hydrate = () => loadPlannerState().then((persisted) => {
-    if (disposed) return;
-    runInAction(() => {
-      if (persisted !== null && JSON.stringify(toPersistedState(store)) === baseline) {
-        const targets = normalizePorts(persisted.targets);
-        const supplies = normalizePorts(persisted.supplies);
-        const sourceConfig: ProductionPlanningSourceConfig = {
-          waterPolicy: normalizeByproductPolicy(persisted.sourceConfig?.waterPolicy),
-          acidPolicy: normalizeByproductPolicy(persisted.sourceConfig?.acidPolicy),
-          sewagePolicy: normalizeSewagePolicy(persisted.sourceConfig?.sewagePolicy),
-          waterPurifierPolicy: normalizeWaterPurifierPolicy(persisted.sourceConfig?.waterPurifierPolicy),
-          includeDeviceMinimumConsumption: normalizeDeviceMinimumConsumptionMode(
-            persisted.sourceConfig?.includeDeviceMinimumConsumption,
-          ),
-        };
+  const hydrate = (remote = false) => {
+    const generation = ++readVersion;
+    const baseline = remote ? JSON.stringify(toPersistedState(store)) : initialBaseline;
+    const ready = readOrangeCloudAccount().canSync ? Promise.resolve() : waitForOrangeLocalCopy();
+    return ready.then(() => loadPlannerState()).then((persisted) => {
+      if (disposed || generation !== readVersion) return;
+      const unchanged = JSON.stringify(toPersistedState(store)) === baseline;
+      // 原始本地读只物化已经确认的远端内容，不能触发下一轮写回。
+      applyingCopy = unchanged;
+      try {
+        runInAction(() => {
+          if (remote && unchanged && persisted === null) store.reset();
+          if (persisted !== null && unchanged) {
+            const targets = normalizePorts(persisted.targets);
+            const supplies = normalizePorts(persisted.supplies);
+            const sourceConfig: ProductionPlanningSourceConfig = {
+              waterPolicy: normalizeByproductPolicy(persisted.sourceConfig?.waterPolicy),
+              acidPolicy: normalizeByproductPolicy(persisted.sourceConfig?.acidPolicy),
+              sewagePolicy: normalizeSewagePolicy(persisted.sourceConfig?.sewagePolicy),
+              waterPurifierPolicy: normalizeWaterPurifierPolicy(persisted.sourceConfig?.waterPurifierPolicy),
+              includeDeviceMinimumConsumption: normalizeDeviceMinimumConsumptionMode(
+                persisted.sourceConfig?.includeDeviceMinimumConsumption,
+              ),
+            };
 
-        store.targets = targets;
-        store.supplies = supplies;
-        store.displayMode = normalizeDisplayMode(persisted.displayMode);
-        store.viewMode = normalizeViewMode(persisted.viewMode);
-        store.useModules = persisted.useModules;
-        store.recipeChoices = targets.length ? { ...persisted.recipeChoices } : {};
-        store.sourceConfig = sourceConfig;
-        store.session = normalizePlannerSessionState(persisted.session);
-      }
-      loaded = true;
-      store.hydrated = true;
-    });
-  }).catch(error => {
+            store.targets = targets;
+            store.supplies = supplies;
+            store.displayMode = normalizeDisplayMode(persisted.displayMode);
+            store.viewMode = normalizeViewMode(persisted.viewMode);
+            store.useModules = persisted.useModules;
+            store.recipeChoices = targets.length ? { ...persisted.recipeChoices } : {};
+            store.sourceConfig = sourceConfig;
+            store.session = normalizePlannerSessionState(persisted.session);
+          }
+          loaded = true;
+          store.hydrated = true;
+          store.readError = null;
+        });
+      } finally { applyingCopy = false; }
+    }).catch(error => {
 // AI-REMOVED 2026-10-09:
 // Reason: 迁移只在页面启动执行，运行期通过刷新重建工作台。
 // Trigger: 用户要求迁移仅做 JSON 转换，移除仿真验收与运行态恢复。
@@ -93,18 +109,33 @@ export function hookPlannerIndexedDbPersistence(
 // Human Review: Required
 // Original code:
 //     writeError = error;
-    if (!disposed) reportStorageFailure("production-planning load", error);
-  });
+      if (!disposed && generation === readVersion) {
+        if (readOrangeCloudAccount().canSync) reportOrangeCloudError(error instanceof Error ? error.message : String(error));
+        else reportStorageFailure("production-planning load", error);
+        runInAction(() => { store.readError = error instanceof Error ? error.message : String(error); });
+      }
+    });
+  };
 
   void hydrate();
+  const stopListening = subscribeToStorageChanges(event => {
+    if (event.assetType === "production-planning" && event.origin === "remote-sync") void hydrate(true);
+  });
 
   // Step 2: reaction — 仅 hydration 完成后才开始写入
   const dispose = reaction(
     () => ({ state: toPersistedState(store), hydrated: store.hydrated }),
     ({ state }) => {
-      if (disposed || !loaded || !store.hydrated || isDataMigrationFrozen()) return;
-      writeQueue = writeQueue.then(async () => { await savePlannerState(state); })
-        .catch(error => { reportStorageFailure("production-planning", error); });
+      if (disposed || applyingCopy || !loaded || !store.hydrated || isDataMigrationFrozen()) return;
+      const account = readOrangeCloudAccount();
+      writeQueue = writeQueue.then(async () => {
+        const current = readOrangeCloudAccount();
+        if (current.sessionId !== account.sessionId || current.canSync !== account.canSync) throw new Error("酸橙云同步状态已变更。");
+        await savePlannerState(state);
+      }).catch(error => {
+        if (account.canSync) reportOrangeCloudError(error instanceof Error ? error.message : String(error));
+        else reportStorageFailure("production-planning", error);
+      });
     },
     { fireImmediately: false },
   );
@@ -157,6 +188,7 @@ export function hookPlannerIndexedDbPersistence(
 // Original code:
 //     migrationLifecycles.delete(lifecycle);
     disposed = true;
+    stopListening();
     dispose();
   };
 }

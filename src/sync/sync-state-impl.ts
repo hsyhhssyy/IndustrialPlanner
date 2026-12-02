@@ -95,8 +95,9 @@ export class SyncStateImpl implements SyncState {
 
   public requestConflictResolutions(
     conflicts: readonly SyncAdapterConflict<unknown>[],
+    independentProviderActive = false,
   ): Promise<readonly SyncConflictDecision[]> {
-    if (!this.settings.enabled) {
+    if (!this.settings.enabled && !independentProviderActive) {
       return Promise.resolve(conflicts.map((conflict) => ({
         adapterId: conflict.adapterId,
         assetId: conflict.assetId,

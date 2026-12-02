@@ -66,11 +66,14 @@ import {
   type BlueprintLibraryRecord,
 } from "@/shared/blueprints/blueprint-library";
 import {
-  deleteBlueprintDocument,
+  openBlueprintRecord, deleteBlueprintRecord, isOrangeBlueprintFolder, blueprintAccountScope,
   listBlueprintDirectory,
   readBlueprintFolder,
-  saveBlueprintDocument,
-} from "@/shared/storage/blueprint-storage";
+  saveLibraryBlueprint,
+} from "@/shared/storage/orange-cloud-blueprints";
+import { AdoptedRemoteBlueprint } from "@/shared/storage/orange-cloud-blueprint-conflicts";
+import { reportOrangeCloudError, subscribeToOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
+import { createUuid } from "@/domain/shared/uuid";
 import styles from "@/app/shell/app-shell.module.scss";
 import { cm } from "@/app/shell/shared/css-module-class";
 
@@ -376,6 +379,14 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
 }) {
   const t = appHost.actions.translate;
   const record = controller.record;
+  const readActionSequence = useRef(0);
+  useEffect(() => {
+    if (!record || !isOrangeBlueprintFolder(record.parentFolderId)) return;
+    const scope = blueprintAccountScope();
+    return subscribeToOrangeCloudAccount(() => {
+      if (blueprintAccountScope() !== scope) controller.close();
+    });
+  }, [controller, record]);
   const dialogState = controller.dialogState;
   const isPhoneLayout = appHost.state.screenProfile.deviceClass === "mobile";
   const isTabletLayout = appHost.state.screenProfile.deviceClass === "tablet";
@@ -596,6 +607,9 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
         );
         setIsMovePickerReady(true);
       })
+      .catch((error: unknown) => {
+        if (!cancelled) setMoveErrorMessage(error instanceof Error ? error.message : String(error));
+      })
       .finally(() => {
         if (cancelled || moveFolderInitializationRequestIdRef.current !== requestId) {
           return;
@@ -630,12 +644,12 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
 
         setMoveDirectoryListing(listing);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (cancelled || moveDirectoryRequestIdRef.current !== requestId) {
           return;
         }
 
-        setMoveErrorMessage(copy.moveFailed);
+        setMoveErrorMessage(error instanceof Error ? error.message : copy.moveFailed);
       })
       .finally(() => {
         if (cancelled || moveDirectoryRequestIdRef.current !== requestId) {
@@ -950,6 +964,23 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
   // const previewContextSummary = `${copy.anchor} (${record.initialGridPoint.x}, ${record.initialGridPoint.y}) · ${copy.base} ${record.baseId}`;
   // const previewTimeSummary = `${copy.updatedAt} ${formattedUpdatedAt}`;
   const canPlaceBlueprint = canPlaceBlueprintDocumentInCurrentBase(appHost.mainCanvas, record);
+  const withCurrentRecord = (applyRecord: (current: BlueprintLibraryRecord) => void) => {
+    if (!isOrangeBlueprintFolder(record.parentFolderId)) {
+      applyRecord(record);
+      return;
+    }
+    const sequence = ++readActionSequence.current;
+    const scope = blueprintAccountScope();
+    void openBlueprintRecord(record).then((current) => {
+      if (sequence !== readActionSequence.current || controller.record !== record || blueprintAccountScope() !== scope) return;
+      controller.open(current, {canDelete: controller.canDelete});
+      applyRecord(current);
+    }).catch((error: unknown) => {
+      if (sequence === readActionSequence.current && controller.record === record) {
+        setTransferErrorMessage(error instanceof Error ? error.message : String(error));
+      }
+    });
+  };
   const handlePlaceButtonPointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (!canPlaceBlueprint) {
       return;
@@ -998,8 +1029,8 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
       sourceEvent: event.nativeEvent,
     });
   };
-  const handlePlaceOriginalButtonClick = () => {
-    if (!canPlaceBlueprint) {
+  const handlePlaceOriginalButtonClick = (current: BlueprintLibraryRecord) => {
+    if (!canPlaceBlueprintDocumentInCurrentBase(appHost.mainCanvas, current)) {
       return;
     }
 
@@ -1009,7 +1040,7 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
     }
 
     try {
-      editor.actions.createBlueprintPlacementDraft(record, record.initialGridPoint);
+      editor.actions.createBlueprintPlacementDraft(current, current.initialGridPoint);
       const applied = editor.actions.applyPlacementDraft();
       if (!applied) {
         editor.actions.cancelPlacementDraft();
@@ -1037,7 +1068,7 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
     setDeleteErrorMessage(null);
 
     try {
-      const deletedRecord = await deleteBlueprintDocument(record.blueprintId);
+      const deletedRecord = await deleteBlueprintRecord(record);
 
       if (deletedRecord === null) {
         setDeleteErrorMessage(copy.deleteFailed);
@@ -1046,11 +1077,17 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
 
       controller.markDeleted();
       controller.close();
+    } catch (error) {
+      if (error instanceof AdoptedRemoteBlueprint) {
+        controller.markMoved();
+        controller.close();
+        reportOrangeCloudError(error.message);
+      } else setDeleteErrorMessage(error instanceof Error ? error.message : copy.deleteFailed);
     } finally {
       setIsDeleting(false);
     }
   };
-  const handleOpenMoveMode = () => {
+  const handleOpenMoveMode = (current: BlueprintLibraryRecord) => {
     if (!controller.canDelete) {
       return;
     }
@@ -1059,7 +1096,7 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
     setDeleteErrorMessage(null);
     setMoveErrorMessage(null);
     setTransferErrorMessage(null);
-    const editableRecord = record;
+    const editableRecord = current;
 
     controller.close();
 
@@ -1068,20 +1105,22 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
       return;
     }
 
+    const scope = blueprintAccountScope();
     window.setTimeout(() => {
+      if (isOrangeBlueprintFolder(editableRecord.parentFolderId) && blueprintAccountScope() !== scope) return;
       appHost.saveBlueprintDialog.openEdit(editableRecord);
     }, 0);
   };
-  const handleExportButtonClick = () => {
+  const handleExportButtonClick = (current: BlueprintLibraryRecord) => {
     setTransferErrorMessage(null);
 
     try {
-      downloadBlueprintDocumentForTransfer(record);
+      downloadBlueprintDocumentForTransfer(current);
     } catch {
       setTransferErrorMessage(t("workbench.blueprint.exportFileFailed"));
     }
   };
-  const handleCopyButtonClick = async () => {
+  const handleCopyButtonClick = async (current: BlueprintLibraryRecord) => {
     if (isCopying) {
       return;
     }
@@ -1095,7 +1134,7 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
     setTransferErrorMessage(null);
 
     try {
-      await navigator.clipboard.writeText(serializeBlueprintDocumentForTransfer(record));
+      await navigator.clipboard.writeText(serializeBlueprintDocumentForTransfer(current));
     } catch {
       setTransferErrorMessage(t("workbench.blueprint.copyClipboardFailed"));
     } finally {
@@ -1111,9 +1150,7 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
     setMoveErrorMessage(null);
 
     try {
-      const movedRecord = await saveBlueprintDocument(record, {
-        parentFolderId: currentMoveFolderId,
-      });
+      const movedRecord = await saveLibraryBlueprint(record, currentMoveFolderId, record, {id: createUuid()}, moveFolderStack.at(-1));
 
       if (movedRecord === null) {
         setMoveErrorMessage(copy.moveFailed);
@@ -1122,6 +1159,8 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
 
       controller.markMoved();
       controller.close();
+    } catch (error) {
+      setMoveErrorMessage(error instanceof Error ? error.message : copy.moveFailed);
     } finally {
       setIsMoving(false);
     }
@@ -1366,7 +1405,7 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
                 </div>
                 {isMoveLoading ? (
                   <p className={cm(styles, "blueprint-preview-footnote")}>{copy.moveLoading}</p>
-                ) : moveDirectoryListing.folders.length === 0 ? (
+                ) : moveErrorMessage !== null ? null : moveDirectoryListing.folders.length === 0 ? (
                   <p className={cm(styles, "blueprint-preview-footnote")}>{copy.moveEmpty}</p>
                 ) : (
                   <div className={cm(styles, "blueprint-preview-folder-picker-list")}>
@@ -1465,9 +1504,9 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
                         className={cm(styles, "save-blueprint-primary-button")}
                         data-ui-button-id="blueprint-preview-place-button"
                         disabled={!canPlaceBlueprint}
-                        onClick={handlePlaceButtonClick}
+                        onClick={(event) => { if (event.detail === 0) withCurrentRecord(() => handlePlaceButtonClick(event)); }}
                         onPointerDown={preventTouchPointerCompatibilityMouseEvents}
-                        onPointerUp={handlePlaceButtonPointerUp}
+                        onPointerUp={(event) => withCurrentRecord(() => handlePlaceButtonPointerUp(event))}
                         title={copy.placeHint}
                         type="button"
                       >
@@ -1478,7 +1517,7 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
                           className={cm(styles, "save-blueprint-primary-button")}
                           data-ui-button-id="blueprint-preview-place-original-button"
                           disabled={!canPlaceBlueprint}
-                          onClick={handlePlaceOriginalButtonClick}
+                          onClick={() => withCurrentRecord(handlePlaceOriginalButtonClick)}
                           title={copy.placeOriginalHint}
                           type="button"
                         >
@@ -1488,7 +1527,7 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
                       <button
                         className={cm(styles, "save-blueprint-secondary-button")}
                         data-ui-button-id="blueprint-preview-export-file-button"
-                        onClick={handleExportButtonClick}
+                        onClick={() => withCurrentRecord(handleExportButtonClick)}
                         title={t("workbench.button.exportBlueprintToFile")}
                         type="button"
                       >
@@ -1499,7 +1538,7 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
                         data-ui-button-id="blueprint-preview-copy-clipboard-button"
                         disabled={isCopying}
                         onClick={() => {
-                          void handleCopyButtonClick();
+                          withCurrentRecord((current) => { void handleCopyButtonClick(current); });
                         }}
                         title={t("workbench.button.copyBlueprintToClipboard")}
                         type="button"
@@ -1522,14 +1561,14 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
                                               data-ui-button-id="blueprint-preview-optimize-button">{t("eda.optimize")}</button> : null}
                       */}
                       {appHost.blueprintPlannerDialog.blueprintPlanningEnabled ? <button type="button" disabled={!record}
-                        onClick={() => { if (record) { appHost.blueprintPlannerDialog.openBlueprint(record, resolveEffectiveActivityIds({ selectedActivityIds: appHost.internalState.settings.selectedActivityIds })); controller.close(); } }}
+                        onClick={() => withCurrentRecord((current) => { appHost.blueprintPlannerDialog.openBlueprint(current, resolveEffectiveActivityIds({ selectedActivityIds: appHost.internalState.settings.selectedActivityIds })); controller.close(); })}
                         className={cm(styles, "save-blueprint-secondary-button")}
                         data-ui-button-id="blueprint-preview-optimize-button">{t("eda.optimize")}</button> : null}
                       {showMoveAction ? (
                         <button
                           className={cm(styles, "save-blueprint-secondary-button")}
                           data-ui-button-id="blueprint-preview-move-button"
-                          onClick={handleOpenMoveMode}
+                          onClick={() => withCurrentRecord(handleOpenMoveMode)}
                           title={copy.editHint}
                           type="button"
                         >

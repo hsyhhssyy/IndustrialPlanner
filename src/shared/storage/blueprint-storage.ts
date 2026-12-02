@@ -1,13 +1,16 @@
 import type { BlueprintDocument } from "@/domain/document/blueprint-document";
 import { BLUEPRINT_SCHEMA_VERSION, createBlueprintDocument } from "@/domain/document/blueprint-document";
 import { createUuid } from "@/domain/shared/uuid";
+import { isOrangeBlueprintFolder } from "@/shared/blueprints/blueprint-library";
 import { migrateBlueprintDocumentState } from "@/shared/blueprint-device-id-migration";
 
 import {
   applyIndexedDbStoreMutations,
+  applyIndexedDbTransactionMutations,
   listFromIndexedDb,
   readFromIndexedDb,
   type IndexedDbStoreLocation,
+  type IndexedDbStoreMutationBatch,
 } from "./browser-storage";
 import {
   emitStorageChange,
@@ -144,6 +147,7 @@ export async function createBlueprintFolder(
 export async function upsertBlueprintFolder(
   input: UpsertBlueprintFolderInput,
 ): Promise<BlueprintFolderRecord | null> {
+  if (isOrangeBlueprintFolder(input.folderId) || isOrangeBlueprintFolder(input.parentFolderId)) return null;
   const folderId = normalizeName(input.folderId);
   const name = normalizeName(input.name);
 
@@ -203,6 +207,9 @@ export async function saveBlueprintDocument(
   document: BlueprintDocument,
   options: SaveBlueprintOptions = {},
 ): Promise<BlueprintRecord | null> {
+  if ("cloudBaseline" in document || isOrangeBlueprintFolder(options.parentFolderId)) {
+    throw new Error("云端蓝图须通过酸橙云目录保存。");
+  }
   const existingRecord = await readBlueprintRecord(document.blueprintId);
   const parentFolderId =
     options.parentFolderId === undefined
@@ -277,6 +284,61 @@ export async function deleteBlueprintDocument(
   //   updatedAt: deletedAt,
   // });
   return record;
+}
+
+const BLUEPRINT_RECEIPTS = {...BLUEPRINT_STORE_LOCATION, storeName: "orange-cloud-blueprint-receipts"};
+
+export async function hasLocalBlueprintReceipt(key: string): Promise<boolean> {
+  return (await readFromIndexedDb<boolean>({...BLUEPRINT_RECEIPTS, key}, {strict: true})) === true;
+}
+
+export async function clearLocalBlueprintReceipt(key: string): Promise<void> {
+  const removed = await applyIndexedDbStoreMutations(BLUEPRINT_RECEIPTS, [{type: "delete", key}]);
+  if (!removed) throw new Error("未能清理本地改存回执。");
+}
+
+/** 已确认的云端移出或超限改存使用独立的本地 ID，重试不会覆盖等待期间产生的编辑。 */
+export async function saveMovedBlueprintIfAbsent(record: BlueprintRecord, receipt?: string): Promise<BlueprintRecord> {
+  const key = createBlueprintKey(record.blueprintId);
+  if (receipt && await hasLocalBlueprintReceipt(receipt)) return record;
+  const existing = await readBlueprintRecord(record.blueprintId);
+  if (existing) {
+    if (JSON.stringify(existing) === JSON.stringify(record)) return existing;
+    throw new Error("本地目标已改变，原有蓝图已保留。");
+  }
+  const expected: {storeName: string; key: string; value: unknown}[] = [
+    {storeName: BLUEPRINT_STORE_NAME, key, value: null},
+  ];
+  if (record.parentFolderId !== null) {
+    const parentKey = createFolderKey(record.parentFolderId);
+    const rawParent = await readFromIndexedDb<unknown>({...BLUEPRINT_STORE_LOCATION, key: parentKey}, {strict: true});
+    if (normalizeBlueprintStorageEntry(rawParent)?.kind !== "folder") throw new Error("本地目标目录不存在。");
+    expected.push({storeName: BLUEPRINT_STORE_NAME, key: parentKey, value: rawParent});
+  }
+  const batches: IndexedDbStoreMutationBatch<unknown>[] = [
+    {storeName: BLUEPRINT_STORE_NAME, operations: [{type: "put", key, value: record}]},
+  ];
+  if (receipt) batches.push({storeName: BLUEPRINT_RECEIPTS.storeName, operations: [{type: "put", key: receipt, value: true}]});
+  const saved = await applyIndexedDbTransactionMutations<unknown>(BLUEPRINT_STORE_LOCATION, batches, {}, {expectedValues: expected});
+  if (!saved) throw new Error("本地蓝图写入失败，请检查存储和目标目录。");
+  emitStorageChange({assetType: "blueprint", assetId: record.blueprintId, origin: "local", timestamp: Date.now()});
+  return record;
+}
+
+/** 云端已确认移入后才移除原件，原件在等待期间被编辑则保留。 */
+export async function removeMovedBlueprintIfUnchanged(source: BlueprintRecord): Promise<void> {
+  const key = createBlueprintKey(source.blueprintId);
+  const location = {...BLUEPRINT_STORE_LOCATION, key};
+  const raw = await readFromIndexedDb<unknown>(location, {strict: true});
+  if (raw === null) return;
+  if (JSON.stringify(normalizeBlueprintStorageEntry(raw)) !== JSON.stringify(source)) {
+    throw new Error("本地蓝图在移入期间已改变，已保留原件。");
+  }
+  const removed = await applyIndexedDbTransactionMutations(BLUEPRINT_STORE_LOCATION,
+    [{storeName: BLUEPRINT_STORE_NAME, operations: [{type: "delete", key}]}], {},
+    {expectedValues: [{storeName: BLUEPRINT_STORE_NAME, key, value: raw}]});
+  if (!removed) throw new Error("本地蓝图未能安全移除，已保留原件。");
+  emitStorageChange({assetType: "blueprint", assetId: source.blueprintId, origin: "local", timestamp: Date.now()});
 }
 
 export async function canDeleteBlueprintFolder(folderId: string): Promise<boolean | null> {

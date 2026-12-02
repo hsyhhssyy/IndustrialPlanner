@@ -22,6 +22,7 @@ export class WorkbenchBlueprintFolderDialogController {
   mode: BlueprintFolderDialogMode = "create";
   folder: BlueprintLibraryFolder | null = null;
   parentFolderId: string | null = null;
+  parentFolder: BlueprintLibraryFolder | null = null;
   completedCreateCount = 0;
   completedMutationCount = 0;
 
@@ -29,7 +30,8 @@ export class WorkbenchBlueprintFolderDialogController {
     makeAutoObservable(this, {}, { autoBind: true });
   }
 
-  public open(parentFolderId: string | null) {
+  public open(parentFolderId: string | null, parentFolder: BlueprintLibraryFolder | null = null) {
+    this.parentFolder = parentFolder;
     this.mode = "create";
     this.folder = null;
     this.parentFolderId = parentFolderId;
@@ -44,6 +46,7 @@ export class WorkbenchBlueprintFolderDialogController {
   }
 
   public close() {
+    this.parentFolder = null;
     this.dialogState.visible = false;
     this.mode = "create";
     this.folder = null;

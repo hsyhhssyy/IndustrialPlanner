@@ -4,6 +4,8 @@ import type { UiKey } from "@/shared/i18n";
 import { FORCE_FLATTEN_BLUEPRINT_VERSION_DEBUG_OPTION_ENABLED } from "@/shared/logging/debug-mode-runtime";
 import { readFromLocalStorage, saveToLocalStorage } from "@/shared/storage";
 import { BUILD_BACKEND_API_BASE_URL } from "@/shared/storage/backend-api-address";
+import { refreshOrangeCloudAccount, setOrangeCloudModeEnabled } from "@/shared/storage/orange-cloud-account";
+import { readOrangeCloudSettings } from "@/shared/storage/orange-cloud-settings";
 import type { SyncProviderId } from "@/shared/storage/sync-provider-activation";
 
 // AI-REMOVED 2026-08-24:
@@ -24,7 +26,15 @@ const SYNC_PROVIDER_OPTIONS: readonly {
   { value: "none", labelKey: "settingsOption.syncProvider.none" },
   { value: "webdav", labelKey: "settingsOption.syncProvider.webdav" },
   { value: "cloudflare", labelKey: "settingsOption.syncProvider.cloudflare" },
-  { value: "yituliu", labelKey: "settingsOption.syncProvider.yituliu" },
+  // AI-REMOVED 2026-12-01:
+  // Reason: 将一图流设置与登录入口迁移到独立的酸橙云账号功能。
+  // Trigger: ST3-RQ-006。
+  // Evidence: 原设置由 sync-provider 选择与状态弹窗控制，无法独立维护会话。
+  // Replacement: experimental-orange-cloud-login 和 OrangeCloudAccountButton。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  //   { value: "yituliu", labelKey: "settingsOption.syncProvider.yituliu" },
 ];
 
 export const USER_SETTINGS_DIALOG_LOCAL_STORAGE_KEY = "v3-user-settings-dialog";
@@ -1003,7 +1013,15 @@ export const WORKBENCH_SETTINGS_GROUPS: readonly WorkbenchSettingsGroupDefinitio
         defaultValue: false,
       },
       {
+        id: "experimental-orange-cloud-login",
+        kind: "switch",
+        labelKey: "settingsField.experimental-orange-cloud-login",
+        descriptionKey: "settingsField.experimental-orange-cloud-loginDescription",
+        defaultValue: false,
+      },
+      {
         id: "sync-provider",
+        editableWhen: { settingId: "experimental-orange-cloud-login", equals: false },
         kind: "select",
         labelKey: "settingsField.sync-provider" as UiKey,
         descriptionKey: "settingsField.sync-providerDescription" as UiKey,
@@ -1239,7 +1257,14 @@ export class WorkbenchSettingsDialogController {
   private externalBindingRevision = 0;
 
   public constructor(options: WorkbenchSettingsDialogControllerOptions = {}) {
-    const explicitBindings = new Map(Object.entries(options.externalBindings ?? {}));
+    // 酸橙云登录偏好由共享账号存储持有，独立构造控制器时也必须使用这一来源。
+    const explicitBindings = new Map<string, WorkbenchSettingExternalBinding>([
+      ["experimental-orange-cloud-login", {
+        readValue: () => readOrangeCloudSettings().loginEnabled,
+        writeValue: (value) => { if (typeof value === "boolean") setOrangeCloudModeEnabled(value); },
+      }],
+      ...Object.entries(options.externalBindings ?? {}),
+    ]);
 
     // AI-REMOVED 2026-08-03:
     // Reason: 通用设置控制器不再为快捷键生成 externalBinding，也不再保存快捷键重置回调。
@@ -1679,10 +1704,12 @@ export class WorkbenchSettingsDialogController {
       Object.entries(this.values).filter(([settingId]) => !this.externalBindingIds.has(settingId)),
     );
 
-    return saveToLocalStorage(USER_SETTINGS_DIALOG_LOCAL_STORAGE_KEY, {
+    const result = saveToLocalStorage(USER_SETTINGS_DIALOG_LOCAL_STORAGE_KEY, {
       selectedGroupId: this.selectedGroupId,
       values,
     });
+    refreshOrangeCloudAccount();
+    return result;
   }
 
   private normalizeLocalValues(): boolean {

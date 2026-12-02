@@ -103,8 +103,8 @@ export function normalizeRegionalSettingsAsset(
   const rawWarehouseCapacitySettings = value.warehouseCapacityEnabledByRegion;
   const warehouseCapacityEnabledByRegion = Object.fromEntries(
     isRecord(rawWarehouseCapacitySettings)
-      ? Object.entries(rawWarehouseCapacitySettings).filter(([tag, enabled]) =>
-          getRegionalWarehouseItemCapacity(tag) !== null && typeof enabled === "boolean")
+      ? Object.entries(rawWarehouseCapacitySettings).filter((entry): entry is [string, boolean] =>
+          getRegionalWarehouseItemCapacity(entry[0]) !== null && typeof entry[1] === "boolean")
       : [],
   );
   const regionsValue = isRecord(value.regions) ? value.regions : {};

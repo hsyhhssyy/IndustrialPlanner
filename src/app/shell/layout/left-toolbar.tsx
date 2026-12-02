@@ -1,3 +1,5 @@
+import { Fragment } from "react";
+import { OrangeCloudAccountButton } from "./orange-cloud-account-button";
 import { observer } from "mobx-react-lite";
 import { WorkbenchIcon } from "@/app/shell/shared/workbench-icons";
 import {
@@ -205,6 +207,8 @@ export const LeftToolbar = observer(function LeftToolbar({
             };
 
           return (
+            <Fragment key={item.id}>
+              {isSettingsButton ? <OrangeCloudAccountButton appHost={appHost} /> : null}
             <button
               aria-label={label}
               aria-pressed={isDebugLogButton || isToolboxButton || isHelpButton || isSettingsButton ? isActive : undefined}
@@ -221,6 +225,7 @@ export const LeftToolbar = observer(function LeftToolbar({
               </span>
               <span className={cm(styles, "rail-button-label")}>{label}</span>
             </button>
+            </Fragment>
           );
         })}
       </div>

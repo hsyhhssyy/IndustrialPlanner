@@ -29,7 +29,15 @@ export interface SyncProviderConfig {
 }
 
 export const SYNC_PROVIDER_CONFIGS: readonly SyncProviderConfig[] = [
-  { id: "yituliu", labelKey: "settingsOption.syncProvider.yituliu" },
+  // AI-REMOVED 2026-12-01:
+  // Reason: 将一图流设置与登录入口迁移到独立的酸橙云账号功能。
+  // Trigger: ST3-RQ-006。
+  // Evidence: 原设置由 sync-provider 选择与状态弹窗控制，无法独立维护会话。
+  // Replacement: experimental-orange-cloud-login 和 OrangeCloudAccountButton。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  //   { id: "yituliu", labelKey: "settingsOption.syncProvider.yituliu" },
   { id: "none",      labelKey: "settingsOption.syncProvider.none" },
   { id: "webdav",    labelKey: "settingsOption.syncProvider.webdav" },
   { id: "cloudflare", labelKey: "settingsOption.syncProvider.cloudflare" },
@@ -57,6 +65,6 @@ export function readSyncProvider(): string {
 export function writeSyncProvider(id: string): void {
   // AI-CORRECTION 2026-08-24: 非 none 写入现在只表达待配置选择，不再直接激活同步。
   requestSyncProvider(
-    id === "webdav" || id === "cloudflare" || id === "yituliu" ? id : "none",
+    id === "webdav" || id === "cloudflare" ? id : "none",
   );
 }

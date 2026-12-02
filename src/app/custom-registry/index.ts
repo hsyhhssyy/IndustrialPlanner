@@ -1,3 +1,4 @@
+import { refreshOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
 import { observable, runInAction } from "mobx";
 import type { CustomRegistryContract } from "@/domain/registry/custom-registry-contract";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
@@ -86,6 +87,7 @@ export function createCustomRegistrySession(options: CustomRegistrySessionOption
   function save(enabled: boolean, url: string): boolean {
     if (trySaveToLocalStorage(NETWORK_REGISTRY_SETTINGS_STORAGE_KEY, { enabled, url })) {
       update({ enabled, url });
+      refreshOrangeCloudAccount();
       return true;
     }
     update({ error: { url, message: "settingsField.network-registry-save-failed" } });

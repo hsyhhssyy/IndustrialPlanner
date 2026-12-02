@@ -1,4 +1,12 @@
-import { YituliuSyncStatusDialog } from "./yituliu-sync-status-dialog";
+// AI-REMOVED 2026-12-01:
+// Reason: 将一图流设置与登录入口迁移到独立的酸橙云账号功能。
+// Trigger: ST3-RQ-006。
+// Evidence: 原设置由 sync-provider 选择与状态弹窗控制，无法独立维护会话。
+// Replacement: experimental-orange-cloud-login 和 OrangeCloudAccountButton。
+// Risk: Low
+// Human Review: Required
+// Original code:
+// import { YituliuSyncStatusDialog } from "./yituliu-sync-status-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react-lite";
 import { makeAutoObservable, runInAction } from "mobx";
@@ -363,7 +371,15 @@ export const SettingsDialog = observer(function SettingsDialog({
     activeTab: null,
   }), []);
 
-  const [yituliuStatusVisible, setYituliuStatusVisible] = useState(false);
+  // AI-REMOVED 2026-12-01:
+  // Reason: 将一图流设置与登录入口迁移到独立的酸橙云账号功能。
+  // Trigger: ST3-RQ-006。
+  // Evidence: 原设置由 sync-provider 选择与状态弹窗控制，无法独立维护会话。
+  // Replacement: experimental-orange-cloud-login 和 OrangeCloudAccountButton。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  //   const [yituliuStatusVisible, setYituliuStatusVisible] = useState(false);
 
   const cloudflareStatusDialogState = useMemo(() => makeAutoObservable<DialogStateReadWrite>({
     visible: false,
@@ -650,9 +666,17 @@ export const SettingsDialog = observer(function SettingsDialog({
   }, [webDavStatusDialogState]);
 
   const handleSelectSettingValue = useCallback((settingId: string, value: string) => {
-    if (settingId === "sync-provider" && customRegistry?.getState().enabled) return;
+    if (settingId === "sync-provider" && (customRegistry?.getState().enabled || !controller.isSettingEditable(settingId))) return;
     controller.updateSelectValue(settingId, value);
-    if (settingId === "sync-provider") setYituliuStatusVisible(value === "yituliu");
+    // AI-REMOVED 2026-12-01:
+    // Reason: 将一图流设置与登录入口迁移到独立的酸橙云账号功能。
+    // Trigger: ST3-RQ-006。
+    // Evidence: 原设置由 sync-provider 选择与状态弹窗控制，无法独立维护会话。
+    // Replacement: experimental-orange-cloud-login 和 OrangeCloudAccountButton。
+    // Risk: Low
+    // Human Review: Required
+    // Original code:
+    //     if (settingId === "sync-provider") setYituliuStatusVisible(value === "yituliu");
     if (settingId !== "sync-provider") {
       return;
     }
@@ -1400,10 +1424,18 @@ export const SettingsDialog = observer(function SettingsDialog({
                         t={t}
                       />
                     ) : null}
-                    {controller.getValue("sync-provider") === "yituliu" ? (
-                      <SettingsActionCard title={t("settingsOption.syncProvider.yituliu")} description={t("yituliu.scope")}
-                        buttonLabel={t("cloudflareStatus.open")} onClick={() => setYituliuStatusVisible(true)} />
-                    ) : null}
+                    {/* AI-REMOVED 2026-12-01:
+                    Reason: 将一图流设置与登录入口迁移到独立的酸橙云账号功能。
+                    Trigger: ST3-RQ-006。
+                    Evidence: 原设置由 sync-provider 选择与状态弹窗控制，无法独立维护会话。
+                    Replacement: experimental-orange-cloud-login 和 OrangeCloudAccountButton。
+                    Risk: Low
+                    Human Review: Required
+                    Original code:
+                                        {controller.getValue("sync-provider") === "yituliu" ? (
+                                          <SettingsActionCard title={t("settingsOption.syncProvider.yituliu")} description={t("yituliu.scope")}
+                                            buttonLabel={t("cloudflareStatus.open")} onClick={() => setYituliuStatusVisible(true)} />
+                                        ) : null} */}
                     <StorageUsageCard
                       onClearStorage={handleClearStorage}
                       storageBytes={storageBytes}
@@ -1625,9 +1657,17 @@ export const SettingsDialog = observer(function SettingsDialog({
         t={t}
       />
     ) : null}
-    {yituliuStatusVisible && sync !== null ? (
-      <YituliuSyncStatusDialog sync={sync} compactMobileLayout={isNonDesktop} onClose={() => setYituliuStatusVisible(false)} t={t} />
-    ) : null}
+    {/* AI-REMOVED 2026-12-01:
+    Reason: 将一图流设置与登录入口迁移到独立的酸橙云账号功能。
+    Trigger: ST3-RQ-006。
+    Evidence: 原设置由 sync-provider 选择与状态弹窗控制，无法独立维护会话。
+    Replacement: experimental-orange-cloud-login 和 OrangeCloudAccountButton。
+    Risk: Low
+    Human Review: Required
+    Original code:
+        {yituliuStatusVisible && sync !== null ? (
+          <YituliuSyncStatusDialog sync={sync} compactMobileLayout={isNonDesktop} onClose={() => setYituliuStatusVisible(false)} t={t} />
+        ) : null} */}
     {cloudflareStatusDialogState.visible && sync !== null ? (
       <CloudflareSyncStatusDialog
         aborting={cfAborting}

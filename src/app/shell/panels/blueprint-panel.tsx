@@ -1,5 +1,5 @@
 import { observer } from "mobx-react-lite";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AppHost } from "@/app/host/app-host";
 import {
   createImportedBlueprintDocument,
@@ -20,9 +20,11 @@ import {
   type SystemBlueprintLibrarySnapshot,
 } from "@/shared/blueprints/system-blueprint-library";
 import {
+  blueprintAccountScope, isOrangeBlueprintFolder, loadCloudBlueprintDirectory, openBlueprintRecord,
   listBlueprintDirectory,
   readBlueprintFolder,
-} from "@/shared/storage/blueprint-storage";
+} from "@/shared/storage/orange-cloud-blueprints";
+import { subscribeToOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
 import LucideClipboard from "~icons/lucide/clipboard";
 import LucideUpload from "~icons/lucide/upload";
 import styles from "@/app/shell/app-shell.module.scss";
@@ -127,6 +129,7 @@ export const BlueprintPanel = observer(function BlueprintPanel({ appHost }: { ap
   const [importCompletedCount, setImportCompletedCount] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedBlueprintId, setSelectedBlueprintId] = useState<string | null>(null);
+  const accountScope = useSyncExternalStore(subscribeToOrangeCloudAccount, blueprintAccountScope);
   const requestIdRef = useRef(0);
   const fileImportInputRef = useRef<HTMLInputElement | null>(null);
   const systemBlueprintLibraryRef = useRef<SystemBlueprintLibrarySnapshot | null>(null);
@@ -140,6 +143,24 @@ export const BlueprintPanel = observer(function BlueprintPanel({ appHost }: { ap
   const _selectedBlueprintRecord = directoryListing.blueprints.find((record) => {
     return record.blueprintId === selectedBlueprintId;
   }) ?? null;
+
+  useEffect(() => {
+    let previous = blueprintAccountScope();
+    return subscribeToOrangeCloudAccount(() => {
+      const next = blueprintAccountScope();
+      if (previous === next) return;
+      previous = next;
+      requestIdRef.current++;
+      setFolderStacksByLibrary((stacks) => {
+        if (!isOrangeBlueprintFolder(stacks.user.at(-1)?.folderId)) return stacks;
+        return {...stacks, user: []};
+      });
+      setDirectoryListing(createEmptyBlueprintLibraryDirectory(null));
+      setSelectedBlueprintId(null);
+      setErrorMessage(null);
+      appHost.blueprintFolderDialog.close();
+    });
+  }, [appHost]);
 
   useEffect(() => {
     if (!isPanelVisible) {
@@ -161,6 +182,7 @@ export const BlueprintPanel = observer(function BlueprintPanel({ appHost }: { ap
       readonly resolvedFolderStack: BlueprintLibraryFolder[];
     }> => {
       if (activeLibrary.kind === "user") {
+        if (currentFolderId && isOrangeBlueprintFolder(currentFolderId)) return loadCloudBlueprintDirectory(currentFolderId);
         const resolvedFolderStack = await resolveUserBlueprintFolderStack(rememberedFolderIds);
         const resolvedCurrentFolderId = resolvedFolderStack.at(-1)?.folderId ?? null;
 
@@ -215,12 +237,12 @@ export const BlueprintPanel = observer(function BlueprintPanel({ appHost }: { ap
             : null;
         });
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (cancelled || requestIdRef.current !== requestId) {
           return;
         }
 
-        setErrorMessage(t(activeLibrary.loadErrorKey));
+        setErrorMessage(error instanceof Error ? error.message : t(activeLibrary.loadErrorKey));
       })
       .finally(() => {
         if (cancelled || requestIdRef.current !== requestId) {
@@ -235,6 +257,7 @@ export const BlueprintPanel = observer(function BlueprintPanel({ appHost }: { ap
     };
   }, [
     activeTab,
+    accountScope,
     activeLibrary,
     currentFolderId,
     currentFolderPathSignature,
@@ -488,6 +511,17 @@ export const BlueprintPanel = observer(function BlueprintPanel({ appHost }: { ap
           }}
           onSelectBlueprint={(record) => {
             setSelectedBlueprintId(record.blueprintId);
+            if (isOrangeBlueprintFolder(record.parentFolderId)) {
+              const request = ++requestIdRef.current;
+              void openBlueprintRecord(record).then((latest) => {
+                if (request === requestIdRef.current && blueprintAccountScope() === accountScope) {
+                  appHost.blueprintPreview.open(latest, {canDelete: true});
+                }
+              }).catch((error: unknown) => {
+                if (request === requestIdRef.current) setErrorMessage(error instanceof Error ? error.message : t(activeLibrary.loadErrorKey));
+              });
+              return;
+            }
             appHost.blueprintPreview.open(record, {
               canDelete: !activeLibrary.isReadOnly,
             });
@@ -497,7 +531,7 @@ export const BlueprintPanel = observer(function BlueprintPanel({ appHost }: { ap
               return;
             }
 
-            appHost.blueprintFolderDialog.open(currentFolderId);
+            appHost.blueprintFolderDialog.open(currentFolderId, currentFolder);
           }}
           selectedBlueprintId={selectedBlueprintId}
           translate={t}
