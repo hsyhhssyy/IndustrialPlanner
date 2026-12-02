@@ -30,8 +30,9 @@
 
 | 参数 | 取值 | 默认值 |
 | --- | --- | --- |
-| `embed` | 单图传 `blueprint`，多图传由 `{ f, p }` 条目组成的 JSON 数组文本 | 必填 |
+| `embed` | 单图传 `blueprint`，远程清单传 `layout`，内联清单传由 `{ f, p }` 条目组成的 JSON 数组文本 | 必填 |
 | `blueprintUrl` | 单图的 JSON 文件地址 | 单图模式必填 |
+| `layoutUrl` | 整份 `[{ f, p }]` 清单的 JSON 文件地址 | `embed=layout` 时必填 |
 | `baseId` | 整张画布的目标基地 ID | 沿用唯一的原生蓝图基地。纯游戏蓝图使用 `draft_box` |
 | `view` | `3d-top` 或 `blueprint` | `3d-top` |
 | `animations` | `1` 播放设备动画，`0` 关闭 | `0` |
@@ -39,13 +40,35 @@
 | `warmupSeconds` | 预热的仿真秒数，非负十进制数，可含小数 | `0` |
 | `showBase` | `1` 显示基地，`0` 隐藏基地并使用无边场景 | `1` |
 
-使用 `URLSearchParams.set()` 传入原始文件地址，由浏览器完成外层编码，不要先手动转义再传入。相对地址以嵌入页为基准；例如 `/blueprints/getting-started-tutorial.json` 指向 `https://endfield.amiyabot.com/blueprints/getting-started-tutorial.json`。
+使用 `URLSearchParams.set()` 传入原始文件地址，由浏览器完成外层编码。URL 参数 `blueprintUrl` 和 `layoutUrl` 的相对地址以嵌入页为基准。例如 `/blueprints/getting-started-tutorial.json` 指向 `https://endfield.amiyabot.com/blueprints/getting-started-tutorial.json`。
 
-外部蓝图应使用可直接 GET 的 HTTPS 地址，且服务器须通过 CORS 允许 `https://endfield.amiyabot.com` 读取。请求不携带登录凭据。设备动画开关独立于仿真运行；蓝图外观沿用静态设备图像，关闭设备动画也不会暂停仿真。
+外部蓝图和清单应使用可直接 GET 的 HTTPS 地址，服务器须通过 CORS 允许嵌入页所在的来源读取，例如 `https://endfield.amiyabot.com`。请求不携带登录凭据。设备动画开关独立于仿真运行。蓝图外观沿用静态设备图像，关闭设备动画也不会暂停仿真。
 
 ## 在同一个 iframe 中摆放多份蓝图
 
-`f` 填蓝图文件地址，`p` 用 `"XxY"` 指定该文件实体包围盒的目标左上角，坐标以整数格为单位，X 向右、Y 向下。清单至少有一个条目，使用清单时省略 `blueprintUrl`。清单条目共享同一画布，可以混用规划器和游戏蓝图，也可以重复摆放同一个文件。文件地址写入清单后，用 `URLSearchParams.set()` 对整个清单编码一次。
+`f` 填蓝图文件地址，`p` 用 `"XxY"` 指定该文件实体包围盒的目标左上角，坐标以整数格为单位，X 向右、Y 向下，允许负值。清单至少有一个条目，使用清单时省略 `blueprintUrl`。清单条目共享同一画布，可以混用规划器和游戏蓝图，也可以重复摆放同一个文件。
+
+### 远程清单
+
+将以下内容保存为 `/layouts/example/layout.json`。示例中的 `./first.json` 会从 `/layouts/example/first.json` 读取。若清单发生重定向，相对 `f` 以最终清单地址为基准。
+
+```json
+[
+  { "f": "./first.json", "p": "-3x10" },
+  { "f": "./first.json", "p": "20x10" }
+]
+```
+
+```js
+const viewer = new URL("https://endfield.amiyabot.com/");
+viewer.searchParams.set("embed", "layout");
+viewer.searchParams.set("layoutUrl", "/layouts/example/layout.json");
+document.querySelector("iframe").src = viewer.href;
+```
+
+### 内联清单
+
+将数组文本写入 `embed`，使用 `URLSearchParams.set()` 完成外层编码。条目 `f` 中的相对地址以嵌入页为基准。
 
 ```js
 const viewer = new URL("https://endfield.amiyabot.com/");
@@ -56,6 +79,8 @@ const layout = [
 viewer.searchParams.set("embed", JSON.stringify(layout));
 document.querySelector("iframe").src = viewer.href;
 ```
+
+两种清单模式均默认按每个实例的实际占格生成半透明底色。同一实例的分离色块显示相同颜色，源蓝图名称只出现在实际占格最多的色块上方。不同实例原本共用的格子会叠色，例如传送带与管道的交叉格。相同的蓝图文件以相同顺序放在相同位置时，两种入口生成相同的区域和名称标注。
 
 显式传入 `baseId` 时，所有蓝图统一使用该基地。省略时，如果原生蓝图含有多个不同的基地 ID，查看器报告 `BASE_CONFLICT`，需要显式选定一个基地。相邻格上方向匹配的传送带和管道可以跨文件传输，供电设备可以覆盖相邻蓝图，仓库端点访问同一份基地库存。
 
@@ -197,7 +222,7 @@ const blueprint = convertGameBlueprint(input, {
 
 - 蓝图仅载入内存，不保存或覆盖用户主站的基地、蓝图库和偏好。换图时更新 iframe 的 URL，会创建新的运行会话。
 - 首版使用单基地、无限供电及现有默认自然资源供给规则，不恢复用户个人库存或运行快照；蓝图缺少必要的输入连接时，可能无法持续生产。
-- 单个文件解压后不超过 4 MiB，JSON 嵌套不超过 64 层，文件加载超时为 30 秒。画布实体不超过 20,000，格点坐标绝对值不超过 100,000。
+- 单个蓝图或清单文件解压后不超过 4 MiB，蓝图 JSON 嵌套不超过 64 层，文件加载超时为 30 秒。画布实体不超过 20,000，格点坐标绝对值不超过 100,000。
 - 父页面应通过 HTTP(S) 提供。嵌入页只接受直接父页面并绑定其来源；若使用 `sandbox`，需保留 `allow-scripts allow-same-origin`，不支持不透明来源的消息连接。
 - 不主动注册、更新或安装 PWA，也不弹安装提示。当前 iframe 有可用 Service Worker 时自然使用其缓存；浏览器可能隔离第三方缓存，因此用户安装过主站 PWA 并不保证第三方页面能离线打开。
 - 每个实例有独立的仿真 Worker 和渲染资源，同时嵌入多个大蓝图会增加 CPU、内存与 GPU 开销。

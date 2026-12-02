@@ -312,10 +312,12 @@ describe("只读供料经过真实 Dense 拓扑", () => {
       const target = analysis.fluid.find(value => value.entityId === "uncertain")!;
       expect(target).toMatchObject({ status: "ambiguous", itemIds: expect.arrayContaining([gas]) });
       const url = "https://planner.example/?embed=blueprint&blueprintUrl=scene.json";
-      const session = (href: string) => createBlueprintEmbedSupplySession({
-        document: editor.document.getSnapshot(), registry, options: parseBlueprintEmbedOptions(href),
-        activeActivityIds: [], href,
-      });
+      const session = (href: string) => {
+        const options = parseBlueprintEmbedOptions(href);
+        if (options.layoutUrl !== undefined) throw new Error("本用例使用已解析的单图。");
+        return createBlueprintEmbedSupplySession({ document: editor.document.getSnapshot(), registry, options,
+          activeActivityIds: [], href });
+      };
       const selectedPlant = { kind: "plant", entityId: "target", itemId: crop } as const;
       const linked = session(url).bind(simulation).createUrl([
         { kind: "fluid", entityId: target.entityId, portId: target.portId, itemId: gas },

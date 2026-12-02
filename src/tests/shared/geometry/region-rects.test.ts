@@ -87,6 +87,21 @@ describe("region rect geometry", () => {
     expect(resolveRegionGridArea(transformed)).toBe(4);
   });
 
+  it("keeps far-apart cells separate without filling or outlining the space between them", () => {
+    const sparse = Array.from({ length: 1_300 }, (_, index) => ({
+      x: -99_998 + index * 153, y: 97_035, width: 1, height: 1,
+    }));
+    const rects = normalizeRegionRects([...sparse].reverse());
+    const segments = createRegionOutlineSegments(rects);
+
+    expect(rects).toEqual(sparse);
+    expect(segments).toHaveLength(sparse.length * 4);
+    expect(segments.reduce((total, { x1, x2, y1, y2 }) => total + Math.abs(x1 - x2) + Math.abs(y1 - y2), 0))
+      .toBe(sparse.length * 4);
+    expect(segments).toContainEqual({ x1: -99_998, y1: 97_035, x2: -99_997, y2: 97_035 });
+    expect(segments).toContainEqual({ x1: 98_750, y1: 97_035, x2: 98_750, y2: 97_036 });
+  });
+
   it("removes shared edges while retaining hole boundaries", () => {
     const ring = subtractRegionRect(
       [{ x: 0, y: 0, width: 3, height: 3 }],

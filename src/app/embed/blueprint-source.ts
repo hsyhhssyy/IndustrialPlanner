@@ -1,4 +1,5 @@
 import { BLUEPRINT_SCHEMA_VERSION, type BlueprintDocument } from "@/domain/document/blueprint-document";
+import type { ScenePresentation } from "@/domain/document/scene-view-input";
 import { createWorldDocument, type CacheLinkEndpointDefinition, type WorldDocument } from "@/domain/document/world-document";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import { BASE_BUILTIN_ENTITY_ID_PREFIX, buildBaseBuiltinEntityId, isBaseBuiltinEntityId, resolveBaseBuiltinEntities } from "@/domain/registry/types/base-definition";
@@ -6,6 +7,7 @@ import type { GridPoint, GridRect } from "@/domain/shared/grid";
 import { convertGameBlueprint, isGameBlueprint } from "@/shared/game-blueprint";
 import { normalizeBlueprintDocument } from "@/shared/blueprints/blueprint-document-codec";
 import { MAX_BLUEPRINT_ENTITIES, MAX_BLUEPRINT_GRID_COORDINATE } from "@/shared/blueprints/blueprint-input-limits";
+import { resolveBlueprintLayoutRegions } from "@/shared/geometry/blueprint-layout-regions";
 import { resolveEntityGridGeometry } from "@/shared/geometry/entity-grid-geometry";
 import { translateRegionRects } from "@/shared/geometry/region-rects";
 import { toJS } from "mobx";
@@ -15,17 +17,31 @@ interface EmbedLayoutEntry {
   position: GridPoint;
 }
 
-export type BlueprintEmbedOptions = (
+type EmbedBlueprintSource =
   | { blueprintUrl: string; layout?: never }
-  | { blueprintUrl?: never; layout: readonly EmbedLayoutEntry[] }
-) & {
+  | { blueprintUrl?: never; layout: readonly EmbedLayoutEntry[] };
+
+type RemoteEmbedLayoutSource = { blueprintUrl?: never; layout?: never; layoutUrl: string };
+
+interface EmbedBlueprintSettings {
   baseId?: string;
   view: "3d-top" | "blueprint";
   animations: boolean;
   autoplay: boolean;
   showBase: boolean;
   warmupSeconds: number;
-};
+}
+
+export type BlueprintEmbedOptions = EmbedBlueprintSource & EmbedBlueprintSettings;
+export type BlueprintEmbedRequestOptions = (
+  | (EmbedBlueprintSource & { layoutUrl?: never })
+  | RemoteEmbedLayoutSource
+) & EmbedBlueprintSettings;
+
+const EMBED_LAYOUT_REGION_COLORS = [
+  "#3B82F6", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#06B6D4",
+  "#EC4899", "#84CC16", "#F97316", "#6366F1", "#14B8A6", "#A855F7",
+];
 
 // 公共样本最大约 182 KiB；限制解压后的响应，避免外部输入无限占用内存。
 export const EMBED_BLUEPRINT_MAX_BYTES = 4 * 1024 * 1024;
@@ -34,16 +50,24 @@ export function embedError(code: string, message: string): Error & { code: strin
   return Object.assign(new Error(message), { code });
 }
 
-export function parseBlueprintEmbedOptions(href: string): BlueprintEmbedOptions {
+export function parseBlueprintEmbedOptions(href: string): BlueprintEmbedRequestOptions {
   const page = new URL(href);
   const params = page.searchParams;
-  for (const key of ["embed", "blueprintUrl", "baseId", "view", "animations", "autoplay", "showBase", "warmupSeconds"]) {
+  for (const key of ["embed", "blueprintUrl", "layoutUrl", "baseId", "view", "animations", "autoplay", "showBase", "warmupSeconds"]) {
     if (params.getAll(key).length > 1) throw embedError("INVALID_PARAMETER", `参数 ${key} 不可重复。`);
   }
   const embed = params.get("embed");
+  const layoutUrl = params.get("layoutUrl");
+  if (layoutUrl !== null && embed !== "layout") {
+    throw embedError("INVALID_PARAMETER", "参数 layoutUrl 仅用于 embed=layout。");
+  }
+  if (embed !== "blueprint" && params.has("blueprintUrl")) {
+    throw embedError("INVALID_PARAMETER", "清单模式请通过各条目的 f 指定蓝图文件。");
+  }
   const source = embed === "blueprint"
     ? { blueprintUrl: resolveEmbedFileUrl(params.get("blueprintUrl"), page) }
-    : { layout: parseEmbedLayout(embed, page) };
+    : embed === "layout" ? { layoutUrl: resolveEmbedFileUrl(layoutUrl, page, "蓝图清单") }
+      : { layout: parseInlineEmbedLayout(embed, page) };
   const baseId = params.get("baseId");
   if (baseId !== null && !baseId.trim()) throw embedError("INVALID_PARAMETER", "参数 baseId 必须为有效基地 ID。");
   const view = params.get("view") ?? "3d-top";
@@ -62,13 +86,14 @@ export function parseBlueprintEmbedOptions(href: string): BlueprintEmbedOptions 
     view, animations: flag("animations"), autoplay: flag("autoplay"), showBase: flag("showBase", "1"), warmupSeconds };
 }
 
-function parseEmbedLayout(value: string | null, page: URL): EmbedLayoutEntry[] {
-  if (page.searchParams.has("blueprintUrl")) {
-    throw embedError("INVALID_PARAMETER", "清单模式请通过各条目的 f 指定蓝图文件。");
-  }
+function parseInlineEmbedLayout(value: string | null, page: URL): EmbedLayoutEntry[] {
   let layout: unknown;
   try { layout = JSON.parse(value ?? ""); }
-  catch { throw embedError("INVALID_PARAMETER", "参数 embed 须为 blueprint 或有效的蓝图清单 JSON。"); }
+  catch { throw embedError("INVALID_PARAMETER", "参数 embed 须为 blueprint、layout 或有效的蓝图清单 JSON。"); }
+  return parseEmbedLayout(layout, page);
+}
+
+function parseEmbedLayout(layout: unknown, base: URL): EmbedLayoutEntry[] {
   if (!Array.isArray(layout) || layout.length === 0) {
     throw embedError("INVALID_PARAMETER", "蓝图清单必须为非空数组。");
   }
@@ -80,43 +105,62 @@ function parseEmbedLayout(value: string | null, page: URL): EmbedLayoutEntry[] {
       throw embedError("INVALID_POSITION", `蓝图清单第 ${index + 1} 项的 p 须为两个有效整数格坐标，以小写 x 分隔。`);
     }
     try {
-      return { url: resolveEmbedFileUrl(entry.f, page), position };
+      return { url: resolveEmbedFileUrl(entry.f, base), position };
     } catch (error) {
       throw layoutEntryError(index, null, error);
     }
   });
 }
 
-function resolveEmbedFileUrl(source: unknown, page: URL): string {
+function resolveEmbedFileUrl(source: unknown, base: URL, file = "蓝图"): string {
   if (typeof source !== "string" || !source.trim()) {
-    throw embedError("INVALID_PARAMETER", "请提供蓝图文件地址。");
+    throw embedError("INVALID_PARAMETER", `请提供${file}文件地址。`);
   }
   let url: URL;
-  try { url = new URL(source, page); }
-  catch { throw embedError("INVALID_PARAMETER", "蓝图文件地址无效。"); }
+  try { url = new URL(source, base); }
+  catch { throw embedError("INVALID_PARAMETER", `${file}文件地址无效。`); }
   const loopback = (value: string) => ["localhost", "127.0.0.1", "[::1]"].includes(value);
-  const localDevelopment = page.protocol === "http:" && loopback(page.hostname)
+  const localDevelopment = base.protocol === "http:" && loopback(base.hostname)
     && url.protocol === "http:" && loopback(url.hostname);
   if ((url.protocol !== "https:" && !localDevelopment) || url.username || url.password || url.href.includes("#")) {
-    throw embedError("INVALID_PARAMETER", "蓝图地址须为不含凭据或片段的 HTTPS 文件地址。");
+    throw embedError("INVALID_PARAMETER", `${file}地址须为不含凭据或片段的 HTTPS 文件地址。`);
   }
   return url.href;
 }
 
 export async function loadEmbedBlueprint(url: string, signal: AbortSignal): Promise<BlueprintDocument> {
-  return decodeEmbedBlueprint(await fetchEmbedBlueprintJson(url, signal));
+  return decodeEmbedBlueprint((await fetchEmbedBlueprintJson(url, signal)).json);
 }
 
 export type EmbedBlueprintLoadProgress =
+  | { stage: "manifest" }
   | { stage: "files"; completed: number; total: number }
   | { stage: "registry" }
   | { stage: "layout" };
 
+export async function resolveBlueprintEmbedOptions(
+  options: BlueprintEmbedRequestOptions,
+  signal: AbortSignal,
+): Promise<BlueprintEmbedOptions> {
+  signal.throwIfAborted();
+  if (options.layoutUrl === undefined) return options;
+
+  const { layoutUrl, ...settings } = options;
+  const { json, responseUrl } = await fetchEmbedBlueprintJson(layoutUrl, signal, "蓝图清单");
+  const base = new URL(resolveEmbedFileUrl(responseUrl, new URL(layoutUrl), "蓝图清单"));
+  return { ...settings, layout: parseEmbedLayout(json, base) };
+}
+
 async function readEmbedBlueprintFiles(
-  options: BlueprintEmbedOptions,
+  request: BlueprintEmbedRequestOptions,
   signal: AbortSignal,
   onProgress?: (progress: EmbedBlueprintLoadProgress) => void | Promise<void>,
 ) {
+  if (request.layoutUrl !== undefined) {
+    signal.throwIfAborted();
+    await onProgress?.({ stage: "manifest" });
+  }
+  const options = request.layoutUrl === undefined ? request : await resolveBlueprintEmbedOptions(request, signal);
   const nativeBaseIds = new Set<string>();
   const entries = options.layout ?? [{ url: options.blueprintUrl }];
   const decoded = new Map<string, { kind: "game"; value: unknown } | { kind: "native"; blueprint: BlueprintDocument }>();
@@ -126,7 +170,7 @@ async function readEmbedBlueprintFiles(
   for (const [index, entry] of entries.entries()) {
     if (decoded.has(entry.url)) continue;
     try {
-      const value = await fetchEmbedBlueprintJson(entry.url, signal);
+      const { json: value } = await fetchEmbedBlueprintJson(entry.url, signal);
       if (isGameBlueprint(value)) {
         checkEmbedJson(value);
         decoded.set(entry.url, { kind: "game", value });
@@ -143,26 +187,30 @@ async function readEmbedBlueprintFiles(
     await onProgress?.({ stage: "files", completed: decoded.size, total });
   }
 
-  return { entries, decoded, nativeBaseIds };
+  return { options, entries, decoded, nativeBaseIds };
 }
 
-export async function loadEmbedBlueprintLayout(
-  options: BlueprintEmbedOptions,
+export async function loadEmbedBlueprintScene(
+  request: BlueprintEmbedRequestOptions,
   registrySource: RegistryContract | Promise<RegistryContract>,
   signal: AbortSignal,
   onProgress?: (progress: EmbedBlueprintLoadProgress) => void | Promise<void>,
-): Promise<BlueprintDocument> {
+): Promise<{
+  blueprint: BlueprintDocument;
+  options: BlueprintEmbedOptions;
+  regionAnnotations: NonNullable<ScenePresentation["regionAnnotations"]>;
+}> {
   let reportFiles = true;
   let registryReady = false;
-  const [registry, { entries, decoded, nativeBaseIds }] = await Promise.all([
+  const [registry, { options, entries, decoded, nativeBaseIds }] = await Promise.all([
     Promise.resolve(registrySource).then(registry => {
-      if (options.baseId !== undefined && !registry.baseDefinitions.some(base => base.id === options.baseId)) {
-        throw embedError("INVALID_PARAMETER", `未知的基地 ID：${options.baseId}。`);
+      if (request.baseId !== undefined && !registry.baseDefinitions.some(base => base.id === request.baseId)) {
+        throw embedError("INVALID_PARAMETER", `未知的基地 ID：${request.baseId}。`);
       }
       registryReady = true;
       return registry;
     }),
-    readEmbedBlueprintFiles(options, signal, onProgress && (progress => {
+    readEmbedBlueprintFiles(request, signal, onProgress && (progress => {
       if (reportFiles) return onProgress(progress);
     })).then(async files => {
       signal.throwIfAborted();
@@ -204,24 +252,40 @@ export async function loadEmbedBlueprintLayout(
   });
   const [first] = blueprints;
   if (first === undefined) throw embedError("INVALID_PARAMETER", "蓝图清单必须为非空数组。");
-  if (!options.layout) return first;
+  if (!options.layout) return { blueprint: first, options, regionAnnotations: [] };
 
   const layout: BlueprintDocument = {
     ...first, initialGridPoint: { x: 0, y: 0 }, entities: {}, entityOrder: [], slotLinks: [], regions: [],
   };
   const regions: BlueprintDocument["regions"][number][] = [];
+  const layoutInstances: Parameters<typeof resolveBlueprintLayoutRegions>[0][number][] = [];
+  const entityDefinitionMap = new Map(registry.entityDefinitions.map(definition => [definition.id, definition]));
+  const geometryByBlueprint = new Map<BlueprintDocument, ReturnType<typeof resolveEntityGridGeometry>>();
   for (const [index, entry] of options.layout.entries()) {
+    signal.throwIfAborted();
     const blueprint = blueprints[index]!;
-    const bounds = resolveEmbedBlueprintBounds(blueprint, registry);
-    const offset = { x: entry.position.x - bounds.x, y: entry.position.y - bounds.y };
+    if (!geometryByBlueprint.has(blueprint)) {
+      geometryByBlueprint.set(blueprint, resolveEntityGridGeometry({
+        entities: Object.values(blueprint.entities), entityDefinitionMap,
+      }));
+    }
+    const geometry = geometryByBlueprint.get(blueprint);
+    const bounds = geometry?.boundingBox;
+    const offset = { x: entry.position.x - (bounds?.left ?? 0), y: entry.position.y - (bounds?.top ?? 0) };
     const ensurePosition = (position: GridPoint) => {
       if (!point(position)) throw layoutEntryError(index, entry.url,
         embedError("INVALID_POSITION", "蓝图摆放后超出可支持的网格范围。"));
     };
-    if (bounds.width > 0 && bounds.height > 0) {
+    if (bounds !== undefined) {
       ensurePosition({ x: entry.position.x + bounds.width - 1, y: entry.position.y + bounds.height - 1 });
     }
     const prefix = `embed-${index + 1}:`;
+    layoutInstances.push({
+      instanceId: `embed-layout-${index + 1}`,
+      rects: geometry?.entries.map(({ gridArea: { position, footprint } }) => ({
+        x: position.x + offset.x, y: position.y + offset.y, width: footprint.width, height: footprint.height,
+      })) ?? [],
+    });
     for (const id of blueprint.entityOrder) {
       const entity = blueprint.entities[id]!;
       const instanceId = prefix + id;
@@ -249,8 +313,25 @@ export async function loadEmbedBlueprintLayout(
       regions.push({ ...region, id: prefix + region.id, rects: translateRegionRects(region.rects, offset) });
     }
   }
+  const regionAnnotations = resolveBlueprintLayoutRegions(layoutInstances).flatMap(({ instanceId, rects, labelAnchor }, index) => {
+    if (labelAnchor === null) return [];
+    const color = EMBED_LAYOUT_REGION_COLORS[index % EMBED_LAYOUT_REGION_COLORS.length]!;
+    const name = blueprints[index]!.name;
+    return [{ annotation: { id: instanceId, name, description: "", color, rects }, labelAnchor }];
+  });
+  signal.throwIfAborted();
   const bounds = resolveEmbedBlueprintBounds(layout, registry);
-  return { ...layout, regions, initialGridPoint: { x: bounds.x, y: bounds.y } };
+  const blueprint = { ...layout, regions, initialGridPoint: { x: bounds.x, y: bounds.y } };
+  return { blueprint, options, regionAnnotations };
+}
+
+export async function loadEmbedBlueprintLayout(
+  options: BlueprintEmbedRequestOptions,
+  registrySource: RegistryContract | Promise<RegistryContract>,
+  signal: AbortSignal,
+  onProgress?: (progress: EmbedBlueprintLoadProgress) => void | Promise<void>,
+): Promise<BlueprintDocument> {
+  return (await loadEmbedBlueprintScene(options, registrySource, signal, onProgress)).blueprint;
 }
 
 function rebaseEmbedBlueprint(blueprint: BlueprintDocument, baseId: string): BlueprintDocument {
@@ -281,18 +362,21 @@ function layoutEntryError(index: number, url: string | null, error: unknown): Er
   return embedError(code, `蓝图清单第 ${index + 1} 项${file}：${message}`);
 }
 
-async function fetchEmbedBlueprintJson(url: string, signal: AbortSignal): Promise<unknown> {
+async function fetchEmbedBlueprintJson(url: string, signal: AbortSignal, file = "蓝图"): Promise<{
+  json: unknown;
+  responseUrl: string;
+}> {
   signal.throwIfAborted();
   let response: Response;
   try {
     response = await fetch(url, { signal, credentials: "omit", mode: "cors" });
   } catch (error) {
     signal.throwIfAborted();
-    throw embedError("LOAD_FAILED", error instanceof Error ? `无法读取蓝图文件：${error.message}` : "无法读取蓝图文件。");
+    throw embedError("LOAD_FAILED", error instanceof Error ? `无法读取${file}文件：${error.message}` : `无法读取${file}文件。`);
   }
-  if (!response.ok) throw embedError("HTTP_ERROR", `蓝图加载失败（HTTP ${response.status}）。`);
+  if (!response.ok) throw embedError("HTTP_ERROR", `${file}加载失败（HTTP ${response.status}）。`);
   const reader = response.body?.getReader();
-  if (!reader) throw embedError("INVALID_BLUEPRINT", "蓝图响应为空。");
+  if (!reader) throw embedError("INVALID_BLUEPRINT", `${file}响应为空。`);
   const decoder = new TextDecoder();
   let bytes = 0;
   let text = "";
@@ -301,7 +385,7 @@ async function fetchEmbedBlueprintJson(url: string, signal: AbortSignal): Promis
       const chunk = await reader.read();
       if (chunk.done) break;
       bytes += chunk.value.byteLength;
-      if (bytes > EMBED_BLUEPRINT_MAX_BYTES) throw embedError("BLUEPRINT_TOO_LARGE", "蓝图文件不能超过 4 MiB。");
+      if (bytes > EMBED_BLUEPRINT_MAX_BYTES) throw embedError("BLUEPRINT_TOO_LARGE", `${file}文件不能超过 4 MiB。`);
       text += decoder.decode(chunk.value, { stream: true });
     }
     text += decoder.decode();
@@ -310,8 +394,8 @@ async function fetchEmbedBlueprintJson(url: string, signal: AbortSignal): Promis
     reader.releaseLock();
   }
   signal.throwIfAborted();
-  try { return JSON.parse(text) as unknown; }
-  catch { throw embedError("INVALID_JSON", "蓝图文件不是有效的 JSON。"); }
+  try { return { json: JSON.parse(text) as unknown, responseUrl: response.url || url }; }
+  catch { throw embedError("INVALID_JSON", `${file}文件不是有效的 JSON。`); }
 }
 
 export function decodeEmbedBlueprint(value: unknown): BlueprintDocument {

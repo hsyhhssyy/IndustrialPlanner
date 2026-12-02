@@ -153,6 +153,9 @@ export type BlueprintEmbedProgress = EmbedBlueprintLoadProgress | { stage: "warm
 export function BlueprintEmbedStatus({ error, progress }: { error?: string; progress?: BlueprintEmbedProgress }) {
   let stageText: string | undefined;
   switch (progress?.stage) {
+    case "manifest":
+      stageText = "正在读取蓝图清单…";
+      break;
     case "files":
       stageText = `正在读取蓝图文件（${progress.completed}/${progress.total}）`;
       break;

@@ -2,7 +2,9 @@ export {
   createEmbedWorldDocument,
   loadEmbedBlueprint,
   loadEmbedBlueprintLayout,
+  loadEmbedBlueprintScene,
   parseBlueprintEmbedOptions,
+  resolveBlueprintEmbedOptions,
   resolveEmbedBlueprintBounds,
   type EmbedBlueprintLoadProgress,
 } from "./blueprint-source";

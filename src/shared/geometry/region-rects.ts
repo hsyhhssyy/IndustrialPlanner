@@ -27,25 +27,39 @@ export function normalizeRegionRects(rects: readonly GridRect[]): GridRect[] {
     return [];
   }
 
-  const yBoundaries = Array.from(new Set(validRects.flatMap((rect) => [
-    rect.y,
-    rect.y + rect.height,
-  ]))).sort((left, right) => left - right);
+  // AI-REMOVED 2026-12-01:
+  // Reason: 逐条 Y 边界重扫所有矩形，在稀疏拼合区域中产生二次遍历。
+  // Trigger: ST3-RQ-012 自动生成大量不规则区域矩形。
+  // Evidence: 每条 Y 边界的 flatMap 都遍历所有 validRects。
+  // Replacement: sweepGridIntervals 以矩形端点维护活跃集合。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // const yBoundaries = Array.from(new Set(validRects.flatMap((rect) => [
+  //   rect.y,
+  //   rect.y + rect.height,
+  // ]))).sort((left, right) => left - right);
+  //
+  // for (let index = 0; index < yBoundaries.length - 1; index += 1) {
+  //   const top = yBoundaries[index];
+  //   const bottom = yBoundaries[index + 1];
+  //   if (top === undefined || bottom === undefined || bottom <= top) {
+  //     continue;
+  //   }
+  //
+  //   const intervals = mergeIntervals(validRects.flatMap((rect) => (
+  //     rect.y <= top && rect.y + rect.height >= bottom
+  //       ? [{ start: rect.x, end: rect.x + rect.width }]
+  //       : []
+  //   )));
+
   const result: GridRect[] = [];
   let activeRects = new Map<string, GridRect>();
-
-  for (let index = 0; index < yBoundaries.length - 1; index += 1) {
-    const top = yBoundaries[index];
-    const bottom = yBoundaries[index + 1];
-    if (top === undefined || bottom === undefined || bottom <= top) {
-      continue;
-    }
-
-    const intervals = mergeIntervals(validRects.flatMap((rect) => (
-      rect.y <= top && rect.y + rect.height >= bottom
-        ? [{ start: rect.x, end: rect.x + rect.width }]
-        : []
-    )));
+  for (const { start: top, end: bottom, active } of sweepGridIntervals(validRects, (rect) => ({
+    start: rect.y, end: rect.y + rect.height,
+  }))) {
+    const intervals = mergeIntervals(Array.from(active, (rect) => ({ start: rect.x, end: rect.x + rect.width })));
     const nextActiveRects = new Map<string, GridRect>();
 
     for (const interval of intervals) {
@@ -260,7 +274,7 @@ function resolveGridRectIntersectionArea(left: GridRect, right: GridRect): numbe
   return width * height;
 }
 
-function mergeIntervals(
+export function mergeIntervals(
   intervals: readonly { readonly start: number; readonly end: number }[],
 ): Array<{ start: number; end: number }> {
   const sorted = intervals.slice().sort((left, right) => (
@@ -279,6 +293,32 @@ function mergeIntervals(
   }
 
   return merged;
+}
+
+/** 扫描 start < end 的半开区间，active 仅在本次迭代内有效。 */
+export function* sweepGridIntervals<T>(
+  entries: readonly T[],
+  span: (entry: T) => { readonly start: number; readonly end: number },
+): Generator<{ readonly start: number; readonly end: number; readonly active: ReadonlySet<T> }> {
+  const edges = entries.flatMap((entry) => {
+    const { start, end } = span(entry);
+    return [
+      { coordinate: start, entry, add: true },
+      { coordinate: end, entry, add: false },
+    ];
+  }).sort((a, b) => a.coordinate - b.coordinate);
+  const active = new Set<T>();
+
+  for (let index = 0; index < edges.length; ) {
+    const start = edges[index]!.coordinate;
+    do {
+      const { entry, add } = edges[index++]!;
+      if (add) active.add(entry);
+      else active.delete(entry);
+    } while (edges[index]?.coordinate === start);
+    const end = edges[index]?.coordinate;
+    if (end !== undefined) yield { start, end, active };
+  }
 }
 
 function rotateRelativeGridRect(
@@ -332,21 +372,44 @@ function resolveBoundaryIntervals(
   const result: Array<{ axis: number; start: number; end: number }> = [];
 
   for (const [axis, edges] of edgeMap) {
-    const boundaries = Array.from(new Set(edges.flatMap((edge) => [edge.start, edge.end])))
-      .sort((left, right) => left - right);
-    for (let index = 0; index < boundaries.length - 1; index += 1) {
-      const start = boundaries[index];
-      const end = boundaries[index + 1];
-      if (start === undefined || end === undefined || start >= end) {
-        continue;
-      }
+    // AI-REMOVED 2026-12-01:
+    // Reason: 每个端点区间都重算所有同轴边的净计数，同排离散设备越多越慢。
+    // Trigger: ST3-RQ-012 自动生成大量稀疏色块。
+    // Evidence: 同轴边数与区间数同时随色块数量增长。
+    // Replacement: 同轴端点事件累积净计数，并保留每个端点的轮廓分段。
+    // Risk: Low
+    // Human Review: Required
+    //
+    // Original code:
+    // const boundaries = Array.from(new Set(edges.flatMap((edge) => [edge.start, edge.end])))
+    //   .sort((left, right) => left - right);
+    // for (let index = 0; index < boundaries.length - 1; index += 1) {
+    //   const start = boundaries[index];
+    //   const end = boundaries[index + 1];
+    //   if (start === undefined || end === undefined || start >= end) {
+    //     continue;
+    //   }
+    //
+    //   const sum = edges.reduce((total, edge) => (
+    //     edge.start <= start && edge.end >= end ? total + edge.delta : total
+    //   ), 0);
+    //   if (sum !== 0) {
+    //     result.push({ axis, start, end });
+    //   }
+    // }
 
-      const sum = edges.reduce((total, edge) => (
-        edge.start <= start && edge.end >= end ? total + edge.delta : total
-      ), 0);
-      if (sum !== 0) {
-        result.push({ axis, start, end });
-      }
+    const changes = new Map<number, number>();
+    for (const { start, end, delta } of edges) {
+      changes.set(start, (changes.get(start) ?? 0) + delta);
+      changes.set(end, (changes.get(end) ?? 0) - delta);
+    }
+
+    let count = 0;
+    let previous: number | undefined;
+    for (const boundary of [...changes.keys()].sort((a, b) => a - b)) {
+      if (previous !== undefined && count !== 0) result.push({ axis, start: previous, end: boundary });
+      count += changes.get(boundary)!;
+      previous = boundary;
     }
   }
 

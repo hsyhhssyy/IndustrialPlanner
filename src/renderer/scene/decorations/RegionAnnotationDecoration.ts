@@ -11,12 +11,14 @@ import { createRegionLabelStyle, resolveRegionLabelLayout, resolveRegionLabelTex
 import { Container, Graphics, Text } from "pixi.js";
 
 import type { RegionAnnotation } from "@/domain/document/region-annotation";
-import type { GridRect } from "@/domain/shared/grid";
+import type { ScenePresentation } from "@/domain/document/scene-view-input";
+import type { GridFloatPoint, GridRect } from "@/domain/shared/grid";
 import {
   createRegionOutlineSegments,
   // normalizeRegionRects 已移至共享标签布局。
   resolveRegionGridArea,
   // resolveRegionShapeSummary 已移至共享标签布局。
+  type RegionOutlineSegment,
 } from "@/shared/geometry/region-rects";
 import {
   resolveViewportPointFromWorldPoint,
@@ -33,11 +35,13 @@ const REGION_PREVIEW_FILL_ALPHA = 0.18;
 const REGION_OUTLINE_ALPHA = 0.82;
 const REGION_SELECTED_OUTLINE_ALPHA = 1;
 const REGION_LABEL_MARGIN = 8;
+const REGION_LAYOUT_LABEL_GAP = 4;
 
 interface DisplayRegion {
   readonly annotation: RegionAnnotation;
-  readonly kind: "persistent" | "draft" | "placement";
+  readonly kind: "persistent" | "draft" | "placement" | "layout";
   readonly highlighted: boolean;
+  readonly labelAnchor?: GridFloatPoint;
 }
 
 interface RegionLabelEntry {
@@ -47,17 +51,18 @@ interface RegionLabelEntry {
 
 export function createRegionAnnotationBackgroundDecoration(): DecorationLayer {
   const graphics = new Graphics({ roundPixels: true });
-  const shouldRedraw = createDecorationRedrawGuard();
+  const shouldRedraw = createRegionRedrawGuard();
 
   return {
     container: graphics,
     sync(ctx) {
       const regions = resolveDisplayRegions(ctx);
-      const redraw = shouldRedraw(resolveRegionDrawingInputs(ctx, regions));
+      const layoutRegions = ctx.renderHost.input.presentation.getSnapshot()?.regionAnnotations;
+      const redraw = shouldRedraw(ctx, regions, layoutRegions);
       ctx.profiler?.count("regionBackground.redraws", redraw ? 1 : 0);
       if (!redraw) return;
       graphics.clear();
-      for (const region of regions) {
+      for (const region of [...resolveLayoutDisplayRegions(layoutRegions), ...regions]) {
         const color = parseRegionColor(region.annotation.color);
         for (const rect of region.annotation.rects) {
           const layout = resolveRegionRectLayout(ctx, rect);
@@ -68,7 +73,7 @@ export function createRegionAnnotationBackgroundDecoration(): DecorationLayer {
             .rect(layout.left, layout.top, layout.width, layout.height)
             .fill({
               color,
-              alpha: region.kind === "persistent" ? REGION_FILL_ALPHA : REGION_PREVIEW_FILL_ALPHA,
+              alpha: region.kind === "persistent" || region.kind === "layout" ? REGION_FILL_ALPHA : REGION_PREVIEW_FILL_ALPHA,
             });
         }
       }
@@ -81,9 +86,10 @@ export function createRegionAnnotationBackgroundDecoration(): DecorationLayer {
 
 export function createRegionAnnotationOverlayDecoration(): DecorationLayer {
   const container = new Container();
-  const shouldRedraw = createDecorationRedrawGuard();
+  const shouldRedraw = createRegionRedrawGuard();
   const outline = new Graphics({ roundPixels: true });
   const marquee = new Graphics({ roundPixels: true });
+  const layoutOutlines = new WeakMap<RegionAnnotation, readonly RegionOutlineSegment[]>();
   let marqueeLabel: Text | null = null;
   const labels = new Map<string, RegionLabelEntry>();
   container.addChild(outline, marquee);
@@ -92,15 +98,21 @@ export function createRegionAnnotationOverlayDecoration(): DecorationLayer {
     container,
     sync(ctx) {
       const regions = resolveDisplayRegions(ctx);
-      const redraw = shouldRedraw(resolveRegionDrawingInputs(ctx, regions));
+      const layoutRegions = ctx.renderHost.input.presentation.getSnapshot()?.regionAnnotations;
+      const redraw = shouldRedraw(ctx, regions, layoutRegions);
       ctx.profiler?.count("regionOverlay.redraws", redraw ? 1 : 0);
       if (!redraw) return;
       outline.clear();
       marquee.clear();
       const activeLabelKeys = new Set<string>();
 
-      for (const region of regions) {
-        drawRegionOutline({ ctx, graphics: outline, region });
+      for (const region of [...resolveLayoutDisplayRegions(layoutRegions), ...regions]) {
+        let segments = region.kind === "layout" ? layoutOutlines.get(region.annotation) : undefined;
+        if (segments === undefined) {
+          segments = createRegionOutlineSegments(region.annotation.rects);
+          if (region.kind === "layout") layoutOutlines.set(region.annotation, segments);
+        }
+        drawRegionOutline({ ctx, graphics: outline, region, segments });
         const labelKey = `${region.kind}:${region.annotation.id}`;
         const label = resolveRegionLabel({
           container,
@@ -134,6 +146,17 @@ export function createRegionAnnotationOverlayDecoration(): DecorationLayer {
       labels.clear();
       container.destroy({ children: true });
     },
+  };
+}
+
+function createRegionRedrawGuard() {
+  const shouldRedraw = createDecorationRedrawGuard();
+  let previousLayoutRegions: ScenePresentation["regionAnnotations"];
+  return (ctx: DecorationSyncContext, regions: readonly DisplayRegion[], layoutRegions: ScenePresentation["regionAnnotations"]) => {
+    const drawingChanged = shouldRedraw(resolveRegionDrawingInputs(ctx, regions));
+    const layoutChanged = previousLayoutRegions !== layoutRegions;
+    previousLayoutRegions = layoutRegions;
+    return drawingChanged || layoutChanged;
   };
 }
 
@@ -191,13 +214,20 @@ function resolveDisplayRegions(ctx: DecorationSyncContext): DisplayRegion[] {
   return [...persistent, ...placement, ...draft];
 }
 
+function resolveLayoutDisplayRegions(regions: ScenePresentation["regionAnnotations"]): DisplayRegion[] {
+  return regions?.map(({ annotation, labelAnchor }) => ({
+    annotation, labelAnchor, kind: "layout", highlighted: false,
+  })) ?? [];
+}
+
 function drawRegionOutline(options: {
   readonly ctx: DecorationSyncContext;
   readonly graphics: Graphics;
   readonly region: DisplayRegion;
+  readonly segments: readonly RegionOutlineSegment[];
 }): void {
   const color = parseRegionColor(options.region.annotation.color);
-  for (const segment of createRegionOutlineSegments(options.region.annotation.rects)) {
+  for (const segment of options.segments) {
     const start = resolveRegionPoint(options.ctx, segment.x1, segment.y1);
     const end = resolveRegionPoint(options.ctx, segment.x2, segment.y2);
     options.graphics.moveTo(start.x, start.y).lineTo(end.x, end.y);
@@ -297,10 +327,18 @@ function syncRegionLabel(options: {
 //   );
   options.label.text = resolveRegionLabelText(
     options.region.annotation,
-    options.region.highlighted || options.region.kind !== "persistent",
+    options.region.highlighted || options.region.kind === "draft" || options.region.kind === "placement",
     options.ctx.renderHost.input.presentation.getSnapshot()?.settings?.locale === "en-US" ? "cells" : "格",
   );
   options.label.style = createRegionLabelStyle(parseRegionColor(options.region.annotation.color));
+  const anchor = options.region.labelAnchor;
+  if (anchor !== undefined) {
+    const point = resolveRegionPoint(options.ctx, anchor.x, anchor.y);
+    options.label.x = point.x;
+    options.label.y = point.y - REGION_LAYOUT_LABEL_GAP - options.label.height / 2;
+    options.label.visible = true;
+    return;
+  }
   const layout = resolveRegionLabelLayout({
     rects: options.region.annotation.rects,
     viewportBounds: options.ctx.viewportBounds,

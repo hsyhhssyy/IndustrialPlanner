@@ -2,8 +2,10 @@ import type { AppSettings, ActiveTool, ToolInfo } from "../app/types/app-types";
 import type { AppTheme } from "../app/types/theme";
 import type { ScreenProfile } from "../app/types/screen-profile";
 import type { EditorViewContract } from "../editor/editor-view-contract";
+import type { GridFloatPoint } from "../shared/grid";
 import type { SimulationContract } from "../simulation/simulation-contract";
 import type { SceneSnapshotSource } from "../shared/scene-snapshot";
+import type { RegionAnnotation } from "./region-annotation";
 import type { SceneSource } from "./scene-source";
 
 export type ScenePresentationSettings = Pick<AppSettings,
@@ -22,6 +24,8 @@ export interface ScenePresentation {
   readonly moveKind: "ordinary" | "batch" | null;
   readonly toolInfo: ToolInfo;
   readonly showBaseBoundary: boolean;
+  /** 只读场景的会话标注，在区域锚点上方展示名称。 */
+  readonly regionAnnotations?: readonly { readonly annotation: RegionAnnotation; readonly labelAnchor: GridFloatPoint }[];
   /** 附属实体查看焦点；只影响高亮与 Inspector，不进入 Editor 选区。 */
   readonly attachmentFocus: SceneAttachmentReference | null;
 }
