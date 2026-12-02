@@ -37,6 +37,7 @@ export interface PlannerFailureSummary {
 export interface PlannerAttemptSummary {
   layoutChecks: number;
   feasibleLayouts: number;
+  /** 历史批次指标，包含成功补电重布，继续用于任务汇总和调度反馈。 */
   fullyRoutedAttempts: number;
   rejections: Partial<Record<"routing" | "power" | "supply" | "circulation", number>>;
   rejectionDetails: Partial<Record<"routing" | "power" | "supply" | "circulation", string>>;

@@ -13,6 +13,7 @@ import type { PlannerRoutingBottleneck } from "./routing-bottleneck";
 import type { PlannerSearchProfile } from "./search-profile";
 import { plannerRandomStep } from "./search-random";
 import type { PlannerSearchSeed } from "./search-seed";
+import { startPlannerRouting } from "./search-diagnostics";
 import type { PlannerSearchStatistics } from "./search-types";
 import { yieldPlannerTask } from "./yield-task";
 
@@ -390,7 +391,8 @@ export class PartitionLayoutSearch {
     const history = new Map<string, number>();
     let best: RoutedLayout | undefined;
     for (let attempt = 0; attempt < attempts; attempt++) {
-      checkBudget(); this.statistics.routingAttempts++;
+      checkBudget();
+      const finishRouting = startPlannerRouting(this.statistics, network === this.network ? "partitionGlobal" : "partitionModule");
       const router = new PlannerRouter(this.registry, network.nodes.map(node => node.entity), [...wires.flatMap(wire => [wire.source, wire.target]), ...ports],
         { minimumX: 0, minimumY: 0, maximumX: outline.width - 1, maximumY: outline.height - 1, escapeLength: 0, history });
       const failed: number[] = [];
@@ -407,6 +409,7 @@ export class PartitionLayoutSearch {
           if (!continueAfterFailure) { failed.push(...order.slice(at + 1)); break; }
         }
       }
+      finishRouting(failed.length ? "blocked" : "fullyRouted");
       const result = { failed, cells: router.routes.reduce((sum, route) => sum + route.cells.length, 0), routes: router.routes };
       if (network === this.network) this.statistics.bestRoutedWireCount = Math.max(this.statistics.bestRoutedWireCount ?? 0, wires.length - failed.length);
       if (!best || failed.length < best.failed.length || failed.length === best.failed.length && result.cells < best.cells) best = result;

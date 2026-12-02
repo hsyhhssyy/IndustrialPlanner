@@ -58,7 +58,7 @@ import { resolvePlannerAttempt } from "./search-portfolio";
 import { type PlannerOutline, PLANNER_MAX_SIDE, assertPlannerOutline, initialPlannerOutline, continuationOutline, fixedOutlineMinimum, positionedPlannerOutlines } from "./search-outline";
 import { assertPlannerCandidateBounds } from "./verification";
 import { PlannerBoundary } from "./boundary";
-import { createPlannerDiagnostics } from "./search-diagnostics";
+import { combinePlannerRouting, createPlannerDiagnostics, startPlannerRouting } from "./search-diagnostics";
 import type { PlannerSearchSession, PlannerSearchSessions } from "./search-sessions";
 import { createBlueprintCandidate } from "./blueprint-candidate";
 // AI-REMOVED 2026-10-10:
@@ -146,6 +146,7 @@ export async function createPlannerCandidate(
     rebuildCompleted: (first.rebuildCompleted ?? 0) + (last.rebuildCompleted ?? 0),
     rebuildImprovements: (first.rebuildImprovements ?? 0) + (last.rebuildImprovements ?? 0),
     strategy: "compact", routingAttempts: first.routingAttempts + last.routingAttempts,
+    routingByScope: combinePlannerRouting(first, last),
     supplyTopologyAttempts: (first.supplyTopologyAttempts ?? 0) + (last.supplyTopologyAttempts ?? 0),
     summary: first.summary && last.summary ? { ...last.summary,
       layoutChecks: first.summary.layoutChecks + last.summary.layoutChecks,
@@ -893,7 +894,7 @@ async function createPlannerAttempt(
           const freedom = wires.map(wire => candidateRouter.estimateEndpointFreedom(wire.source, wire.target));
           order.sort((a, b) => freedom[a]! - freedom[b]! || lengths[a]! - lengths[b]!);
         }
-        statistics.routingAttempts++;
+        const finishRouting = startPlannerRouting(statistics, "candidate");
         travelSeconds.length = 0;
         let routedWireCount = 0;
         let rejectionPhase: "routing" | "power" | "supply" = "routing";
@@ -917,8 +918,11 @@ async function createPlannerAttempt(
               statistics.bestRoutedWireCount = Math.max(statistics.bestRoutedWireCount!, routedWireCount);
               travelSeconds[index] = (length + 1) * 60 / transportCapacity(wire.source.kind);
             }
+            finishRouting("fullyRouted");
           } catch (error) {
-            if (!(error instanceof PlannerCandidateError) || retry !== 0 || !candidateRouter.conflicts.size) throw error;
+            if (!(error instanceof PlannerCandidateError)) throw error;
+            finishRouting("blocked");
+            if (retry !== 0 || !candidateRouter.conflicts.size) throw error;
             // 小网也可按已证割尝试等量换配；没有合法换配时仍走原有的有界拆线。
             // AI-CORRECTION 2026-11-30：大网证书可直接回到布局，小网先保留已支持的路由协商。
             // Original code: if (wires.length >= 24) {
@@ -960,10 +964,19 @@ async function createPlannerAttempt(
                 bottleneck = undefined;
               }
             }
-            const repair = await negotiatePlannerRoutes(wires, order, candidateRouter, blockedIndex, penalties => {
-              statistics.routingAttempts++;
-              return makeRouter(penalties);
-            }, checkBudget, index => update("routing", `正在重新连接物流 ${index + 1}/${wires.length}`));
+            // AI-CORRECTION 2026-12-03：协商扫线在自身路径计入总数和实际布通结果。
+            // AI-REMOVED 2026-12-03:
+            // Reason: 创建路由器的回调只知道开始，无法对账扫线结果。
+            // Trigger: R11 诊断中的协商布线没有结果分项。
+            // Evidence: 复跑样本中 7 次扫线仅计入总数。
+            // Replacement: network-routing-repair.ts 每轮统一记录。Risk: Low。Human Review: Required。
+            // Original code:
+            // const repair = await negotiatePlannerRoutes(wires, order, candidateRouter, blockedIndex, penalties => {
+            //   statistics.routingAttempts++;
+            //   return makeRouter(penalties);
+            // }, checkBudget, index => update("routing", `正在重新连接物流 ${index + 1}/${wires.length}`));
+            const repair = await negotiatePlannerRoutes(wires, order, candidateRouter, blockedIndex, makeRouter, checkBudget,
+              index => update("routing", `正在重新连接物流 ${index + 1}/${wires.length}`), statistics);
             statistics.bestRoutedWireCount = Math.max(statistics.bestRoutedWireCount!, repair.router.routes.length);
             if (repair.failure) {
               bestPartial = { router: repair.router, index: repair.failure.index };
@@ -1014,7 +1027,8 @@ async function createPlannerAttempt(
         } catch (error) {
           if (!(error instanceof PlannerCandidateError)) throw error;
           failure = error.message;
-          reject(rejectionPhase, failure);
+          // 协商后已记录的供电或回流拒绝只归账一次；首轮错误仍用于布线反馈。
+          if (!repairedPrefix || rejectionPhase !== "routing") reject(rejectionPhase, failure);
           if (repairedPrefix) {
             candidateRouter = repairedPrefix.router;
             blockedIndex = repairedPrefix.index;

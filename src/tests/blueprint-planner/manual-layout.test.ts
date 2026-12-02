@@ -13,6 +13,7 @@ import { resolveSearchProfile } from "@/blueprint-planner/search-profile";
 import { CompactLayoutSearch } from "@/blueprint-planner/compact-layout";
 import { capturePlannerSeed, restorePlannerSeed } from "@/blueprint-planner/search-seed";
 import { wireProductionNetwork } from "@/blueprint-planner/wiring";
+import { PlannerRouter } from "@/blueprint-planner/router";
 import { assertManualTopology } from "@/blueprint-planner/manual-verification";
 import input from "./fixtures/environment-supply.json";
 import separator from "./fixtures/separator-core.json";
@@ -196,7 +197,7 @@ describe("人工设备约束", () => {
     expect(wires.filter(wire => wire.target.entityId === "sink-0").reduce((sum, wire) => sum + wire.perMinute, 0)).toBe(60);
     expect(nodes.slice(0, 5).map(node => ({ position: node.entity.position, rotation: node.entity.rotation }))).toEqual(poses);
   });
-  it("固定相邻普通设备的端口重配保留物流格，不选择被对方占用的伪直连端口", async () => {
+  it("固定相邻普通设备能绕开被占端口并铺设实际传送带", async () => {
     const original = structuredClone(touchingDevices) as BlueprintPlannerRequest;
     // 草稿北侧仓库口面向布局底边；整组转180度，保留全部相邻关系及物流格。
     // AI-CORRECTION 2026-11-21：boundary为readonly，构造完整新请求，不直接赋值。
@@ -204,7 +205,8 @@ describe("人工设备约束", () => {
     const current: BlueprintPlannerRequest = { ...original, manualLayout: { ...original.manualLayout!,
       boundary: { ...original.manualLayout!.boundary, rotation: 180 } } };
     const network = createManualProductionNetwork(registry, current);
-    configureManualFrame(registry, network, { width: 41, height: 24 }, 0);
+    const outline = { width: 41, height: 24 };
+    configureManualFrame(registry, network, outline, 0);
     const placement = new PlannerPlacement(registry, 70, 1, 1, 1, 1);
     await prepareProductionDevices(registry, network, placement, 0, resolveSearchProfile(), { strategy: "compact" }, () => {});
     stabilizeManualNodes(registry, network, current.manualLayout!.preparation);
@@ -212,16 +214,37 @@ describe("人工设备约束", () => {
     placement.remove([...placement.placed]); placement.reserve(network.nodes);
     const wires = await wireProductionNetwork(registry, network, placement, () => {}, true);
     const target = "manual-retained-eda-output-18";
-    const wire = wires.find(wire => wire.target.entityId === target)!;
-    expect(wire).toBeDefined();
+    // 保留原产线的全部设备及占地，单独验证引发回归的逻辑连接。
+    const delivery = wires.filter(wire => wire.target.entityId === target);
+    expect(delivery).toHaveLength(1);
     const fixed = network.nodes.filter(node => node.manualPlacement);
     const poses = fixed.map(node => ({ position: { ...node.entity.position }, rotation: node.entity.rotation }));
-    const statistics = { seed: 1, evaluationLimit: 0, evaluations: 0, acceptedMoves: 0, routingAttempts: 0,
-      initialWireLength: 0, finalWireLength: 0, outline: { width: 41, height: 24 }, strategy: "compact" as const };
-    const search = new CompactLayoutSearch(registry, network, wires, statistics);
+    const statistics = { seed: 1, evaluationLimit: 100, evaluations: 0, acceptedMoves: 0, routingAttempts: 0,
+      initialWireLength: 0, finalWireLength: 0, outline, strategy: "compact" as const };
+    const search = new CompactLayoutSearch(registry, network, delivery, statistics);
+    expect(await search.advance(statistics.evaluationLimit, () => {})).toBe(true);
     search.applyBest();
-    expect(search.inspectProposal().issues.filter(issue => issue.kind === "port-blocked"
-      && issue.entityIds.includes(wire.source.entityId) && issue.entityIds.includes(target))).toEqual([]);
+    // AI-REMOVED 2026-12-02:
+    // Reason: 无端口违例不能证明设备间能实际铺设传送带。
+    // Trigger: 将相邻设备端口回归改为检查可交付的物理连接。
+    // Evidence: 原夹具两端的面向端口分别被对方占用，备用端口能实际连通。
+    // Replacement: 下方使用 PlannerRouter 铺设并验证传送带的起讫格。
+    // Risk: 单线场景只检验该连接，不检验全网同时布通。
+    // Human Review: Required
+    //
+    // Original code:
+    // expect(search.inspectProposal().issues.filter(issue => issue.kind === "port-blocked"
+    //   && issue.entityIds.includes(wire.source.entityId) && issue.entityIds.includes(target))).toEqual([]);
+
+    const wire = delivery[0]!;
+    const router = new PlannerRouter(registry, network.nodes.map(node => node.entity), [wire.source, wire.target],
+      { minimumX: 0, minimumY: 0, maximumX: outline.width - 1, maximumY: outline.height - 1, escapeLength: 0 });
+    expect(await router.connect(wire.source, wire.target, () => {}, wire.minimumCells)).toBeGreaterThan(0);
+    expect(router.routes).toHaveLength(1);
+    const route = router.routes[0]!;
+    expect(route.cells[0]).toEqual(wire.source.outside);
+    expect(route.cells.at(-1)).toEqual(wire.target.outside);
+    expect(router.entities.length).toBeGreaterThan(0);
     expect(fixed.map(node => ({ position: node.entity.position, rotation: node.entity.rotation }))).toEqual(poses);
   });
   it.each([false, true])("首次准备按固定位置分配相邻供货口，不依赖同配方实例的编号顺序（交换=%s）", async exchange => {

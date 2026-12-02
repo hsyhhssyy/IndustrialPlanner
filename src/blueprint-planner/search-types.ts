@@ -59,10 +59,21 @@ export interface PlannerLayoutIssue {
 
 export type PlannerDiagnosticPhase = "setup" | "layout" | "routing" | "power" | "supply" | "finalization";
 
+/** candidate 只计本次候选的初始布线，后续恢复路径分开计。 */
+export type PlannerRoutingScope = "candidate" | "negotiation" | "powerRepair" | "converter" | "partitionModule" | "partitionGlobal";
+
+export interface PlannerRoutingCounts {
+  attempts: number;
+  fullyRouted: number;
+  blocked: number;
+  interrupted: number;
+}
+
 export interface PlannerSearchDiagnostics {
   readonly timingsMs: Record<PlannerDiagnosticPhase, number>;
   layoutChecks: number;
   feasibleLayouts: number;
+  /** 历史批次指标，包含成功补电重布；与原任务和调度反馈的批次摘要保持同口径。 */
   fullyRoutedAttempts: number;
   readonly rejectionCounts: Record<"routing" | "power" | "supply" | "circulation", number>;
   readonly rejections: Array<{ phase: "routing" | "power" | "supply" | "circulation"; reason: string;
@@ -110,6 +121,8 @@ export interface PlannerSearchStatistics {
   gpuFeasibleLayouts?: number;
   acceptedMoves: number;
   routingAttempts: number;
+  /** 各类实际布线的结果。旧任务没有此分项，仍保留原总数。 */
+  routingByScope?: Partial<Record<PlannerRoutingScope, PlannerRoutingCounts>>;
   /** 在固定主体摆位下重建并尝试的供料关系数量，已计入 evaluations。 */
   supplyTopologyAttempts?: number;
   lastSupplyTopologyFailure?: string;

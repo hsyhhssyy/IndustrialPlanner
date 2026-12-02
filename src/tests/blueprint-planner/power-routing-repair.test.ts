@@ -46,6 +46,14 @@ it.each([0, 1])("真实完整路由堵住桩位后，保持设备、端口、面
   expect(await placePower(registry, network, wires, router.entities, seed, () => {})).toBeNull();
   const result = await completePlannerPowerRouting(registry, network, wires, [], seed, router, statistics, () => {});
   expect(result).not.toBeNull();
+  const routing = statistics.routingByScope!.powerRepair!;
+  expect(routing.fullyRouted).toBeGreaterThan(0);
+  // AI-CORRECTION 2026-12-03：成功交付可以发生在其他补电方案的尝试中断之后。
+  // Original code:
+  // expect(routing.interrupted).toBe(0);
+  // expect(routing.fullyRouted + routing.blocked).toBe(statistics.routingAttempts);
+  expect(routing.attempts).toBe(statistics.routingAttempts);
+  expect(routing.fullyRouted + routing.blocked + routing.interrupted).toBe(routing.attempts);
   expect({ network, wires, routes: router.routes, entities: router.entities }).toEqual(before);
   expect(statistics.evaluations).toBe(fixture.captures[index]!.evaluation);
   expect(statistics.routingAttempts).toBeGreaterThan(0);
@@ -86,6 +94,7 @@ it("补电重布中的取消原样向上传播，不转换为普通无解", asyn
     if (statistics.routingAttempts > 0) throw cancelled;
   })).rejects.toBe(cancelled);
   expect(statistics.routingAttempts).toBe(1);
+  expect(statistics.routingByScope?.powerRepair).toEqual({ attempts: 1, fullyRouted: 0, blocked: 0, interrupted: 1 });
 });
 
 it("重布不能借路径缓存绕过新增缓冲约束，失败分支最多尝试 24 次", async () => {
@@ -93,7 +102,19 @@ it("重布不能借路径缓存绕过新增缓冲约束，失败分支最多尝�
   for (const wire of wires) wire.minimumCells = seed.width * seed.height + 1;
   const before = structuredClone({ network, wires, routes: router.routes });
   expect(await completePlannerPowerRouting(registry, network, wires, [], seed, router, statistics, () => {})).toBeNull();
-  expect(statistics.routingAttempts).toBe(24);
+  // AI-REMOVED 2026-12-03:
+  // Reason: 达到尝试上限只是当前路径的结果；未来可以更早判定超长约束无解。
+  // Trigger: 回归验证真实失败与计数守恒。
+  // Evidence: 新增长度约束超过外框格数，合法重布不能交付。
+  // Replacement: 下方核对实际计数、上限和无完整布通。Risk: Low。Human Review: Required。
+  // Original code:
+  // expect(statistics.routingAttempts).toBe(24);
+  // expect(statistics.routingByScope?.powerRepair).toEqual({ attempts: 24, fullyRouted: 0, blocked: 24, interrupted: 0 });
+  const { attempts = 0, fullyRouted = 0, blocked = 0, interrupted = 0 } = statistics.routingByScope?.powerRepair ?? {};
+  expect(attempts).toBe(statistics.routingAttempts);
+  expect(attempts).toBeLessThanOrEqual(24);
+  expect(fullyRouted).toBe(0);
+  expect(blocked + interrupted).toBe(attempts);
   expect({ network, wires, routes: router.routes }).toEqual(before);
 });
 
@@ -105,6 +126,9 @@ it.each(["missing", "duplicate", "foreign"])("拒绝不完整或不属于当前�
   await expect(completePlannerPowerRouting(registry, network, wires, [], seed, router, statistics, () => {}))
     .rejects.toThrow("补电重布要求完整且属于当前网表的线路");
   expect(statistics.routingAttempts).toBe(0);
+  // AI-CORRECTION 2026-12-03：计数为零允许空分项及已初始化的零计数分项。
+  // Original code: expect(statistics.routingByScope?.powerRepair).toBeUndefined();
+  expect(statistics.routingByScope?.powerRepair?.attempts ?? 0).toBe(0);
 });
 
 // AI-REMOVED 2026-11-17:

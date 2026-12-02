@@ -1517,10 +1517,13 @@ export class CompactLayoutSearch {
             && other.outside.x === own.cell.x && other.outside.y === own.cell.y
             && (this.logistics[edge.source]! || this.logistics[edge.target]!);
           // 2026-11-30：非直连的两端都需要出入口空间，重配一端可能使对端失去原先合法的贴面直连。
-          const blocked = !direct && (isOccupied(own.outside.x, own.outside.y, own.kind)
-            || isOccupied(other.outside.x, other.outside.y, other.kind));
+          // 2026-12-02：分别计算两个受阻端，让逐端重配能先解除一侧阻塞。
+          // AI-CORRECTION 2026-12-02：出端重配先解除源端阻塞；源端仍受阻时，入端不为仍不可通的线路额外换口。
+          const blockedEndpoints = direct ? 0 : Number(isOccupied(own.outside.x, own.outside.y, own.kind))
+            + Number(isOccupied(other.outside.x, other.outside.y, other.kind));
+          const blocked = junction.source ? blockedEndpoints : Number(blockedEndpoints > 0);
           const length = Math.abs(own.outside.x - other.outside.x) + Math.abs(own.outside.y - other.outside.y);
-          costs[offset * junction.keys.length + index] = (blocked ? 1000 : 0) + Math.max(length, edge.minimumCells - 1)
+          costs[offset * junction.keys.length + index] = blocked * 1000 + Math.max(length, edge.minimumCells - 1)
             + Math.max(0, edge.minimumCells - length - 1) * 50
             + (this.portPenalties.get(junction.edges[offset]! * 2 + Number(junction.source))?.get(junction.keys[index]!) ?? 0);
         }

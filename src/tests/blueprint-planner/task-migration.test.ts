@@ -498,6 +498,39 @@ it("新版本自由旧r等价：真实首解保存后只改草稿旧方向，see
     host.actions.continuePlanning(id, 20_000, 1, false); await host.whenSettled();
     const first = parsePlannerTaskFile(host.queries.exportTask(id), session.workspace.registry);
     expect(first.checkpoint.best).not.toBeNull(); expect(first.checkpoint.result).not.toBeNull();
+
+    // 以真实已验收任务构造 v40 存档，保留其分片记录并标记只应属于旧算法的种子访次。
+    const old = JSON.parse(JSON.stringify(first)) as typeof first;
+    const v40 = "hierarchical-module-routing-40-unified-placement";
+    Object.assign(old, { algorithmVersion: v40 });
+    const oldBest = old.checkpoint.best!;
+    expect(oldBest.candidate.seed!.routes.length).toBeGreaterThan(0);
+    Object.assign(oldBest.candidate.seed!, { unitKey: "v40-combination", groupPoseVisit: 7 });
+    const oldParallel = old.checkpoint.parallel!;
+    expect(oldParallel.dimensionSchedule).toBeDefined();
+    let verifications = 0;
+    const migrated = await restorePlannerTaskFile(old, session.workspace.registry, execution => {
+      verifications++;
+      return session.simulation.actions.runBlueprint(execution);
+    });
+    const migratedBest = migrated.checkpoint.best!;
+    expect(verifications).toBe(1);
+    expect(migrated.algorithmVersion).toBe(PLANNER_ALGORITHM_VERSION);
+    expect(migratedBest.candidate.execution.blueprint.entities).toEqual(oldBest.candidate.execution.blueprint.entities);
+    expect(migratedBest.candidate.manualTransform).toEqual(oldBest.candidate.manualTransform);
+    expect(migratedBest.report.status).toBe("completed");
+    expect(migratedBest.candidate.seed!.routes).toEqual([]);
+    expect(migratedBest.candidate.seed!.unitKey).toBeUndefined();
+    expect(migratedBest.candidate.seed!.groupPoseVisit).toBeUndefined();
+    expect(migrated.checkpoint.branches).toBeUndefined();
+    expect(migrated.checkpoint.parallel?.dimensionSchedule).toBeUndefined();
+    expect(migrated.checkpoint.parallel?.ownedShards).toEqual(oldParallel.ownedShards);
+    expect(migrated.checkpoint.parallel?.shards.map(shard => shard.evaluations)).toEqual(oldParallel.shards.map(shard => shard.evaluations));
+    expect(migrated.checkpoint.parallel?.shards.every(shard => Object.keys(shard.shapeVisits).length === 0)).toBe(true);
+    expect(migrated.checkpoint.unspentEvaluations).toBe(old.checkpoint.unspentEvaluations);
+    expect(migrated.progress.evaluatedProposals).toBe(old.progress.evaluatedProposals);
+    expect(migrated.progress.areaHistory).toEqual(old.progress.areaHistory);
+
     const nextRequest = { ...first.request, options: { ...first.request.options, stopAfterFirstSolution: false },
       manualLayout: { ...first.request.manualLayout!, boundary: { ...first.request.manualLayout!.boundary, rotation: 270 as const } } };
     expect(plannerRequestKey(nextRequest)).toBe(plannerRequestKey(first.request));

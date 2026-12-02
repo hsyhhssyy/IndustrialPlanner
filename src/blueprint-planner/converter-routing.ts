@@ -7,6 +7,7 @@ import { prepareConverterStartups } from "./support";
 import { wireProductionNetwork } from "./wiring";
 import { PlannerRouter } from "./router";
 import type { PlannerRoutingBackend } from "./routing-backend";
+import { startPlannerRouting } from "./search-diagnostics";
 import type { PlannerSearchStatistics } from "./search-types";
 import { getPlannerPorts, transportCapacity, ROTATIONS } from "./geometry";
 import { auditPlannerSupply } from "./supply-audit";
@@ -171,7 +172,9 @@ export async function routeConverterAlternatives(registry: RegistryContract, net
       const orderWires = () => [...candidate.wires].sort((a, b) => Number(Boolean(cachedRoute(b))) - Number(Boolean(cachedRoute(a))) || distance(a) - distance(b));
       let order = orderWires();
       for (let retry = 0; retry < 12; retry++) {
-        checkBudget(); statistics.routingAttempts++;
+        checkBudget();
+        const finishRouting = startPlannerRouting(statistics, "converter");
+        let fullyRouted = false;
         const router = new PlannerRouter(registry, [...candidate.network.nodes.map(node => node.entity), ...fixtures],
           candidate.wires.flatMap(wire => [wire.source, wire.target]), { minimumX: 0, minimumY: 0,
             maximumX: statistics.outline.width - 1, maximumY: statistics.outline.height - 1, escapeLength: 0 }, routing);
@@ -184,6 +187,8 @@ export async function routeConverterAlternatives(registry: RegistryContract, net
               await router.connect(wire.source, wire.target, checkBudget, wire.minimumCells);
             }
           }
+          finishRouting("fullyRouted");
+          fullyRouted = true;
           for (const node of network.nodes.filter(node => fixed.has(node.entity.id))) {
             const current = candidate.network.nodes.find(entry => entry.entity.id === node.entity.id)!;
             if (current.entity.position.x !== node.entity.position.x || current.entity.position.y !== node.entity.position.y
@@ -199,6 +204,7 @@ export async function routeConverterAlternatives(registry: RegistryContract, net
           break;
         } catch (error) {
           if (!(error instanceof PlannerCandidateError)) throw error;
+          if (!fullyRouted) finishRouting("blocked");
           statistics.lastSupplyTopologyFailure = error.message;
           // AI-REMOVED 2026-10-09:
           // Reason: 全量构造新物流摆位在稀疏五机图中耗尽局部预算。

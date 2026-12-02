@@ -1,5 +1,7 @@
 import { PlannerCandidateError, type PlannerWire } from "./model";
 import type { PlannerRouter } from "./router";
+import { startPlannerRouting } from "./search-diagnostics";
+import type { PlannerSearchStatistics } from "./search-types";
 
 interface RoutingFailure {
   readonly index: number;
@@ -23,6 +25,7 @@ export async function negotiatePlannerRoutes(
   makeRouter: (history: ReadonlyMap<string, number>) => PlannerRouter,
   checkBudget: () => void,
   reportWire: (index: number) => void,
+  statistics?: PlannerSearchStatistics,
 ): Promise<{ readonly router: PlannerRouter; readonly failure?: RoutingFailure }> {
   const history = new Map<string, number>();
   const indexByRoute = new Map(wires.map((wire, index) => [plannerWireRouteId(wire), index]));
@@ -43,6 +46,7 @@ export async function negotiatePlannerRoutes(
   let sweepsWithoutProgress = 0;
   for (let sweep = 0; sweep < 6 && remaining > 0; sweep++) {
     checkBudget();
+    const finishRouting = statistics && startPlannerRouting(statistics, "negotiation");
     const router = makeRouter(history);
     const replayed = new Set<number>();
     for (const route of retained.routes) {
@@ -72,8 +76,13 @@ export async function negotiatePlannerRoutes(
         staticallyBlocked ||= blocked.blockers.size === 0;
       }
     }
-    if (router.routes.length === wires.length) return { router };
+    const routed = router.routes.length === wires.length;
+    if (routed) {
+      finishRouting?.("fullyRouted");
+      return { router };
+    }
     if (!failure) break;
+    finishRouting?.("blocked");
     if (router.routes.length > best.router.routes.length) {
       best = { router, failure };
       sweepsWithoutProgress = 0;

@@ -5,6 +5,7 @@ import { PlannerCandidateError, type PlannerNetwork, type PlannerNode, type Plan
 import { createPlainNode } from "./placement";
 import { PlannerRouter } from "./router";
 import type { PlannerRoutingBackend } from "./routing-backend";
+import { startPlannerRouting } from "./search-diagnostics";
 import type { PlannerSearchStatistics } from "./search-types";
 import { placePower } from "./support";
 
@@ -68,7 +69,9 @@ export async function completePlannerPowerRouting(registry: RegistryContract, ne
     const choices = sites.filter(site => site.covered.includes(missing))
       .sort((a, b) => a.routes.length - b.routes.length || b.covered.length - a.covered.length);
     for (let choice = state.skip; choice < choices.length && attempts < 24; choice++) {
-      checkBudget(); attempts++; statistics.routingAttempts++;
+      checkBudget(); attempts++;
+      const finishRouting = startPlannerRouting(statistics, "powerRepair");
+      let fullyRouted = false;
       const site = choices[choice]!;
       const fixed = { ...pole, entity: { ...pole.entity, position: { x: site.x, y: site.y } } };
       const powers = [...state.powers, fixed];
@@ -87,6 +90,8 @@ export async function completePlannerPowerRouting(registry: RegistryContract, ne
           const route = state.router.routes[index]!, wire = byRoute.get(`${route.sourcePort}>${route.targetPort}`)!;
           await router.connect(wire.source, wire.target, checkBudget, wire.minimumCells);
         }
+        finishRouting("fullyRouted");
+        fullyRouted = true;
         if (statistics.summary) statistics.summary.fullyRoutedAttempts++;
         if (statistics.diagnostics) statistics.diagnostics.fullyRoutedAttempts++;
         const coverage = await placePower(registry, { ...network, nodes: [...network.nodes, ...powers] }, wires,
@@ -97,6 +102,7 @@ export async function completePlannerPowerRouting(registry: RegistryContract, ne
         break;
       } catch (error) {
         if (!(error instanceof PlannerCandidateError)) throw error;
+        if (!fullyRouted) finishRouting("blocked");
       }
     }
   }

@@ -336,8 +336,10 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
   // AI-CORRECTION 2026-11-29：兼容版本的已验收种子是交付约束的证据，搜索账本不随成果继承。
   const previous = changed ? value.checkpoint as PlannerCheckpoint | undefined : undefined;
   const hasV39Checkpoint = value.algorithmVersion === "hierarchical-module-routing-39-deterministic-branches";
+  const hasV40Checkpoint = value.algorithmVersion === "hierarchical-module-routing-40-unified-placement";
+  const hasCompatibleDelivery = hasV39Checkpoint || hasV40Checkpoint;
   const original = previous?.best?.candidate;
-  const retained = original ? { report: previous!.best!.report, candidate: hasV39Checkpoint ? original : {
+  const retained = original ? { report: previous!.best!.report, candidate: hasCompatibleDelivery ? original : {
     outlineOrigin: original.outlineOrigin, execution: original.execution,
     metrics: original.metrics, connections: original.connections, supplyAudit: original.supplyAudit,
     search: { seed: 0, evaluationLimit: 0, evaluations: 0, acceptedMoves: 0, routingAttempts: 0,
@@ -385,7 +387,8 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
   }
   // v38 已记录原始分片归属和实绩。恢复这些事实，确定性分支从零选中开始。
   // AI-CORRECTION 2026-11-29：v39 的分片及计数同样属于任务事实；新尺寸目录重新派发其后续工作。
-  const legacyParallel = hasV39Checkpoint || value.algorithmVersion === "hierarchical-module-routing-38-reactor-routing"
+  // AI-CORRECTION 2026-12-02：v40 同样保留分片归属和已结算实绩，重新创建组合账本。
+  const legacyParallel = hasCompatibleDelivery || value.algorithmVersion === "hierarchical-module-routing-38-reactor-routing"
     ? previous?.parallel : undefined;
   let checkpoint: PlannerCheckpoint = { ...emptyPlannerCheckpoint(), attempt: file.progress.candidateCount,
     evaluations: file.progress.evaluatedProposals, legacyHistoryLength: history.length,
@@ -397,7 +400,9 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
         nextShard: 0, ownedShards: [...legacyParallel.ownedShards],
         shards: legacyParallel.shards.map(shard => ({ index: shard.index, nextVariant: shard.nextVariant,
           attempts: shard.attempts, evaluations: shard.evaluations, validatedCandidates: shard.validatedCandidates,
-          shapeVisits: shard.shapeVisits, shapeEvaluations: shard.shapeEvaluations, portfolio: { pools: [] }, pendingCandidate: null })),
+          // v40 的逐外框统计含旧组合目录的输出策略。保留分片实绩总数，外框统计从新目录起算。
+          shapeVisits: hasV40Checkpoint ? {} : shard.shapeVisits,
+          shapeEvaluations: hasV40Checkpoint ? undefined : shard.shapeEvaluations, portfolio: { pools: [] }, pendingCandidate: null })),
       },
     } : {}),
     failureSummary: migratePlannerFailureSummary(previous?.failureSummary, value.algorithmVersion,
@@ -428,7 +433,7 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
     // Original code:
     //     let candidate = file.request.manualLayout?.enabled ? null : migratePlannerCandidate(registry, file.request, file.checkpoint.best.candidate);
     let candidate: PlannerCandidate | null = null;
-    if (hasV39Checkpoint) {
+    if (hasCompatibleDelivery) {
       const settled = file.checkpoint.best.candidate;
       const hasGroup = !!file.request.manualLayout?.enabled && file.request.manualLayout.placements.length > 0;
       try {
@@ -438,12 +443,19 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
           const { manualLayout: manual, options: { warehouseBus: shape } } = seedRequest;
           const requestKey = plannerRequestKey(seedRequest);
           // v39 指纹省略显式默认物理边。只在旧指纹确实与同一请求的旧等义写法一致时补齐。
-          const legacyRequest = manual && manual.boundary.busEdges !== undefined && manualBoundarySides(shape).every(role =>
+          const legacyRequest = hasV39Checkpoint && manual && manual.boundary.busEdges !== undefined && manualBoundarySides(shape).every(role =>
             manualBusEdge(shape, manual.boundary.busEdges, role) === manualBusEdge(shape, undefined, role))
             ? { ...seedRequest, manualLayout: { ...manual, boundary: { ...manual.boundary, busEdges: undefined } } } : undefined;
           seed = { ...seed, requestKey: legacyRequest && seed.requestKey === plannerRequestKey(legacyRequest) ? requestKey : seed.requestKey,
             network: { ...seed.network, manualTransform: hasGroup ? seed.network.manualTransform : undefined } };
-          restorePlannerSeed(registry, seedRequest, seed);
+          if (hasV40Checkpoint) {
+            // 从交付网表恢复人工实例和拓扑证据，旧路线及局部搜索游标不参与重验或启动。
+            const { requestKey, network, wires, width, height } = seed;
+            const restored = restorePlannerSeed(registry, seedRequest, { requestKey, network, wires, width, height, routes: [] });
+            seed = capturePlannerSeed(seedRequest, restored.network, restored.wires, [], width, height);
+          } else {
+            restorePlannerSeed(registry, seedRequest, seed);
+          }
         }
         const current = { ...settled, manualTransform: hasGroup ? settled.manualTransform : undefined, seed };
         assertPlannerCandidateBounds(registry, current);

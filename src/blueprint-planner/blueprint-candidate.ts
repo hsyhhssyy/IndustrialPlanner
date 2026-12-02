@@ -26,7 +26,7 @@ import { auditConverterSupply, routeConverterAlternatives, converterRebuildScope
 import { configureConverterStartupInventory, scheduleConverterStartups, converterStartupTimes, converterInputArrivalTimes, assertConverterAutomaticStartup } from "./support";
 import { completePlannerPowerRouting } from "./power-routing-repair";
 import { blueprintLogicalWires, blueprintRebuildableNodes, reassignBlueprintConnections, reassignBlueprintPorts, rebuildBlueprintLogistics, blueprintOptimizationPolicy } from "./blueprint-optimizations";
-import { createPlannerDiagnostics } from "./search-diagnostics";
+import { createPlannerDiagnostics, startPlannerRouting } from "./search-diagnostics";
 import type { PlannerSearchSessions } from "./search-sessions";
 import type { PlannerSupplyAudit } from "./supply-audit";
 import { PlannerRandom, plannerRandomSeed } from "./search-random";
@@ -263,12 +263,19 @@ export async function createBlueprintCandidate(registry: RegistryContract, reque
       // if (network.nodes.some(node => node.definition.requiresPower && !powered.has(node.entity.id))) { reject("power", "原图供电覆盖不足"); continue; }
       let router = new PlannerRouter(registry, network.nodes.map(node => node.entity), wires.flatMap(wire => [wire.source, wire.target]),
         { minimumX: 0, minimumY: 0, maximumX: outline.width - 1, maximumY: outline.height - 1, escapeLength: 0 }, routing);
-      statistics.routingAttempts++;
+      // AI-REMOVED 2026-12-03:
+      // Reason: 供气重建成功时不会执行原网表布线。
+      // Trigger: 布线总量与实际路径分项对账。
+      // Evidence: adaptive 存在时直接使用其路由，原网表线路循环为空。
+      // Replacement: 下方非 adaptive 分支。Risk: Low。Human Review: Required。
+      // Original code:
+      // statistics.routingAttempts++;
       update("routing", "正在重建原图物流路径");
       const layoutNetwork = network;
       let blockedWire: PlannerWire | undefined;
       let rejectionPhase: "routing" | "supply" | "power" = "routing";
       enterPhase("routing");
+      let finishRouting: ReturnType<typeof startPlannerRouting> | undefined;
       try {
         let supplyAudit: PlannerSupplyAudit = { operatingLimits: [], splitterCount: 0, bufferedAdmissions: 0 };
         const adaptive = !strategy.unitReference && (!request.options.blueprintOptimizations || policy.rebuildLogistics && policy.reassignConnections && policy.reassignPorts)
@@ -281,12 +288,16 @@ export async function createBlueprintCandidate(registry: RegistryContract, reque
             return routed;
           }, routing, source.routes, strategy.unitKey ? [strategy.converterSeed] : undefined) : null;
         if (adaptive) { sessions?.delete(options.sessionKey); network = adaptive.network; wires = adaptive.wires; router = adaptive.router; }
+        // AI-CORRECTION 2026-12-03：使用供气重建结果时只计实际执行的重建布线。
+        if (!adaptive) finishRouting = startPlannerRouting(statistics, "candidate");
         for (const wire of adaptive ? [] : wires) {
           blockedWire = wire;
           const cached = source.routes.find(route => route.sourcePort === key(wire.source) && route.targetPort === key(wire.target));
           if (cached && router.reuse(wire.source, wire.target, cached.cells, wire.minimumCells)) statistics.reusedRoutes = (statistics.reusedRoutes ?? 0) + 1;
           else await router.connect(wire.source, wire.target, checkBudget, wire.minimumCells);
         }
+        finishRouting?.("fullyRouted");
+        finishRouting = undefined;
         statistics.bestRoutedWireCount = Math.max(statistics.bestRoutedWireCount ?? 0, router.routes.length);
         if (diagnostics) diagnostics.fullyRoutedAttempts++;
         summary.fullyRoutedAttempts++;
@@ -392,6 +403,7 @@ export async function createBlueprintCandidate(registry: RegistryContract, reque
         return candidate;
       } catch (error) {
         if (!(error instanceof PlannerCandidateError)) throw error;
+        finishRouting?.("blocked");
         reject(rejectionPhase, error.message);
         statistics.bestRoutedWireCount = Math.max(statistics.bestRoutedWireCount ?? 0, router.routes.length);
         if (network !== layoutNetwork) throw error;

@@ -1,8 +1,9 @@
-import type { PlannerDiagnosticPhase, PlannerSearchDiagnostics, PlannerSearchStatistics } from "./search-types";
+import type { PlannerDiagnosticPhase, PlannerRoutingScope, PlannerSearchDiagnostics, PlannerSearchStatistics } from "./search-types";
 import { compactPlannerFailureMessage, type PlannerAttemptSummary } from "./failure-summary";
 
 /** 生成与原图优化共用阶段统计；诊断只读搜索结果，不消费随机数。 */
 export function createPlannerDiagnostics(statistics: PlannerSearchStatistics, enabled: boolean, started = performance.now()) {
+  statistics.routingByScope = {};
   const diagnostics: PlannerSearchDiagnostics | undefined = enabled ? {
     timingsMs: { setup: 0, layout: 0, routing: 0, power: 0, supply: 0, finalization: 0 },
     layoutChecks: 0, feasibleLayouts: 0, fullyRoutedAttempts: 0,
@@ -32,6 +33,30 @@ export function createPlannerDiagnostics(statistics: PlannerSearchStatistics, en
       else diagnostics.omittedRejectionDetails++;
     },
   };
+}
+
+/** 已开始的布线若未完成且没有明确阻断，归为中断，包括局部额度用尽、取消和异常。 */
+export function startPlannerRouting(statistics: PlannerSearchStatistics, scope: PlannerRoutingScope) {
+  const byScope = statistics.routingByScope ??= {};
+  const counts = byScope[scope] ??= { attempts: 0, fullyRouted: 0, blocked: 0, interrupted: 0 };
+  statistics.routingAttempts++;
+  counts.attempts++;
+  counts.interrupted++;
+  return (result: "fullyRouted" | "blocked") => {
+    counts[result]++;
+    counts.interrupted--;
+  };
+}
+
+export function combinePlannerRouting(first: PlannerSearchStatistics, last: PlannerSearchStatistics): PlannerSearchStatistics["routingByScope"] {
+  if (!first.routingByScope || !last.routingByScope) return undefined;
+  const combined = { ...first.routingByScope, ...last.routingByScope };
+  for (const scope of Object.keys(first.routingByScope) as PlannerRoutingScope[]) {
+    const a = first.routingByScope[scope]!, b = last.routingByScope[scope];
+    if (b) combined[scope] = { attempts: a.attempts + b.attempts, fullyRouted: a.fullyRouted + b.fullyRouted,
+      blocked: a.blocked + b.blocked, interrupted: a.interrupted + b.interrupted };
+  }
+  return combined;
 }
 
 // AI-REMOVED 2026-11-17:
