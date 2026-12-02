@@ -7,7 +7,7 @@ import { registerSimulationSnapshotReader } from "../testkit";
 import { createSimulationWorkerBridge } from "./worker-bridge";
 import { createTimelineWorkerBridge } from "./timeline-bridge";
 import type { SimulationHost, CreateSimulationHostOptions } from "@/simulation/contracts";
-import { reaction } from "mobx";
+import { comparer, reaction } from "mobx";
 import type { SimulationContract } from "@/domain/simulation/simulation-contract";
 import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 
@@ -76,12 +76,13 @@ export function createLegacySimulationHost(
   }
 
   disposers.push(reaction(
-    () => workspace.app?.state.settings.warehouseCapacityEnabledByRegion,
+    () => Object.entries(workspace.app?.state.settings.warehouseCapacityEnabledByRegion ?? {}),
     () => {
       void actionImpl.syncWarehouseCapacity().catch((error: unknown) => {
         console.error("[SimHost] Failed to synchronize warehouse capacity.", error);
       });
     },
+    { equals: comparer.structural },
   ));
 
   const requestPausedCurrentTickDebugRefresh = (): void => {

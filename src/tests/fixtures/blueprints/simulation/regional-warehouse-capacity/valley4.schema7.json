@@ -14,10 +14,10 @@
       "id": "incoming",
       "definitionId": "belt_straight_1x1",
       "position": {
-        "x": 52,
+        "x": 1,
         "y": 35
       },
-      "rotation": 0,
+      "rotation": 180,
       "config": {},
       "tags": []
     },
@@ -25,10 +25,10 @@
       "id": "loader",
       "definitionId": "loader_1",
       "position": {
-        "x": 53,
+        "x": 0,
         "y": 34
       },
-      "rotation": 270,
+      "rotation": 90,
       "config": {},
       "tags": []
     },
@@ -36,7 +36,7 @@
       "id": "unloader",
       "definitionId": "unloader_1",
       "position": {
-        "x": 51,
+        "x": 0,
         "y": 44
       },
       "rotation": 270,
@@ -47,7 +47,7 @@
       "id": "outgoing",
       "definitionId": "belt_straight_1x1",
       "position": {
-        "x": 52,
+        "x": 1,
         "y": 45
       },
       "rotation": 0,

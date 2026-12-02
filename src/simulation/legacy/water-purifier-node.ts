@@ -1,6 +1,6 @@
 import type { CompiledSimulationDevice, CompiledSimulationTopology } from "../contracts";
 import type { SimulationMutableRuntimeState } from "./runtime-state";
-import { resolveStorageSlotId } from "./runtime-slot-access";
+import { getRemainingCapacity, resolveStorageSlotId } from "./runtime-slot-access";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 
 export function applyWaterPurifierManualOutput(
@@ -97,7 +97,7 @@ function produceIntoWaterPurifierOutput(
     return 0;
   }
 
-  const available = Math.max(0, compiledSlot.capacity - slotState.count);
+  const available = getRemainingCapacity(topology, state, compiledSlot.id);
   const accepted = Math.min(amount, available);
   if (accepted <= 0) {
     return 0;

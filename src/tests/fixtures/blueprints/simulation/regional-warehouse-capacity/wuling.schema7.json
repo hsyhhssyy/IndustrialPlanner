@@ -79,6 +79,28 @@
       "rotation": 0,
       "config": {},
       "tags": []
+    },
+    "loader-bus": {
+      "id": "loader-bus",
+      "definitionId": "log_hongs_bus_source",
+      "position": {
+        "x": 54,
+        "y": 33
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "unloader-bus": {
+      "id": "unloader-bus",
+      "definitionId": "log_hongs_bus_source",
+      "position": {
+        "x": 47,
+        "y": 43
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
     }
   },
   "entityOrder": [
@@ -87,7 +109,9 @@
     "unloader",
     "outgoing",
     "stash",
-    "power"
+    "power",
+    "loader-bus",
+    "unloader-bus"
   ],
   "slotLinks": [
     {

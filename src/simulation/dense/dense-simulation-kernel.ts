@@ -2248,17 +2248,21 @@ export class DenseSimulationKernel {
       || this.state.componentItemIndexes[componentIndex] === itemIndex;
   }
 
-  private resolveWarehouseCapacityForStorage(storageIndex: number): number | null {
-    if (this.warehouseCapacity === null) return null;
+  private resolveWarehouseCapacityForStorage(slotIndex: number, storageIndex: number): number | null {
     const itemIndex = this.warehouseItemIndexesByStorageIndex[storageIndex]!;
     if (itemIndex === DENSE_INDEX_NONE) return null;
     const warehouseSlot = this.warehouseSlotIndexesByItemIndex[itemIndex]!;
-    return this.state.resolveEffectiveIgnoreStock(warehouseSlot) ? null : this.warehouseCapacity;
+    if (this.state.resolveEffectiveIgnoreStock(warehouseSlot)) {
+      // 无限收货只属于普通仓库根槽，代理到该库存的设备视图仍按自身容量收货。
+      return slotIndex === warehouseSlot ? Number.POSITIVE_INFINITY : null;
+    }
+    return this.warehouseCapacity;
   }
 
   private resolveSlotCapacity(slotIndex: number, storageIndex: number): number {
     const compiledCapacity = this.layout.slotCapacities[slotIndex]!;
-    const warehouseCapacity = this.resolveWarehouseCapacityForStorage(storageIndex);
+    const warehouseCapacity = this.resolveWarehouseCapacityForStorage(slotIndex, storageIndex);
+    if (warehouseCapacity === Number.POSITIVE_INFINITY) return warehouseCapacity;
     return warehouseCapacity === null ? compiledCapacity : Math.min(compiledCapacity, warehouseCapacity);
   }
 
@@ -2271,13 +2275,14 @@ export class DenseSimulationKernel {
         this.resolveSlotCapacity(slotIndex, storageIndex) - this.state.slotCounts[storageIndex]!,
       );
     }
+    const warehouseCapacity = this.resolveWarehouseCapacityForStorage(slotIndex, storageIndex);
+    if (warehouseCapacity === Number.POSITIVE_INFINITY) return warehouseCapacity;
     let occupied = 0;
     const start = this.layout.capacityGroupSlotOffsets[groupIndex]!;
     const end = this.layout.capacityGroupSlotOffsets[groupIndex + 1]!;
     for (let offset = start; offset < end; offset += 1) {
       occupied += this.state.slotCounts[this.layout.capacityGroupSlotIndexes[offset]!]!;
     }
-    const warehouseCapacity = this.resolveWarehouseCapacityForStorage(storageIndex);
     const groupRemaining = this.layout.capacityGroupLimits[groupIndex]! - occupied;
     return Math.max(0, warehouseCapacity === null
       ? groupRemaining
@@ -2319,6 +2324,8 @@ export class DenseSimulationKernel {
           - this.readVirtualCount(storageIndex, virtualCounts),
       );
     }
+    const warehouseCapacity = this.resolveWarehouseCapacityForStorage(slotIndex, storageIndex);
+    if (warehouseCapacity === Number.POSITIVE_INFINITY) return warehouseCapacity;
     let occupied = 0;
     const start = this.layout.capacityGroupSlotOffsets[groupIndex]!;
     const end = this.layout.capacityGroupSlotOffsets[groupIndex + 1]!;
@@ -2328,7 +2335,6 @@ export class DenseSimulationKernel {
         virtualCounts,
       );
     }
-    const warehouseCapacity = this.resolveWarehouseCapacityForStorage(storageIndex);
     const groupRemaining = this.layout.capacityGroupLimits[groupIndex]! - occupied;
     return Math.max(0, warehouseCapacity === null
       ? groupRemaining
@@ -2468,6 +2474,8 @@ export class DenseSimulationKernel {
     if (groupIndex === DENSE_INDEX_NONE) {
       return this.resolveSlotCapacity(slotIndex, storageIndex);
     }
+    const warehouseCapacity = this.resolveWarehouseCapacityForStorage(slotIndex, storageIndex);
+    if (warehouseCapacity === Number.POSITIVE_INFINITY) return warehouseCapacity;
     let occupiedByOtherSlots = 0;
     const start = this.layout.capacityGroupSlotOffsets[groupIndex]!;
     const end = this.layout.capacityGroupSlotOffsets[groupIndex + 1]!;
@@ -2477,7 +2485,6 @@ export class DenseSimulationKernel {
         occupiedByOtherSlots += this.state.slotCounts[candidateStorageIndex]!;
       }
     }
-    const warehouseCapacity = this.resolveWarehouseCapacityForStorage(storageIndex);
     const groupRemaining = this.layout.capacityGroupLimits[groupIndex]! - occupiedByOtherSlots;
     return Math.max(0, warehouseCapacity === null ? groupRemaining : Math.min(groupRemaining, warehouseCapacity));
   }

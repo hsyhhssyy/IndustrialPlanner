@@ -1,8 +1,14 @@
-import { expect, it, vi } from "vitest";
+// @vitest-environment jsdom
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { runInAction } from "mobx";
+
+import { regionalSimulationUiState } from "@/app/state/regional-simulation-ui-state";
 import type { SimulationEngineKind } from "@/domain/simulation/types/simulation-types";
+import { SIMULATION_MODE } from "@/domain/shared/simulation-mode";
 import { createSimulationHost, type SimulationHost } from "@/simulation/simulation-host";
 import { createAppTestWorkspace, createEditorTestHost } from "@/tests/helpers/app-test-workspace";
+import { createFakeIndexedDbFactory } from "@/tests/shared/fake-indexed-db";
 import { createWorldDocumentFromBlueprint, loadBlueprintFromFile } from "./blueprint-test-helpers";
 import { describeSimulationEngineMatrix } from "./simulation-engine-matrix";
 
@@ -16,12 +22,26 @@ const REGIONS = [
 
 type TestRegion = (typeof REGIONS)[number];
 
-function createCapacityFixture(engineKind: SimulationEngineKind, region: TestRegion) {
+beforeEach(() => {
+  vi.stubGlobal("indexedDB", createFakeIndexedDbFactory());
+});
+
+afterEach(() => {
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+function createCapacityFixture(
+  engineKind: SimulationEngineKind,
+  region: TestRegion,
+  persistence: "memory" | "browser" = "memory",
+) {
   const blueprint = loadBlueprintFromFile(
     `src/tests/fixtures/blueprints/simulation/regional-warehouse-capacity/${region.fixture}.schema7.json`,
   );
   const { app, workspace } = createAppTestWorkspace();
   const editor = createEditorTestHost(workspace, {
+    persistence,
     initialDocument: createWorldDocumentFromBlueprint(blueprint),
   });
   const host = createSimulationHost(workspace, {
@@ -254,4 +274,103 @@ describeSimulationEngineMatrix("地区普通仓库单物品上限", (engineKind)
       fixture.dispose();
     }
   });
+
+  it("在两个采样刻之间启用限额后，后续时间轴预演和实际库存都维持上限", async () => {
+    const region = REGIONS[0];
+    const fixture = createCapacityFixture(engineKind, region);
+    const { app, host, setCapacity } = fixture;
+    try {
+      app.regionalSettings.setRegionResources(region.tag, [
+        { itemId: ORIGINIUM, mode: "rate", perMinute: 570_000 },
+      ]);
+      await host.actions.start();
+      await advanceTo(host, 10.25);
+      expect(itemStock(host, ORIGINIUM)).toBe(95_000);
+      await host.actions.enableTimeline();
+      setCapacity(true);
+      const timelineTick = Math.ceil(11 / host.state.timeline.tickDurationSeconds);
+      await vi.waitFor(() => {
+        expect(itemStock(host, ORIGINIUM)).toBe(80_000);
+        expect(host.state.timeline.availableToTickNumber).toBeGreaterThanOrEqual(timelineTick);
+        expect(host.state.timeline.readiness).toBe("ready");
+      });
+      expect(await host.actions.seekTimelineToTick(timelineTick)).toBe(true);
+      expect(itemStock(host, ORIGINIUM)).toBe(80_000);
+
+      host.actions.disableTimeline();
+      await advanceTo(host, 20);
+      expect(itemStock(host, ORIGINIUM)).toBe(80_000);
+    } finally {
+      fixture.dispose();
+    }
+  });
+});
+
+it("Dense ∞ 仓库达到 Number.MAX_SAFE_INTEGER 后仍能持续操作真实物流入口和取货", async () => {
+  const fixture = createCapacityFixture("dense-v2", REGIONS[1]);
+  const { host, setCapacity } = fixture;
+  try {
+    setCapacity(true);
+    await host.actions.start();
+    await seedWarehouseStock(host, COPPER, Number.MAX_SAFE_INTEGER, true);
+    await putOnBelt(host, "outgoing", COPPER);
+    await putOnBelt(host, "incoming", COPPER);
+    await putInStash(host, COPPER, 10);
+    await advanceTo(host, 3);
+    expect(deviceStock(host, "incoming", COPPER)).toBe(0);
+    await advanceTo(host, 11);
+    expect(deviceStock(host, "stash", COPPER)).toBe(0);
+
+    await putOnBelt(host, "outgoing", null);
+    await advanceTo(host, 15);
+    expect(deviceStock(host, "outgoing", COPPER)).toBe(1);
+    expect(host.queries.getWarehouseStats()?.items[COPPER]?.infinite).toBe(true);
+  } finally {
+    fixture.dispose();
+  }
+});
+
+it("切换 Dense 区域仿真的当前基地后仍读写同一个武陵仓库", async () => {
+  const region = REGIONS[1];
+  const fixture = createCapacityFixture("dense-v2", region, "browser");
+  const { app, editor, host, setCapacity } = fixture;
+  const previousExperimental = regionalSimulationUiState.experimentalEnabled;
+  try {
+    runInAction(() => { regionalSimulationUiState.experimentalEnabled = true; });
+    app.regionalSettings.setMultiBaseEnabled(true);
+    app.regionalSettings.setRegionResources(region.tag, [
+      { itemId: ORIGINIUM, mode: "rate", perMinute: 570_000 },
+      { itemId: IRON, mode: "rate", perMinute: 60 },
+    ]);
+    await host.actions.start();
+    expect(host.state.simulationMode).toBe(SIMULATION_MODE.regionalMultiBase);
+    await advanceTo(host, 10);
+    expect(itemStock(host, ORIGINIUM)).toBe(95_000);
+    setCapacity(true);
+    await vi.waitFor(() => expect(itemStock(host, ORIGINIUM)).toBe(90_000));
+
+    const nextBaseId = "wuling_tianwangping_aid";
+    expect(await editor.actions.loadLatestBaseDocument(nextBaseId)).toBe(true);
+    await vi.waitFor(() => {
+      expect(host.topology.getSnapshot()?.ordering.deviceOrder).toContain(`device:warehouse:${nextBaseId}`);
+    });
+    expect(host.state.runningState).toBe("start");
+    expect(itemStock(host, ORIGINIUM)).toBe(90_000);
+    expect(itemStock(host, IRON)).toBe(10);
+    await host.actions.setWarehouseItemStock(ORIGINIUM, "empty");
+    expect(itemStock(host, ORIGINIUM)).toBe(0);
+
+    const originalBaseId = "wuling_protocol_core";
+    expect(await editor.actions.loadLatestBaseDocument(originalBaseId)).toBe(true);
+    await vi.waitFor(() => {
+      expect(host.topology.getSnapshot()?.ordering.deviceOrder).toContain(`device:warehouse:${originalBaseId}`);
+    });
+    expect(itemStock(host, ORIGINIUM)).toBe(0);
+    expect(itemStock(host, IRON)).toBe(10);
+    await advanceTo(host, 20);
+    expect(itemStock(host, ORIGINIUM)).toBe(90_000);
+  } finally {
+    fixture.dispose();
+    runInAction(() => { regionalSimulationUiState.experimentalEnabled = previousExperimental; });
+  }
 });

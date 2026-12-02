@@ -46,9 +46,9 @@ Arknights Endfield Industrial Planner 是一个运行在浏览器里的《明日
 
 ### 计算蓝图
 
-EDA 可根据生产方案自动计算设备摆位与物流连接，也支持继续优化已有蓝图。计算采用多 Worker 分片搜索，可启用 GPU 辅助摆位；候选通过仿真验收后可保存为蓝图，并支持暂停和继续计算。
+EDA 可根据生产方案计算设备摆位和物流连接，也可在保留约束下优化已有蓝图。支持预摆约束、GPU 辅助、暂停和续算，验收通过的结果可保存为蓝图。
 
-算法流程、分片机制、P-R-C 搜索与 GPU 分工详见 [EDA 算法简述](.github/readme-docs/eda-algorithm.md)。
+确定性分支调度、摆位布线、Dense 验收和交付拉直见 [EDA 算法简述](.github/readme-docs/eda-algorithm.md)。
 
 ### 蓝图嵌入
 

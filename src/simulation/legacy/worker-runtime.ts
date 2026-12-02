@@ -849,6 +849,7 @@ export class SimulationWorkerRuntime {
     const tickNumber = this.runtimeState.tickNumber;
     // AI-CORRECTION 2026-07-17: 导入检查点时必须保留导出端已经计算完成的展示帧；runtimeState 的 transient
     // 可能为节省历史缓存而被裁剪，重新从它构帧会让当前 tick 的 transfers 等瞬态展示状态消失。
+    // AI-CORRECTION 2026-12-01: 当前仓库上限导致库存截断时，只更新相应库存和配方投影，保留原有传输记录。
     const importedSnapshot = { ...runtimeExport.snapshot, periodicRegions: this.runtimeState.transient.periodicRegions };
     const snapshot = warehouseStockChanged
       ? projectWarehouseStock(this.topology, this.runtimeState, importedSnapshot)
