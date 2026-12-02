@@ -16,6 +16,7 @@ export function createScenePresentation(options: {
   readonly readTools: () => Pick<ScenePresentation, "activeTool" | "moveKind" | "toolInfo">;
   readonly showBaseBoundary: boolean;
   readonly settings?: Partial<ScenePresentationSettings>;
+  readonly regionAnnotations?: ScenePresentation["regionAnnotations"];
 }) {
   const read = (): ScenePresentation => ({
     settings: { ...Object.fromEntries(PRESENTATION_KEYS.map((key) => [key, options.app.state.settings[key]])),
@@ -24,6 +25,7 @@ export function createScenePresentation(options: {
     screenProfile: { ...options.app.state.screenProfile },
     ...options.readTools(),
     showBaseBoundary: options.showBaseBoundary,
+    regionAnnotations: options.regionAnnotations,
     attachmentFocus: options.app.internalState.runtime.attachmentFocus,
   });
   const snapshot = createSnapshotStore(read());

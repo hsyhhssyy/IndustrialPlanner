@@ -72,7 +72,7 @@ import { reaction } from "mobx";
 import { WorkbenchApp } from "@/app/shell/workbench-app";
 import { BlueprintEmbed, BlueprintEmbedStatus, type BlueprintEmbedProgress } from "./app/shell/blueprint-embed";
 import { createBlueprintEmbedBridge, applyBlueprintEmbedSettings, createBlueprintEmbedSupplySession,
-  createEmbedWorldDocument, loadEmbedBlueprintLayout, parseBlueprintEmbedOptions, resolveEmbedBlueprintBounds } from "./app/embed";
+  createEmbedWorldDocument, loadEmbedBlueprintScene, parseBlueprintEmbedOptions, resolveEmbedBlueprintBounds } from "./app/embed";
 import { createAppHost, type AppHost } from "@/app/host/app-host";
 import { createModuleBalancingSyncSources } from "@/app/module-balancing-sync-sources";
 // AI-REMOVED 2026-09-20:
@@ -620,7 +620,7 @@ async function startBlueprintEmbed(): Promise<void> {
   root.render(<BlueprintEmbedStatus />);
   const showProgress = (progress: BlueprintEmbedProgress) => {
     if (abort.signal.aborted) return;
-    if (progress.stage === "files" || progress.stage === "registry") {
+    if (progress.stage === "manifest" || progress.stage === "files" || progress.stage === "registry") {
       root.render(<BlueprintEmbedStatus progress={progress} />);
       return;
     }
@@ -643,7 +643,7 @@ async function startBlueprintEmbed(): Promise<void> {
     });
   };
   try {
-    const options = parseBlueprintEmbedOptions(window.location.href);
+    const request = parseBlueprintEmbedOptions(window.location.href);
     const builtinRegistry = createRegistryContract();
     const registrySource = readExperimentalFeaturesEnabled()
       ? loadReadonlyNetworkRegistry({
@@ -657,6 +657,7 @@ async function startBlueprintEmbed(): Promise<void> {
     // Trigger: ST3-RQ-003 同一 iframe 支持游戏和原生蓝图。
     // Evidence: 原读取入口只接受原生文件，无法查找游戏设备定义。
     // Replacement: 下方 loadEmbedBlueprintLayout 并行读取文件和 registry，汇入同一会话。
+    // AI-CORRECTION 2026-12-01: ST3-RQ-012 由 loadEmbedBlueprintScene 提供已解析清单、蓝图及只读标注。
     // Risk: Low；文件与 registry 的加载仍共用取消信号。
     // Human Review: Required
     // Original code:
@@ -670,7 +671,8 @@ async function startBlueprintEmbed(): Promise<void> {
     //     }, abort.signal)
     //     : builtinRegistry,
     // ]);
-    const blueprint = await loadEmbedBlueprintLayout(options, registrySource, abort.signal, showProgress);
+    const { blueprint, options, regionAnnotations } =
+      await loadEmbedBlueprintScene(request, registrySource, abort.signal, showProgress);
     const registry = await registrySource;
     clearTimeout(timeout);
     abort.signal.throwIfAborted();
@@ -766,7 +768,7 @@ async function startBlueprintEmbed(): Promise<void> {
     const source = sceneFactories.createReadonlySource({ id: "embed", document: editor.document.getSnapshot(),
       space: resolveEditorSceneSpace(editor.services, editor.document.getSnapshot()) });
     releases.push(source.dispose);
-    const presentation = createScenePresentation({ app, showBaseBoundary: options.showBase,
+    const presentation = createScenePresentation({ app, showBaseBoundary: options.showBase, regionAnnotations,
       readTools: () => ({ activeTool: "select", moveKind: null, toolInfo: { marqueeType: "marquee", darkPipeLink: null } }) });
     releases.push(presentation.dispose);
     const renderView = await mountCanvasSceneView({ renderer: render,

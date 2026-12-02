@@ -10,7 +10,7 @@ import { createWorkspaceState } from "@/domain/document/workspace-state";
 import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import { BLUEPRINT_SCHEMA_VERSION, type BlueprintDocument } from "@/domain/document/blueprint-document";
 import type { WorldEntity } from "@/domain/document/world-document";
-import { createEmbedWorldDocument, decodeEmbedBlueprint, parseBlueprintEmbedOptions, loadEmbedBlueprint, loadEmbedBlueprintLayout, resolveEmbedBlueprintBounds, EMBED_BLUEPRINT_MAX_BYTES } from "@/app/embed/blueprint-source";
+import { createEmbedWorldDocument, decodeEmbedBlueprint, parseBlueprintEmbedOptions, loadEmbedBlueprint, loadEmbedBlueprintLayout, loadEmbedBlueprintScene, resolveEmbedBlueprintBounds, EMBED_BLUEPRINT_MAX_BYTES } from "@/app/embed/blueprint-source";
 import type { EmbedBlueprintLoadProgress } from "@/app/embed/blueprint-source";
 import { BLUEPRINT_EMBED_CHANNEL, createBlueprintEmbedBridge, applyBlueprintEmbedSettings } from "@/app/embed/message-bridge";
 import { prepareCurrentSimulationDocument } from "@/simulation/topology/document-preparation";
@@ -109,6 +109,124 @@ describe("蓝图嵌入输入", () => {
     expect(parseBlueprintEmbedOptions("https://planner.example/?embed=blueprint&blueprintUrl=%2Fa.json&showBase=0").showBase).toBe(false);
   });
 
+  it("远程清单以最终响应地址解析相对路径，设备、颜色和标签与内联清单一致", async () => {
+    const registry = createRegistryContract();
+    const native = fixture("belt-transport/scene-01-belt-transport-56e0e3f4.schema7.json");
+    const manifestUrl = "https://planner.example/viewer/layouts/list.json";
+    const redirectedUrl = "https://cdn.example/assets/scenes/list.json";
+    const blueprintUrl = "https://cdn.example/assets/scenes/a%20b.json?signature=a+b";
+    const entries = [
+      { f: "./a%20b.json?signature=a+b", p: "-4x-8" },
+      { f: "a%20b.json?signature=a+b", p: "12x4" },
+    ];
+    const href = new URL(layoutPage);
+    href.searchParams.set("embed", "layout");
+    href.searchParams.set("layoutUrl", "layouts/list.json");
+    const remoteOptions = parseBlueprintEmbedOptions(href.href);
+    const inlineOptions = layoutOptions(entries.map(entry => ({ ...entry, f: blueprintUrl })));
+    expect(remoteOptions.layoutUrl).toBe(manifestUrl);
+    const fetcher = vi.fn<typeof fetch>(url => {
+      if (String(url) === manifestUrl) {
+        const response = new Response(JSON.stringify(entries));
+        Object.defineProperty(response, "url", { value: redirectedUrl });
+        return Promise.resolve(response);
+      }
+      return Promise.resolve(String(url) === blueprintUrl
+        ? new Response(JSON.stringify(native))
+        : new Response(null, { status: 404 }));
+    });
+    vi.stubGlobal("fetch", fetcher);
+
+    const signal = new AbortController().signal;
+    const report = vi.fn<(progress: EmbedBlueprintLoadProgress) => void>();
+    const remote = await loadEmbedBlueprintScene(remoteOptions, registry, signal, report);
+    const inline = await loadEmbedBlueprintScene(inlineOptions, registry, signal);
+    expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([manifestUrl, blueprintUrl, blueprintUrl]);
+    expect(report.mock.calls.map(([progress]) => progress)).toEqual([
+      { stage: "manifest" },
+      { stage: "files", completed: 0, total: 1 },
+      { stage: "files", completed: 1, total: 1 },
+      { stage: "layout" },
+    ]);
+    expect(remote.blueprint).toEqual(inline.blueprint);
+    expect(remote.regionAnnotations).toEqual(inline.regionAnnotations);
+    expect(remote.regionAnnotations).toHaveLength(2);
+    expect(new Set(remote.regionAnnotations.map(region => region.annotation.id)).size).toBe(2);
+    expect(remote.regionAnnotations.map(region => region.annotation.name)).toEqual([native.name, native.name]);
+    for (const [index, x, y] of [[1, -4, -8], [2, 12, 4]] as const) {
+      expect(resolveEmbedBlueprintBounds(instance(remote.blueprint, index), registry)).toMatchObject({ x, y });
+      expect(remote.regionAnnotations[index - 1]?.labelAnchor.y).toBe(y);
+    }
+  });
+
+  it.each([
+    "embed=layout",
+    "embed=layout&layoutUrl=https%3A%2F%2Fexample.org%2Fab.json%23fragment",
+    "embed=layout&layoutUrl=https%3A%2F%2Fu%3Ap%40example.org%2Fa.json",
+    "embed=layout&layoutUrl=javascript%3Aalert(1)",
+    "embed=layout&layoutUrl=%2Fa.json&layoutUrl=%2Fb.json",
+    "embed=layout&layoutUrl=%2Flist.json&blueprintUrl=%2Fa.json",
+    "embed=blueprint&blueprintUrl=%2Fa.json&layoutUrl=%2Flist.json",
+    "embed=%5B%7B%22f%22%3A%22a.json%22%2C%22p%22%3A%220x0%22%7D%5D&layoutUrl=%2Flist.json",
+  ])("拒绝无效或冲突的清单查询 %s", query => {
+    expect(() => parseBlueprintEmbedOptions(`${layoutPage}?${query}`)).toThrow(
+      expect.objectContaining({ code: "INVALID_PARAMETER" }),
+    );
+  });
+
+  it.each([
+    [404, "missing", "HTTP_ERROR"],
+    [200, "{", "INVALID_JSON"],
+    [200, "{}", "INVALID_PARAMETER"],
+    [200, "[]", "INVALID_PARAMETER"],
+    [200, '[{"f":"a.json","p":"4X7"}]', "INVALID_POSITION"],
+    [200, '[{"f":"a.json","p":"100001x0"}]', "INVALID_POSITION"],
+  ])("远程清单无效时不加载子蓝图（%s %s）", async (status, body, code) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(body, { status }));
+    vi.stubGlobal("fetch", fetcher);
+    const options = parseBlueprintEmbedOptions(`${layoutPage}?embed=layout&layoutUrl=layouts%2Flist.json`);
+
+    await expect(loadEmbedBlueprintLayout(options, createRegistryContract(), new AbortController().signal))
+      .rejects.toMatchObject({ code });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("远程清单的取消和超限不会继续请求子蓝图", async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValue(new Response(new Uint8Array(EMBED_BLUEPRINT_MAX_BYTES + 1)));
+    vi.stubGlobal("fetch", fetcher);
+    const options = parseBlueprintEmbedOptions(`${layoutPage}?embed=layout&layoutUrl=layouts%2Flist.json`);
+    const registry = createRegistryContract();
+    const cancelled = new AbortController();
+    cancelled.abort();
+
+    await expect(loadEmbedBlueprintLayout(options, registry, cancelled.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetcher).not.toHaveBeenCalled();
+    await expect(loadEmbedBlueprintLayout(options, registry, new AbortController().signal))
+      .rejects.toMatchObject({ code: "BLUEPRINT_TOO_LARGE" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("来源保持单图文档与内联相对路径，单图没有自动生成区域", async () => {
+    const native = fixture("belt-transport/scene-01-belt-transport-56e0e3f4.schema7.json");
+    const fetcher = serveBlueprints({ "a.json": native });
+    const signal = new AbortController().signal;
+    const registry = createRegistryContract();
+    const single = parseBlueprintEmbedOptions(`${layoutPage}?embed=blueprint&blueprintUrl=assets%2Fa.json`);
+    const inline = layoutOptions([{ f: "./assets/a.json", p: "-4x4" }]);
+
+    await expect(loadEmbedBlueprintScene(single, registry, signal)).resolves.toMatchObject({
+      blueprint: native, regionAnnotations: [],
+    });
+    const layout = await loadEmbedBlueprintScene(inline, registry, signal);
+    expect(layout.regionAnnotations).toHaveLength(1);
+    expect(layout.regionAnnotations[0]?.annotation.name).toBe(native.name);
+    expect(resolveEmbedBlueprintBounds(layout.blueprint, registry)).toMatchObject({ x: -4, y: 4 });
+    expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
+      "https://planner.example/viewer/assets/a.json", "https://planner.example/viewer/assets/a.json",
+    ]);
+  });
+
   it.each([0, 60, 0.125])("接受预热秒数 %s，保持输入精度供 Dense 换算", seconds => {
     expect(parseBlueprintEmbedOptions(`https://planner.example/?embed=blueprint&blueprintUrl=%2Fa.json&warmupSeconds=${seconds}`).warmupSeconds)
       .toBe(seconds);
@@ -122,6 +240,7 @@ describe("蓝图嵌入输入", () => {
   it.each([
     ["单图", "?embed=blueprint&blueprintUrl=one.json", true],
     ["清单", `?embed=${encodeURIComponent(JSON.stringify([{ f: "one.json", p: "0x0" }]))}`, true],
+    ["远程清单", "?embed=layout&layoutUrl=layouts%2Flist.json", true],
     ["普通工作台", "?view=blueprint", false],
   ])("%s 初始 HTML 按独立路由显示提示", (_name, query, showsStatus) => {
     const html = new DOMParser().parseFromString(readFileSync("index.html", "utf8"), "text/html");

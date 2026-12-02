@@ -49,7 +49,9 @@ function page() {
 }
 
 function open(url: URL, nextTargets: Parameters<typeof createEmbedSupplySharing>[0]["targets"] = targets) {
-  return createEmbedSupplySharing({ document, options: parseBlueprintEmbedOptions(url.href), targets: nextTargets, href: url.href });
+  const options = parseBlueprintEmbedOptions(url.href);
+  if (options.layoutUrl !== undefined) throw new Error("本用例使用已解析的内联清单。");
+  return createEmbedSupplySharing({ document, options, targets: nextTargets, href: url.href });
 }
 
 describe("只读蓝图供料链接", () => {
