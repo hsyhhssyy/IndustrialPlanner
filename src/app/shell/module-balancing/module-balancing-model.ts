@@ -129,7 +129,9 @@ export function buildModuleBalancingIndex(
   const itemDefinitions = includeInactiveActivityContent
     ? registry.itemDefinitions
     : registry.itemDefinitions.filter((item) => isItemAvailableByActivity(item, activeActivityIds));
-  const visibleRecipes = registry.recipeDefinitions.filter(isRecipeVisibleInToolbox);
+  const visibleRecipes = registry.recipeDefinitions.filter((recipe) =>
+    isRecipeVisibleInToolbox(recipe) || registry.queries.findFormationRecipeEffect(recipe) !== null,
+  );
   const availableRecipes = visibleRecipes.filter((recipe) =>
     includeInactiveActivityContent
     || isRecipeAvailableByActivity(recipe, activeActivityIds),

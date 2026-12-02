@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import type { ModuleBalancingCanvas, ModuleBalancingState } from "@/app/toolbox-types";
-import { createRegistryContract } from "@/registry";
+import { createRegistryContract, createRegistryFromSnapshot } from "@/registry";
+import { lookupText } from "@/shared/i18n";
 import { TOOLBOX_HIDDEN_RECIPE_TAG } from "@/shared/registry/recipe-visibility";
 import {
   buildModuleBalancingIndex,
@@ -18,8 +19,17 @@ import {
   resolveDispatchTicketValue,
 } from "@/app/shell/module-balancing/module-balancing-model";
 
-const TEST_REGISTRY: RegistryContract = {
-  queries: {} as RegistryContract["queries"],
+const TEST_REGISTRY: RegistryContract = createRegistryFromSnapshot({
+  // AI-REMOVED 2026-12-02:
+  // Reason: 配平索引开始依赖 Registry 的阵列查询，空查询对象不能满足真实契约。
+  // Trigger: ST3-RQ-013。
+  // Evidence: buildModuleBalancingIndex 调用 findFormationRecipeEffect。
+  // Replacement: createRegistryFromSnapshot 从本夹具生成真实查询。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // queries: {} as RegistryContract["queries"],
   formationDefinitions: [],
   baseDefinitions: [],
   customContent: { customEntityUuids: {}, overrideEntityUuids: {}, itemUuids: {}, recipeUuids: {}, names: {} },
@@ -133,7 +143,7 @@ const TEST_REGISTRY: RegistryContract = {
       tags: [TOOLBOX_HIDDEN_RECIPE_TAG],
     },
   ],
-};
+});
 
 function createState(): ModuleBalancingState {
   return {
@@ -164,6 +174,61 @@ describe("module-balancing-model", () => {
     expect(index.systemModules.map((module) => module.recipeId)).not.toContain("hidden_void_plate");
     expect(index.allEntities.map((entity) => entity.id)).not.toContain("cheat_machine");
   });
+
+  it("finds all six formation recipes while preserving downstream matches and hiding projection stages", () => {
+    const index = buildModuleBalancingIndex(createRegistryContract(), createState());
+    const translate = (key: string) => lookupText("zh-CN", key) ?? key;
+    const searchIds = (query: string) => index.systemModules
+      .filter((module) => matchesModuleSearchQuery(module, query, index, translate))
+      .map((module) => module.recipeId);
+    const formations = [
+      { suffix: "ming", effect: "明", copper: "明状赤铜", xiranite: "明状息壤" },
+      { suffix: "hui", effect: "晦", copper: "晦状赤铜", xiranite: "晦状息壤" },
+      { suffix: "heng", effect: "衡", copper: "衡铜", xiranite: "衡息壤" },
+    ];
+    for (const { suffix, effect, copper, xiranite } of formations) {
+      const copperId = `r_magic_spawner_range_${suffix}_copper`;
+      const xiraniteId = `r_magic_spawner_range_${suffix}_xiranite`;
+      expect(searchIds(`阵列·${effect}`)).toEqual(expect.arrayContaining([copperId, xiraniteId]));
+      expect(searchIds(effect)).toEqual(expect.arrayContaining([copperId, xiraniteId]));
+      expect(searchIds(copper)).toContain(copperId);
+      expect(searchIds(xiranite)).toContain(xiraniteId);
+    }
+
+    expect(searchIds("明")).toEqual(expect.arrayContaining([
+      "component_copper_ming_cmpt_1",
+      "tools_proc_copper_xiranite_ming",
+      "magic_balancer_1_copper_enr",
+      "magic_balancer_1_xiranite_enr",
+    ]));
+    for (const recipeId of [
+      "r_magic_spawner_ming",
+      "r_magic_spawner_hui",
+      "r_bipolar_magic_spawner_ming",
+      "r_bipolar_magic_spawner_hui",
+    ]) {
+      expect(index.recipeById.has(recipeId)).toBe(false);
+      expect(index.systemModules.some((module) => module.recipeId === recipeId)).toBe(false);
+    }
+  });
+
+  it.each([{ quantity: 1, perMinute: 6 }, { quantity: 5, perMinute: 30 }])(
+    "balances the Hui copper formation recipe at quantity $quantity",
+    ({ quantity, perMinute }) => {
+      const index = buildModuleBalancingIndex(createRegistryContract(), createState());
+      const balances = computeStageModuleTotals({
+        id: "stage",
+        name: "Formation",
+        entries: [{ moduleId: "r_magic_spawner_range_hui_copper", quantity }],
+      }, index);
+
+      expect(balances).toHaveLength(2);
+      expect(balances).toEqual(expect.arrayContaining([
+        { itemId: "item_copper_nugget", totalInput: perMinute, totalOutput: 0, netDelta: -perMinute },
+        { itemId: "item_copper_hui", totalInput: 0, totalOutput: perMinute, netDelta: perMinute },
+      ]));
+    },
+  );
 
   it("merges hidden device running consumption into solid-gas transmuter recipes", () => {
     const index = buildModuleBalancingIndex(createRegistryContract(), createState());
