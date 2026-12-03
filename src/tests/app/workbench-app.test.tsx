@@ -1729,7 +1729,7 @@ describe("WorkbenchApp", () => {
     expect(leftMouseEvent.defaultPrevented).toBe(false);
   });
 
-  it("renders the bottom-left rotate view toolbar and emits rotate view button gestures", () => {
+  it("rotates the main workbench once on touch release and separately on keyboard activation", () => {
     const workspace = createWorkspace();
     const editorHost = createEditorTestHost(workspace);
     const appHost = createAppTestHost(workspace);
@@ -1790,8 +1790,14 @@ describe("WorkbenchApp", () => {
         clientY: 720,
         buttons: 0,
       });
-      dispatchClickEvent(rotateViewButton, { detail: 0 });
     });
+
+    const view = getTestView(editorHost.workspace);
+    expect(view.state.displayRotation).toBe(90);
+    // AI-CORRECTION 2026-12-02：触屏兼容点击与独立键盘激活分别验证，不能在一次触摸手势中混用。
+    // Original code: dispatchClickEvent(rotateViewButton, { detail: 0 });
+    act(() => { dispatchClickEvent(rotateViewButton, { detail: 1 }); });
+    expect(view.state.displayRotation).toBe(90);
 
     expect(gestures).toMatchObject([
       {
@@ -1810,6 +1816,47 @@ describe("WorkbenchApp", () => {
       ".canvas-bottom-left-secondary-toolbar-hold-progress",
     )).toBeNull();
     expect(getTestView(editorHost.workspace).state.displayRotation).toBe(90);
+    act(() => { rotateViewButton.focus(); dispatchClickEvent(rotateViewButton, { detail: 0 }); });
+    expect(document.activeElement).toBe(rotateViewButton);
+    expect(view.state.displayRotation).toBe(180);
+  });
+
+  it("keeps main canvas focus for mouse rotate, and resets on long press", () => {
+    const workspace = createWorkspace();
+    const editorHost = createEditorTestHost(workspace);
+    const appHost = createAppTestHost(workspace);
+    act(() => { root.render(<WorkbenchApp appHost={appHost} />); });
+
+    const canvas = container.querySelector<HTMLElement>("main.canvas-panel")!;
+    const button = container.querySelector<HTMLButtonElement>('[data-ui-button-id="canvas-bottom-left-secondary-toolbar-button-rotate-view"]')!;
+    const view = getTestView(editorHost.workspace);
+    const activeTool = appHost.mainCanvas.state.activeTool;
+    const documentBefore = editorHost.internalDocument.getSnapshot();
+    const press = (pointerId: number) => {
+      dispatchPointerEvent(button, "pointerdown", { pointerId, pointerType: "mouse", clientX: 90, clientY: 720, buttons: 1 });
+      const mouseDown = new MouseEvent("mousedown", { button: 0, bubbles: true, cancelable: true });
+      expect(button.dispatchEvent(mouseDown)).toBe(false);
+      expect(document.activeElement).toBe(canvas);
+    };
+    const release = (pointerId: number) => {
+      dispatchPointerEvent(button, "pointerup", { pointerId, pointerType: "mouse", clientX: 90, clientY: 720, buttons: 0 });
+      dispatchClickEvent(button, { detail: 1 });
+    };
+    act(() => { canvas.focus(); });
+    expect(document.activeElement).toBe(canvas);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => { press(42); release(42); });
+      expect(view.state.displayRotation).toBe(90);
+      act(() => { press(43); vi.advanceTimersByTime(2_000); });
+      expect(view.state.displayRotation).toBe(0);
+      act(() => { release(43); });
+      expect(view.state.displayRotation).toBe(0);
+      expect(appHost.mainCanvas.state.activeTool).toBe(activeTool);
+      expect(editorHost.internalDocument.getSnapshot().entities).toEqual(documentBefore.entities);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps pointer activity inside the canvas floating toolbar out of canvas gestures and emits selection action buttons for pointer activation", () => {

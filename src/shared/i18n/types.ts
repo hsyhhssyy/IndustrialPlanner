@@ -128,6 +128,7 @@ export type UiKey =
   | "eda.portsAny"
   | "eda.portsContinuous"
   | "eda.portsFullSide"
+  | "eda.portsMissing"
   | "eda.portsSupplyInvalid"
   | "eda.warehouseBus"
   | "eda.straight"

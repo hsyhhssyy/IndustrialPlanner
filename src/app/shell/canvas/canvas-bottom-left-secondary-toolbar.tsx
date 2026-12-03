@@ -1,4 +1,5 @@
 import type { AppHost } from "@/app/host/app-host";
+import type { CanvasInteractionController } from "@/app/canvas";
 import type { UiButtonHoldState } from "@/app/input/gesture/adapter";
 import { preventTouchPointerCompatibilityMouseEvents } from "@/app/shell/shared/ui-shell-null-handlers";
 import { WorkbenchIcon } from "@/app/shell/shared/workbench-icons";
@@ -16,6 +17,7 @@ const ROTATE_VIEW_BUTTON_ID = "canvas-bottom-left-secondary-toolbar-button-rotat
 interface CanvasBottomLeftSecondaryToolbarProps {
   appHost: AppHost;
   offsetForFloatingTools: boolean;
+  canvas?: CanvasInteractionController;
 }
 
 function joinClassNames(values: Array<string | undefined | false>): string {
@@ -25,14 +27,16 @@ function joinClassNames(values: Array<string | undefined | false>): string {
 export function CanvasBottomLeftSecondaryToolbar({
   appHost,
   offsetForFloatingTools,
+  canvas = appHost.mainCanvas,
 }: CanvasBottomLeftSecondaryToolbarProps) {
   const t = appHost.actions.translate;
   const label = t("action.rotateView");
+  const gestureAdapter = canvas.gestureAdapter;
   const [holdState, setHoldState] = useState<UiButtonHoldState>(() =>
-    appHost.gestureAdapter.getUiButtonHoldState(),
+    gestureAdapter.getUiButtonHoldState(),
   );
 
-  useEffect(() => appHost.gestureAdapter.subscribeUiButtonHoldState(setHoldState), [appHost]);
+  useEffect(() => gestureAdapter.subscribeUiButtonHoldState(setHoldState), [gestureAdapter]);
 
   const stopUiPropagation = (
     event:
@@ -67,7 +71,7 @@ export function CanvasBottomLeftSecondaryToolbar({
     if (typeof event.currentTarget.setPointerCapture === "function") {
       event.currentTarget.setPointerCapture(event.pointerId);
     }
-    appHost.gestureAdapter.handleUiButtonPressStart({
+    gestureAdapter.handleUiButtonPressStart({
       uiButtonId: ROTATE_VIEW_BUTTON_ID,
       pointerId: event.pointerId,
       pointerType: event.pointerType,
@@ -93,7 +97,7 @@ export function CanvasBottomLeftSecondaryToolbar({
       return;
     }
 
-    appHost.gestureAdapter.handleUiButtonPressEnd({
+    gestureAdapter.handleUiButtonPressEnd({
       uiButtonId: ROTATE_VIEW_BUTTON_ID,
       pointerId: event.pointerId,
       pointerType: event.pointerType,
@@ -134,9 +138,16 @@ export function CanvasBottomLeftSecondaryToolbar({
         aria-label={label}
         className={cm(styles, "canvas-bottom-left-secondary-toolbar-button")}
         data-ui-button-id={ROTATE_VIEW_BUTTON_ID}
-        onClick={stopUiPropagation}
+        onClick={event => {
+          stopUiPropagation(event);
+          if (event.detail === 0) canvas.view.actions.setViewportDisplayRotation(((canvas.view.state.displayRotation + 90) % 360) as 0 | 90 | 180 | 270);
+        }}
         onContextMenu={stopUiPropagationAndDefault}
         onLostPointerCapture={(event) => handleRotateButtonPressEnd(event, "cancel")}
+        onMouseDown={event => {
+          // pointerdown 已启动旋转。保留画布焦点，避免兼容 mousedown 引起的 blur 取消本次按压。
+          if (event.button === 0) stopUiPropagationAndDefault(event);
+        }}
         onPointerCancel={(event) => handleRotateButtonPressEnd(event, "cancel")}
         onPointerDown={handleRotateButtonPointerDown}
         onPointerMove={stopUiPropagation}

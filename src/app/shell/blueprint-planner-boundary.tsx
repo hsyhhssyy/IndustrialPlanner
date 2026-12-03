@@ -1,140 +1,233 @@
-import { BlueprintPlannerChoice } from "./blueprint-planner-choice";
-import { useEffect, useRef } from "react";
 import { observer } from "mobx-react-lite";
-import type { BlueprintPlannerManualBoundarySide, BlueprintPlannerManualNode, BlueprintPlannerRequest } from "@/domain/blueprint-planner";
-import { isPlannerManualBoundaryDevice, manualBoundarySides, manualBusEdge } from "@/shared/planner-manual-devices";
-import { matchManualPlacements } from "@/shared/planner-manual-binding";
-import { createEntityIconAssetUrl, createItemIconAssetUrl } from "@/shared/browser/public-asset-url";
+import type { BlueprintPlannerManualBoundarySide, BlueprintPlannerManualNode, BlueprintPlannerOptions } from "@/domain/blueprint-planner";
+import type { GridRotation } from "@/domain/shared/grid";
+import { manualBoundarySides } from "@/shared/planner-manual-devices";
+import { physicalManualWarehousePortEdge, resolveManualWarehousePorts } from "./blueprint-planner-manual-state";
+import { createItemIconAssetUrl } from "@/shared/browser/public-asset-url";
 import type { AppHost } from "../host";
-import { InteractiveTooltip } from "./shared";
+import { rotateManualCanvasEdge } from "./blueprint-planner-dimension-guides";
 import styles from "./blueprint-planner-boundary.module.scss";
 
-export const BlueprintPlannerBoundary = observer(function BlueprintPlannerBoundary({ appHost, request, disabled }: {
-  appHost: AppHost; request: BlueprintPlannerRequest; disabled: boolean;
+export const BlueprintPlannerBoundaryPorts = observer(function BlueprintPlannerBoundaryPorts({
+  appHost, shape, disabled, viewRotation = 0, activePortId, onSelectPort, onAssignSide,
+}: {
+  appHost: AppHost; shape: BlueprintPlannerOptions["warehouseBus"]; disabled: boolean;
+  viewRotation?: GridRotation; activePortId?: string | null;
+  onSelectPort: (node: BlueprintPlannerManualNode, pointerMode: "mouse" | "touch") => void;
+  onAssignSide?: (node: BlueprintPlannerManualNode, side: BlueprintPlannerManualBoundarySide | null) => void;
 }) {
   const state = appHost.blueprintPlannerDialog.manual, layout = state.layout;
   const registry = appHost.workspace.registry, t = appHost.actions.translate;
-  const currentRequest = useRef(request); currentRequest.current = request;
-  const compatible = state.hasCurrentLayoutFormat;
-  const preparationKey = compatible ? appHost.workspace.blueprintPlanner?.queries.getManualPreparationKey({ ...request, manualLayout: layout }) : undefined;
-  useEffect(() => { if (compatible) void state.prepare(currentRequest.current); }, [state, compatible, preparationKey]);
-  if (!layout) return null;
-  if (!compatible) return <section className={styles.boundary} aria-label={t("eda.wizard.boundary")}>
-    <p role="alert" className={styles.conflict}>{t("eda.manual.incompatibleFormat")}</p>
-  </section>;
-  const busy = disabled || state.loading, direction = layout.boundary.rotation;
-  const free = layout.orientation === "free";
-  const sides = manualBoundarySides(request.options.warehouseBus);
-  const matched = matchManualPlacements(layout.preparation.nodes, layout.boundary.assignments, layout.mode).assignments;
-  // 失效历史引用仅进入冲突提示，不得通过相同ID冒充当前节点的有效分配。
-  const assignments = new Map(layout.boundary.assignments.flatMap(entry => {
-    const node = matched.get(entry.referenceNode.id);
-    return node ? [[node.id, entry] as const] : [];
-  }));
-  const nodes = layout.preparation.nodes.filter(node => {
-    const definition = registry.queries.findEntityDefinition(node.definitionId);
-    return definition && isPlannerManualBoundaryDevice(definition);
-  });
-  // AI-REMOVED 2026-11-21: Reason: 复用正式分段选择控件。Trigger: REQ-051选边。Evidence: BlueprintPlannerChoice已有键盘和响应式行为。
-// Replacement: 上方BlueprintPlannerChoice。Risk: Low。Human Review: Required
-// Original code:
-//       <strong>{t("eda.manual.busEdges")}</strong>
-//       {(["base", ...(request.options.warehouseBus === "corner" ? ["left"] : [])] as BlueprintPlannerManualBoundarySide[]).map(role => <div key={role} className={styles.busChoice}>
-//         <span>{t(role === "base" ? "eda.manual.busBase" : "eda.manual.busBranch")}</span>
-//         {(role === "left" ? ["left", "right"] : request.options.warehouseBus === "straight" ? ["bottom", "left", "top", "right"] : ["bottom", "top"]).map(value =>
-//           <button key={value} type="button" data-bus-role={role} data-bus-edge={value} aria-pressed={edge(role) === value} disabled={busy}
-//             onClick={() => state.setBusEdge(role, value as "top" | "right" | "bottom" | "left")}>{t(`eda.manual.busEdge.${value}`)}</button>)}
-//       </div>)}
-// AI-REMOVED 2026-11-21: Reason: 所属角色独立映射物理边。Trigger: REQ-051 存取线选边。
-  // Evidence: 固定sideIndex无法表示顶边和右支段。Replacement: manualBusEdge。Risk: Low。Human Review: Required
-  // Original code:
-  // const sideIndex = (side: BlueprintPlannerManualBoundarySide) => (({ base: 2, left: 3, right: 1 })[side] + (diagramDirection ?? 0) / 90) % 4;
-  // const sideLabel = (side: BlueprintPlannerManualBoundarySide) => t(`eda.manual.side.${side}`);
-  const edge = (side: BlueprintPlannerManualBoundarySide) => manualBusEdge(request.options.warehouseBus, layout.boundary.busEdges, side);
-  const sideIndex = (side: BlueprintPlannerManualBoundarySide) => ({ top: 0, right: 1, bottom: 2, left: 3 })[edge(side)];
-  const sideLabel = (side: BlueprintPlannerManualBoundarySide) => t(`eda.manual.busEdge.${edge(side)}`);
-  const title = (node: BlueprintPlannerManualNode) => t(registry.queries.findEntityDefinition(node.definitionId)?.nameKey ?? node.definitionId);
-  const details = (node: BlueprintPlannerManualNode) => {
-    const itemId = (node.outputs.length ? node.outputs : node.inputs)[0]?.itemId;
-    return `${title(node)} #${nodes.indexOf(node) + 1}${itemId ? ` · ${t(registry.queries.findItemDefinition(itemId)?.nameKey ?? itemId)}` : ""} · ${assignments.has(node.id) ? sideLabel(assignments.get(node.id)!.side) : t("eda.manual.diagram.unassigned")}`;
-  };
-  const portIcon = (node: BlueprintPlannerManualNode) => {
-    const definition = registry.queries.findEntityDefinition(node.definitionId)!;
-    const itemId = (node.outputs.length ? node.outputs : node.inputs)[0]?.itemId;
-    const item = itemId ? registry.queries.findItemDefinition(itemId) : undefined;
-    return <InteractiveTooltip<HTMLSpanElement> key={node.id} text={`${details(node)}${assignments.has(node.id) && !sides.includes(assignments.get(node.id)!.side) ? ` · ${t("eda.manual.diagram.unavailable")}` : ""}`}>
-      {trigger => <span {...trigger} tabIndex={0} className={styles.portChip} aria-label={details(node)}
-        aria-invalid={assignments.has(node.id) && !sides.includes(assignments.get(node.id)!.side)} data-port-id={node.id} data-icon-kind={itemId ? "item" : "entity"}>
-        <img src={itemId ? createItemIconAssetUrl(item?.iconId ?? itemId) : createEntityIconAssetUrl(definition.iconPath)} alt="" />
-      </span>}
-    </InteractiveTooltip>;
-  };
-  const unassigned = nodes.filter(node => !assignments.has(node.id) || !sides.includes(assignments.get(node.id)!.side));
-  const invalid = layout.boundary.assignments.filter(entry => !matched.has(entry.referenceNode.id));
-  return <section className={styles.boundary} aria-label={t("eda.wizard.boundary")}>
-    <p className={styles.explanation}>
-      {free ? <>{t("eda.manual.diagram.free")}{" "}</> : null}
-      {t("eda.manual.diagram.busDefaults")}
-    </p>
-    <div className={styles.busChoices}>
-      {(["base", ...(request.options.warehouseBus === "corner" ? ["left"] : [])] as BlueprintPlannerManualBoundarySide[]).map(role => <div key={role} data-bus-role={role}>
-        <BlueprintPlannerChoice label={t(request.options.warehouseBus === "straight" ? "eda.manual.busEdges" : role === "base" ? "eda.manual.busBase" : "eda.manual.busBranch")}
-          value={edge(role)} disabled={busy} onChange={value => state.setBusEdge(role, value as "top" | "right" | "bottom" | "left")}
-          choices={(role === "left" ? ["left", "right"] : request.options.warehouseBus === "straight" ? ["bottom", "left", "top", "right"] : ["bottom", "top"])
-            .map(value => ({ value, label: t(`eda.manual.busEdge.${value}`) }))} />
-      </div>)}
-    </div>
-    <div className={styles.assignmentPanel}>
-      <div className={styles.portRows}>
-        <strong className={styles.portHeading}>{t("eda.manual.side")}</strong>
-        {nodes.map((node, index) => {
-          const assignment = assignments.get(node.id);
-          const itemIds = [...new Set((node.outputs.length ? node.outputs : node.inputs).map(flow => flow.itemId))];
-          const definition = registry.queries.findEntityDefinition(node.definitionId)!;
-          const unavailable = assignment && !sides.includes(assignment.side);
-          return <label key={node.id} className={styles.portRow} data-port-row={node.id}>
-            <img src={createEntityIconAssetUrl(definition.iconPath)} alt="" />
-            <span className={styles.portName}><strong>{title(node)} #{index + 1}</strong>
-              {itemIds.length ? <span>{itemIds.map(id => t(registry.queries.findItemDefinition(id)?.nameKey ?? id)).join(" · ")}</span> : null}
-              {unavailable ? <span role="alert" className={styles.conflict}>{t("eda.manual.diagram.unavailable")}</span> : null}
-            </span>
-            <select data-port-select={node.id} aria-label={`${title(node)} #${index + 1}${itemIds.length ? ` · ${itemIds.map(id => t(registry.queries.findItemDefinition(id)?.nameKey ?? id)).join(" · ")}` : ""} · ${t("eda.manual.side")}`}
-              disabled={busy} value={assignment?.side ?? "auto"} aria-invalid={!!unavailable}
-              onChange={event => state.setBoundarySide(node, event.currentTarget.value === "auto" ? null : event.currentTarget.value as BlueprintPlannerManualBoundarySide)}>
-              <option value="auto">{t("eda.manual.auto")}</option>
-              {sides.map(side => <option key={side} value={side}>{sideLabel(side)}</option>)}
-              {unavailable ? <option value={assignment.side} disabled>{sideLabel(assignment.side)}</option> : null}
-            </select>
-          </label>;
-        })}
-      </div>
-      <div className={styles.illustration}>
-      <div className={styles.graph} role="group" aria-label={t("eda.manual.diagram.title")} data-direction={free ? "free" : direction ?? 0} data-shape={request.options.warehouseBus}>
-        <svg viewBox="0 0 320 240" preserveAspectRatio="none" aria-hidden="true" className={styles.lines}>
-          {sides.map(side => <path key={side} data-boundary-side={side} data-edge={sideIndex(side)}
-            d={["M40 35H280", "M280 35V205", "M40 205H280", "M40 35V205"][sideIndex(side)]}
-            className={side === "base" ? styles.baseLine : styles.sideLine} />)}
-        </svg>
-        {sides.map(side => <div key={side} className={styles.sideArea} data-edge={sideIndex(side)} data-side={side}>
-          <span className={styles.edgeLabel} data-side={side}>{sideLabel(side)}</span>
-          <div className={styles.edgePorts} data-port-side={side} role="group" aria-label={sideLabel(side)}>
-            {nodes.filter(node => assignments.get(node.id)?.side === side).map(portIcon)}
-          </div>
-        </div>)}
-      </div>
-      {/* fixed旧null与显式0同为草稿下侧；free图仅示意固定布局，不读旧方向。 */}
-      {unassigned.length ? <div className={styles.unassigned} aria-label={t("eda.manual.diagram.unassigned")}>
-        <span>{t("eda.manual.auto")}</span>
-        <div className={styles.portBand}>{unassigned.map(portIcon)}</div>
-      </div> : null}
-      </div>
-      {invalid.map(entry => <div key={entry.referenceNode.id} className={styles.conflict} role="alert"><span>{title(entry.referenceNode)}</span>
-        <button type="button" disabled={busy} onClick={() => state.removeBoundaryReference(entry.referenceNode.id)}>{t("eda.manual.remove")}</button></div>)}
-    </div>
-    {state.loading ? <span role="status">{t("eda.manual.preparing")}</span> : null}
-    {state.error ? <p role="alert">{state.error}</p> : null}
+  if (!layout || !state.hasCurrentLayoutFormat) return null;
+  const busy = disabled || state.loading;
+  const sides = manualBoundarySides(shape);
+  const { nodes, assignments, conflicts } = resolveManualWarehousePorts(layout, registry);
+  const items = (node: BlueprintPlannerManualNode) => [...new Set([...node.inputs, ...node.outputs].map(flow => flow.itemId))];
+  const conflictIds = new Set(conflicts.map(entry => entry.referenceNode.id));
+  // AI-REMOVED 2026-12-02: 逐口身份判定移至状态与界面共用实现。Trigger: ST3-RQ-015。
+  // Evidence: 侧栏和下一步必须服从相同的逐实例匹配。Replacement: resolveManualWarehousePorts。
+  // Risk: Low。Human Review: Required。Original code:
+  // const assignments = new Map(layout.boundary.assignments.map(entry => [entry.referenceNode.id, entry]));
+  // const items = (node: BlueprintPlannerManualNode) => [...new Set([...node.inputs, ...node.outputs].map(flow => flow.itemId))];
+  // const nodes = layout.preparation.nodes.filter(node => {
+  // const definition = registry.queries.findEntityDefinition(node.definitionId);
+  // return definition && isPlannerManualBoundaryDevice(definition) && items(node).length > 0;
+  // });
+  // const assignmentOf = (node: BlueprintPlannerManualNode) => {
+  // const assignment = assignments.get(node.id);
+  // return assignment && manualBindingKey(assignment.referenceNode, "recipe") === manualBindingKey(node, "recipe") ? assignment : undefined;
+  // };
+  // const currentAssignments = new Set(nodes.map(assignmentOf).filter(entry => entry !== undefined));
+  // const invalid = layout.boundary.assignments.filter(entry => !currentAssignments.has(entry));
+  const edgeLabel = (side: BlueprintPlannerManualBoundarySide) =>
+    t(`eda.manual.busEdge.${rotateManualCanvasEdge(physicalManualWarehousePortEdge(shape, layout.boundary.busEdges, side), viewRotation)}`);
+  const portLabel = (node: BlueprintPlannerManualNode) => t(registry.queries.findEntityDefinition(node.definitionId)?.nameKey ?? node.definitionId);
+  const itemLabel = (id: string) => t(registry.queries.findItemDefinition(id)?.nameKey ?? id);
+  if (nodes.length === 0 && conflicts.length === 0) return null;
+  return <section className={styles.portRows} aria-label={t("eda.manual.warehousePorts")}>
+    <strong className={styles.portHeading}>{t("eda.manual.warehousePorts")}</strong>
+    {nodes.map((node, index) => {
+      const assignment = assignments.get(node.id);
+      const rowDisabled = busy || conflictIds.has(node.id);
+      const itemIds = items(node);
+      const label = `${portLabel(node)} #${index + 1}`;
+      const detail = itemIds.map(itemLabel).join(" · ");
+      const unavailable = assignment && !sides.includes(assignment.side);
+      return <div key={node.id} className={styles.portRow} data-port-row={node.id}>
+        <button type="button" className={styles.portButton} draggable disabled={rowDisabled} data-port-id={node.id}
+          aria-label={`${label} · ${detail}`} aria-pressed={activePortId === node.id}
+          onClick={event => { if (event.detail === 0) onSelectPort(node, "mouse"); }}
+          onPointerUp={event => { if (event.button === 0) onSelectPort(node, event.pointerType === "mouse" ? "mouse" : "touch"); }}
+          onDragStart={event => {
+            event.stopPropagation();
+            event.dataTransfer.setData("application/x-planner-warehouse-port", node.id);
+            onSelectPort(node, "mouse");
+          }}>
+          <img src={createItemIconAssetUrl(registry.queries.findItemDefinition(itemIds[0]!)?.iconId ?? itemIds[0]!)} alt="" />
+          <span className={styles.portName}><strong>{label}</strong><span>{detail}</span></span>
+        </button>
+        <select data-port-select={node.id} aria-label={`${label} · ${detail} · ${t("eda.manual.side")}`}
+          disabled={rowDisabled} value={assignment?.side ?? "auto"} aria-invalid={!!unavailable || conflictIds.has(node.id)}
+          onChange={event => (onAssignSide ?? state.setBoundarySide)(node,
+            event.currentTarget.value === "auto" ? null : event.currentTarget.value as BlueprintPlannerManualBoundarySide)}>
+          <option value="auto">{t("eda.manual.auto")}</option>
+          {sides.map(side => <option key={side} value={side}>{edgeLabel(side)}</option>)}
+          {unavailable ? <option value={assignment.side} disabled>{edgeLabel(assignment.side)}</option> : null}
+        </select>
+        {unavailable ? <span role="alert" className={styles.conflict}>{t("eda.manual.diagram.unavailable")}</span> : null}
+      </div>;
+    })}
+    {conflicts.map(entry => <div key={entry.referenceNode.id} className={styles.conflict} role="alert">
+      <span>{portLabel(entry.referenceNode)} · {items(entry.referenceNode).map(itemLabel).join(" · ")} · {t("eda.manual.diagram.unavailable")}</span>
+      <button type="button" disabled={busy} onClick={() => state.removeBoundaryReference(entry.referenceNode.id)}>{t("eda.manual.remove")}</button>
+    </div>)}
   </section>;
 });
+
+// AI-REMOVED 2026-12-02:
+// Reason: 逐口列表进入画布设备侧栏，真实画布提供存取线和仓库口位置。
+// Trigger: ST3-RQ-015 合并存取口与边界步骤。
+// Evidence: BlueprintPlannerBoundaryPorts 与统一场景共享布局及边引用。
+// Replacement: 上方逐实例列表及 BlueprintPlannerManual。
+// Risk: 逐口边名称随视角改变，已失效的边继续显示冲突。Human Review: Required
+// Original code:
+// import { BlueprintPlannerChoice } from "./blueprint-planner-choice";
+// import { useEffect, useRef } from "react";
+// import { observer } from "mobx-react-lite";
+// import type { BlueprintPlannerManualBoundarySide, BlueprintPlannerManualNode, BlueprintPlannerRequest } from "@/domain/blueprint-planner";
+// import { isPlannerManualBoundaryDevice, manualBoundarySides, manualBusEdge } from "@/shared/planner-manual-devices";
+// import { matchManualPlacements } from "@/shared/planner-manual-binding";
+// import { createEntityIconAssetUrl, createItemIconAssetUrl } from "@/shared/browser/public-asset-url";
+// import type { AppHost } from "../host";
+// import { InteractiveTooltip } from "./shared";
+// import styles from "./blueprint-planner-boundary.module.scss";
+//
+// export const BlueprintPlannerBoundary = observer(function BlueprintPlannerBoundary({ appHost, request, disabled }: {
+//   appHost: AppHost; request: BlueprintPlannerRequest; disabled: boolean;
+// }) {
+//   const state = appHost.blueprintPlannerDialog.manual, layout = state.layout;
+//   const registry = appHost.workspace.registry, t = appHost.actions.translate;
+//   const currentRequest = useRef(request); currentRequest.current = request;
+//   const compatible = state.hasCurrentLayoutFormat;
+//   const preparationKey = compatible ? appHost.workspace.blueprintPlanner?.queries.getManualPreparationKey({ ...request, manualLayout: layout }) : undefined;
+//   useEffect(() => { if (compatible) void state.prepare(currentRequest.current); }, [state, compatible, preparationKey]);
+//   if (!layout) return null;
+//   if (!compatible) return <section className={styles.boundary} aria-label={t("eda.wizard.boundary")}>
+//     <p role="alert" className={styles.conflict}>{t("eda.manual.incompatibleFormat")}</p>
+//   </section>;
+//   const busy = disabled || state.loading, direction = layout.boundary.rotation;
+//   const free = layout.orientation === "free";
+//   const sides = manualBoundarySides(request.options.warehouseBus);
+//   const matched = matchManualPlacements(layout.preparation.nodes, layout.boundary.assignments, layout.mode).assignments;
+//   // 失效历史引用仅进入冲突提示，不得通过相同ID冒充当前节点的有效分配。
+//   const assignments = new Map(layout.boundary.assignments.flatMap(entry => {
+//     const node = matched.get(entry.referenceNode.id);
+//     return node ? [[node.id, entry] as const] : [];
+//   }));
+//   const nodes = layout.preparation.nodes.filter(node => {
+//     const definition = registry.queries.findEntityDefinition(node.definitionId);
+//     return definition && isPlannerManualBoundaryDevice(definition);
+//   });
+//   // AI-REMOVED 2026-11-21: Reason: 复用正式分段选择控件。Trigger: REQ-051选边。Evidence: BlueprintPlannerChoice已有键盘和响应式行为。
+// // Replacement: 上方BlueprintPlannerChoice。Risk: Low。Human Review: Required
+// // Original code:
+// //       <strong>{t("eda.manual.busEdges")}</strong>
+// //       {(["base", ...(request.options.warehouseBus === "corner" ? ["left"] : [])] as BlueprintPlannerManualBoundarySide[]).map(role => <div key={role} className={styles.busChoice}>
+// //         <span>{t(role === "base" ? "eda.manual.busBase" : "eda.manual.busBranch")}</span>
+// //         {(role === "left" ? ["left", "right"] : request.options.warehouseBus === "straight" ? ["bottom", "left", "top", "right"] : ["bottom", "top"]).map(value =>
+// //           <button key={value} type="button" data-bus-role={role} data-bus-edge={value} aria-pressed={edge(role) === value} disabled={busy}
+// //             onClick={() => state.setBusEdge(role, value as "top" | "right" | "bottom" | "left")}>{t(`eda.manual.busEdge.${value}`)}</button>)}
+// //       </div>)}
+// // AI-REMOVED 2026-11-21: Reason: 所属角色独立映射物理边。Trigger: REQ-051 存取线选边。
+//   // Evidence: 固定sideIndex无法表示顶边和右支段。Replacement: manualBusEdge。Risk: Low。Human Review: Required
+//   // Original code:
+//   // const sideIndex = (side: BlueprintPlannerManualBoundarySide) => (({ base: 2, left: 3, right: 1 })[side] + (diagramDirection ?? 0) / 90) % 4;
+//   // const sideLabel = (side: BlueprintPlannerManualBoundarySide) => t(`eda.manual.side.${side}`);
+//   const edge = (side: BlueprintPlannerManualBoundarySide) => manualBusEdge(request.options.warehouseBus, layout.boundary.busEdges, side);
+//   const sideIndex = (side: BlueprintPlannerManualBoundarySide) => ({ top: 0, right: 1, bottom: 2, left: 3 })[edge(side)];
+//   const sideLabel = (side: BlueprintPlannerManualBoundarySide) => t(`eda.manual.busEdge.${edge(side)}`);
+//   const title = (node: BlueprintPlannerManualNode) => t(registry.queries.findEntityDefinition(node.definitionId)?.nameKey ?? node.definitionId);
+//   const details = (node: BlueprintPlannerManualNode) => {
+//     const itemId = (node.outputs.length ? node.outputs : node.inputs)[0]?.itemId;
+//     return `${title(node)} #${nodes.indexOf(node) + 1}${itemId ? ` · ${t(registry.queries.findItemDefinition(itemId)?.nameKey ?? itemId)}` : ""} · ${assignments.has(node.id) ? sideLabel(assignments.get(node.id)!.side) : t("eda.manual.diagram.unassigned")}`;
+//   };
+//   const portIcon = (node: BlueprintPlannerManualNode) => {
+//     const definition = registry.queries.findEntityDefinition(node.definitionId)!;
+//     const itemId = (node.outputs.length ? node.outputs : node.inputs)[0]?.itemId;
+//     const item = itemId ? registry.queries.findItemDefinition(itemId) : undefined;
+//     return <InteractiveTooltip<HTMLSpanElement> key={node.id} text={`${details(node)}${assignments.has(node.id) && !sides.includes(assignments.get(node.id)!.side) ? ` · ${t("eda.manual.diagram.unavailable")}` : ""}`}>
+//       {trigger => <span {...trigger} tabIndex={0} className={styles.portChip} aria-label={details(node)}
+//         aria-invalid={assignments.has(node.id) && !sides.includes(assignments.get(node.id)!.side)} data-port-id={node.id} data-icon-kind={itemId ? "item" : "entity"}>
+//         <img src={itemId ? createItemIconAssetUrl(item?.iconId ?? itemId) : createEntityIconAssetUrl(definition.iconPath)} alt="" />
+//       </span>}
+//     </InteractiveTooltip>;
+//   };
+//   const unassigned = nodes.filter(node => !assignments.has(node.id) || !sides.includes(assignments.get(node.id)!.side));
+//   const invalid = layout.boundary.assignments.filter(entry => !matched.has(entry.referenceNode.id));
+//   return <section className={styles.boundary} aria-label={t("eda.wizard.boundary")}>
+//     <p className={styles.explanation}>
+//       {free ? <>{t("eda.manual.diagram.free")}{" "}</> : null}
+//       {t("eda.manual.diagram.busDefaults")}
+//     </p>
+//     <div className={styles.busChoices}>
+//       {(["base", ...(request.options.warehouseBus === "corner" ? ["left"] : [])] as BlueprintPlannerManualBoundarySide[]).map(role => <div key={role} data-bus-role={role}>
+//         <BlueprintPlannerChoice label={t(request.options.warehouseBus === "straight" ? "eda.manual.busEdges" : role === "base" ? "eda.manual.busBase" : "eda.manual.busBranch")}
+//           value={edge(role)} disabled={busy} onChange={value => state.setBusEdge(role, value as "top" | "right" | "bottom" | "left")}
+//           choices={(role === "left" ? ["left", "right"] : request.options.warehouseBus === "straight" ? ["bottom", "left", "top", "right"] : ["bottom", "top"])
+//             .map(value => ({ value, label: t(`eda.manual.busEdge.${value}`) }))} />
+//       </div>)}
+//     </div>
+//     <div className={styles.assignmentPanel}>
+//       <div className={styles.portRows}>
+//         <strong className={styles.portHeading}>{t("eda.manual.side")}</strong>
+//         {nodes.map((node, index) => {
+//           const assignment = assignments.get(node.id);
+//           const itemIds = [...new Set((node.outputs.length ? node.outputs : node.inputs).map(flow => flow.itemId))];
+//           const definition = registry.queries.findEntityDefinition(node.definitionId)!;
+//           const unavailable = assignment && !sides.includes(assignment.side);
+//           return <label key={node.id} className={styles.portRow} data-port-row={node.id}>
+//             <img src={createEntityIconAssetUrl(definition.iconPath)} alt="" />
+//             <span className={styles.portName}><strong>{title(node)} #{index + 1}</strong>
+//               {itemIds.length ? <span>{itemIds.map(id => t(registry.queries.findItemDefinition(id)?.nameKey ?? id)).join(" · ")}</span> : null}
+//               {unavailable ? <span role="alert" className={styles.conflict}>{t("eda.manual.diagram.unavailable")}</span> : null}
+//             </span>
+//             <select data-port-select={node.id} aria-label={`${title(node)} #${index + 1}${itemIds.length ? ` · ${itemIds.map(id => t(registry.queries.findItemDefinition(id)?.nameKey ?? id)).join(" · ")}` : ""} · ${t("eda.manual.side")}`}
+//               disabled={busy} value={assignment?.side ?? "auto"} aria-invalid={!!unavailable}
+//               onChange={event => state.setBoundarySide(node, event.currentTarget.value === "auto" ? null : event.currentTarget.value as BlueprintPlannerManualBoundarySide)}>
+//               <option value="auto">{t("eda.manual.auto")}</option>
+//               {sides.map(side => <option key={side} value={side}>{sideLabel(side)}</option>)}
+//               {unavailable ? <option value={assignment.side} disabled>{sideLabel(assignment.side)}</option> : null}
+//             </select>
+//           </label>;
+//         })}
+//       </div>
+//       <div className={styles.illustration}>
+//       <div className={styles.graph} role="group" aria-label={t("eda.manual.diagram.title")} data-direction={free ? "free" : direction ?? 0} data-shape={request.options.warehouseBus}>
+//         <svg viewBox="0 0 320 240" preserveAspectRatio="none" aria-hidden="true" className={styles.lines}>
+//           {sides.map(side => <path key={side} data-boundary-side={side} data-edge={sideIndex(side)}
+//             d={["M40 35H280", "M280 35V205", "M40 205H280", "M40 35V205"][sideIndex(side)]}
+//             className={side === "base" ? styles.baseLine : styles.sideLine} />)}
+//         </svg>
+//         {sides.map(side => <div key={side} className={styles.sideArea} data-edge={sideIndex(side)} data-side={side}>
+//           <span className={styles.edgeLabel} data-side={side}>{sideLabel(side)}</span>
+//           <div className={styles.edgePorts} data-port-side={side} role="group" aria-label={sideLabel(side)}>
+//             {nodes.filter(node => assignments.get(node.id)?.side === side).map(portIcon)}
+//           </div>
+//         </div>)}
+//       </div>
+//       {/* fixed旧null与显式0同为草稿下侧；free图仅示意固定布局，不读旧方向。 */}
+//       {unassigned.length ? <div className={styles.unassigned} aria-label={t("eda.manual.diagram.unassigned")}>
+//         <span>{t("eda.manual.auto")}</span>
+//         <div className={styles.portBand}>{unassigned.map(portIcon)}</div>
+//       </div> : null}
+//       </div>
+//       {invalid.map(entry => <div key={entry.referenceNode.id} className={styles.conflict} role="alert"><span>{title(entry.referenceNode)}</span>
+//         <button type="button" disabled={busy} onClick={() => state.removeBoundaryReference(entry.referenceNode.id)}>{t("eda.manual.remove")}</button></div>)}
+//     </div>
+//     {state.loading ? <span role="status">{t("eda.manual.preparing")}</span> : null}
+//     {state.error ? <p role="alert">{state.error}</p> : null}
+//   </section>;
+// });
 
 // AI-REMOVED 2026-11-21:
 // Reason: 用户恢复逐口原生所属边下拉，图仅只读美化，取消图上编辑。

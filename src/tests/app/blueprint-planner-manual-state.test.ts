@@ -173,3 +173,124 @@ it("存取线物理边独立于朝向，随草稿撤销恢复并在跨形态时�
     expect(controller.manual.layout!.boundary.busEdges).toEqual({ base: "bottom", left: "left", right: "right" });
   } finally { planner.dispose(); app.dispose(); }
 });
+
+it("设备档导入失效逐口引用，编辑当前口不撤销冲突，显式清除才允许开算", async () => {
+  const { workspace, app } = createAppTestWorkspace();
+  const planner = createBlueprintPlannerHost(workspace, { storage: null });
+  const controller = app.blueprintPlannerDialog;
+  const manual = controller.manual;
+  try {
+    await controller.open((separator.request as BlueprintPlannerRequest).plan);
+    controller.updateOptions({ warehouseBus: "corner", solidSupply: "warehouse" });
+    manual.setEnabled(true);
+    manual.setMode("device");
+    await manual.prepare(controller.getRequest());
+    const request = controller.getRequest();
+    const layout = request.manualLayout!;
+    const first = layout.preparation.nodes.find(node => node.definitionId === "unloader_1")!;
+    const stale = { ...first, id: "historical-warehouse-port", outputs: [{ itemId: "item_carbon_mtl", perMinute: 15 }] };
+    const file = planner.queries.exportDraft({ ...request, manualLayout: { ...layout, boundary: {
+      ...layout.boundary, assignments: [{ referenceNode: stale, side: "left" }],
+    } } });
+    const restoredId = await planner.actions.importTask(JSON.parse(JSON.stringify(file)));
+    await controller.selectTask(restoredId, planner.queries.getLastRequest(restoredId) ?? undefined);
+    await manual.prepare(controller.getRequest());
+    expect(manual.error).toBeNull();
+    // AI-CORRECTION 2026-12-03：准备和编辑共用逐口身份校验，旧引用在准备结果中也应标红。
+    // Original code: expect(manual.layout!.preparation.placementIssues).toEqual([]);
+    expect(manual.layout!.preparation.placementIssues).toContainEqual({ kind: "incompatible", nodeIds: [stale.id] });
+    expect(manual.blocked()).toBe(true);
+    const current = manual.preparation.nodes.find(node => node.id === first.id)!;
+    const marker = { side: "base", edge: "bottom", rect: { x: 4, y: 15, width: 3, height: 1 } } as const;
+    manual.setBoundarySide(current, "base", marker);
+    expect(manual.layout!.boundary.assignments.map(entry => [entry.referenceNode.id, entry.side]))
+      .toEqual([[stale.id, "left"], [current.id, "base"]]);
+    expect(manual.portMarkers[current.id]).toEqual(marker);
+    manual.removeBoundaryReference(stale.id);
+    await manual.prepare(controller.getRequest());
+    expect(manual.blocked()).toBe(false);
+    expect(manual.portMarkers[current.id]).toEqual(marker);
+    await controller.saveProductionTask();
+    const restored = planner.queries.exportTask(restoredId).request as BlueprintPlannerRequest;
+    expect(restored.manualLayout?.boundary.assignments).toEqual([{ referenceNode: current, side: "base" }]);
+    expect(restored.manualLayout).not.toHaveProperty("portMarkers");
+    const reopenedId = await planner.actions.importTask(JSON.parse(JSON.stringify(planner.queries.exportTask(restoredId))));
+    await controller.selectTask(reopenedId, planner.queries.getLastRequest(reopenedId) ?? undefined);
+    await manual.prepare(controller.getRequest());
+    expect(manual.blocked()).toBe(false);
+    expect(manual.layout!.boundary.assignments.map(entry => [entry.referenceNode.id, entry.side])).toEqual([[current.id, "base"]]);
+    expect(manual.portMarkers[current.id]).toBeUndefined();
+    manual.setBoundarySide(current, "base", marker);
+    expect(manual.portMarkers[current.id]).toEqual(marker);
+  } finally { planner.dispose(); app.dispose(); }
+});
+
+it("历史右支 L 切 U 再切 L 保留物理右边，失线后可从任务恢复或逐口解除", async () => {
+  const { workspace, app } = createAppTestWorkspace();
+  const planner = createBlueprintPlannerHost(workspace, { storage: null });
+  const controller = app.blueprintPlannerDialog;
+  const manual = controller.manual;
+  try {
+    await controller.open((separator.request as BlueprintPlannerRequest).plan);
+    controller.updateOptions({ warehouseBus: "corner" });
+    manual.setEnabled(true);
+    manual.setBusEdge("left", "right");
+    await manual.prepare(controller.getRequest());
+    const port = manual.preparation.nodes.find(node => node.definitionId === "unloader_1")!;
+    const marker = { side: "left", edge: "right", rect: { x: 22, y: 5, width: 1, height: 3 } } as const;
+    manual.setBoundarySide(port, "left", marker);
+    controller.updateOptions({ warehouseBus: "u-shaped" });
+    expect(manual.layout!.boundary.assignments).toEqual([{ referenceNode: port, side: "right" }]);
+    expect(manual.portMarkers[port.id]).toEqual({ ...marker, side: "right" });
+    controller.updateOptions({ warehouseBus: "corner" });
+    expect(manual.layout!.boundary).toMatchObject({ busEdges: { base: "bottom", left: "right" },
+      assignments: [{ referenceNode: port, side: "left" }] });
+    expect(manual.portMarkers[port.id]).toEqual(marker);
+
+    controller.updateOptions({ warehouseBus: "straight" });
+    await manual.prepare(controller.getRequest());
+    expect(manual.layout!.boundary.assignments).toEqual([{ referenceNode: port, side: "right" }]);
+    expect(manual.blocked()).toBe(true);
+    controller.updateOptions({ warehouseBus: "u-shaped" });
+    await manual.prepare(controller.getRequest());
+    expect(manual.blocked()).toBe(false);
+    expect(manual.portMarkers[port.id]).toEqual({ ...marker, side: "right" });
+
+    controller.updateOptions({ warehouseBus: "straight" });
+    await controller.saveProductionTask();
+    const file = planner.queries.exportTask(controller.viewTaskId!);
+    const id = await planner.actions.importTask(JSON.parse(JSON.stringify(file)));
+    await controller.selectTask(id, planner.queries.getLastRequest(id) ?? undefined);
+    await manual.prepare(controller.getRequest());
+    expect(manual.blocked()).toBe(true);
+    manual.setBoundarySide(port, null);
+    expect(manual.layout!.boundary.assignments).toEqual([]);
+    expect(manual.portMarkers[port.id]).toBeUndefined();
+    expect(manual.blocked()).toBe(false);
+  } finally { planner.dispose(); app.dispose(); }
+});
+
+it.each([["left", "corner", "left"], ["right", "corner", "left"],
+  ["left", "u-shaped", "left"], ["right", "u-shaped", "right"]] as const)(
+  "旧直线物理 %s 切 %s 后按当前构形的 %s 角色保留同一边和格位", async (edge, shape, role) => {
+    const { workspace, app } = createAppTestWorkspace();
+    const planner = createBlueprintPlannerHost(workspace, { storage: null });
+    const controller = app.blueprintPlannerDialog;
+    const manual = controller.manual;
+    try {
+      await controller.open((separator.request as BlueprintPlannerRequest).plan);
+      manual.setEnabled(true);
+      manual.setBusEdge("base", edge);
+      await manual.prepare(controller.getRequest());
+      const port = manual.preparation.nodes.find(node => node.definitionId === "unloader_1")!;
+      const marker = { side: "base", edge, rect: { x: edge === "left" ? 0 : 22, y: 5, width: 1, height: 3 } } as const;
+      manual.setBoundarySide(port, "base", marker);
+      controller.updateOptions({ warehouseBus: shape });
+      await manual.prepare(controller.getRequest());
+      const boundary = manual.layout!.boundary;
+      expect(boundary.busEdges?.[role]).toBe(edge);
+      expect(boundary.assignments).toEqual([{ referenceNode: port, side: role }]);
+      expect(manual.portMarkers[port.id]).toEqual({ ...marker, side: role });
+      expect(manual.blocked()).toBe(false);
+    } finally { planner.dispose(); app.dispose(); }
+  });

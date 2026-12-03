@@ -17,7 +17,7 @@ afterAll(() => execution.dispose());
 type Edge = "top" | "right" | "bottom" | "left";
 type BusEdges = Readonly<Partial<Record<"base" | "left" | "right", Edge>>>;
 
-async function requestFor(shape: "straight" | "corner" | "u-shaped", busEdges: BusEdges, free = false, assigned = true, absolute = false, placed = true): Promise<BlueprintPlannerRequest> {
+async function requestFor(shape: "straight" | "corner" | "u-shaped", busEdges: BusEdges | undefined, free = false, assigned = true, absolute = false, placed = true): Promise<BlueprintPlannerRequest> {
   const base = structuredClone(separator.request) as BlueprintPlannerRequest;
   const draft: BlueprintPlannerRequest = { ...base, options: { ...base.options, warehouseBus: shape,
     solidOutput: "warehouse", concurrency: 1, deterministicSearch: true, randomSeed: 85196838,
@@ -164,6 +164,18 @@ it.each([false, true])("非南直线full-side：真实Host逐口选边、导入�
     expect(Boolean(seed.network.manualTransform)).toBe(placed);
   } finally { host.dispose(); await host.whenSettled(); }
 }, 90_000);
+
+it.each(["corner", "u-shaped"] as const)("%s：旧任务缺省 busEdges 时按原始逻辑边交付并可恢复", async shape => {
+  const draft = await requestFor(shape, undefined, false, true, false, false);
+  const request = JSON.parse(JSON.stringify(draft)) as BlueprintPlannerRequest;
+  expect(Object.hasOwn(request.manualLayout!.boundary, "busEdges")).toBe(false);
+  const { candidate, docks } = await buildAndVerify(request);
+  const expected = { base: "bottom", left: "left", right: "right" };
+  for (const { referenceNode, side } of request.manualLayout!.boundary.assignments) {
+    expect(docks.some(dock => dock.id === referenceNode.id && dock.edge === expected[side])).toBe(true);
+  }
+  expect(candidate.manualTransform).toBeUndefined();
+}, 30_000);
 
 it("默认边配置规范化等价，U形交换左右角色被拒绝", async () => {
   const explicit = await requestFor("straight", { base: "bottom" });

@@ -9,7 +9,7 @@ import type { PlannerSearchProfile } from "./search-profile";
 import type { PlannerSearchOptions } from "./search-types";
 import { plannerAttemptStrategy } from "./strategy-schedule";
 import { PlannerRandom } from "./search-random";
-import { bindManualPositions, frozenManualTopology, isManualNode, manualNodeView, matchManualPlacements } from "./manual-constraints";
+import { bindManualPositions, frozenManualTopology, isManualNode, manualNodeView, matchManualLayoutNodes } from "./manual-constraints";
 
 /** 调度初始设备清单与 Worker 共用准备过程，包含环境、辅助生产、启动和源汇设施。 */
 export async function prepareProductionDevices(registry: RegistryContract, network: PlannerNetwork,
@@ -71,7 +71,9 @@ function reserveManualProductionDevices(registry: RegistryContract, network: Pla
   const constraints = [...manual.placements, ...manual.boundary.assignments];
   const live = new Map(network.nodes.filter(node => isManualNode(registry, node)).map(node => [node.entity.id, manualNodeView(node)]));
   const catalog = [...live.values(), ...manual.preparation.nodes.filter(node => !live.has(node.id))];
-  const matching = matchManualPlacements(catalog, constraints, manual.mode);
+  // AI-CORRECTION 2026-12-03：待生成仓库口须保留明确实例，不从同型号的准备清单回退。
+  // Original code: const matching = matchManualPlacements(catalog, constraints, manual.mode);
+  const matching = matchManualLayoutNodes(catalog, constraints, manual.mode);
   if (matching.issues.length) throw new PlannerCandidateError("当前候选无法满足预摆设备绑定。");
   const pending = [...matching.assignments.values()].filter(reference => !live.has(reference.id)).map(reference => {
     // 环境设施在初排开始前参与覆盖与供料，其预摆身份不能留给日后按覆盖缺口生成的实例认领。

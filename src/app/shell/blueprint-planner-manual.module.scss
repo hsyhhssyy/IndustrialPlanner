@@ -119,3 +119,29 @@ Original code:
 .busHint[data-bus-hint-edge="bottom"] { left: 50%; bottom: 8px; transform: translateX(-50%); }
 .busHint[data-bus-hint-edge="left"] { left: 8px; top: 50%; transform: translateY(-50%); }
 .busHint[data-bus-hint-edge="right"] { right: 8px; top: 50%; transform: translateY(-50%); }
+
+.manualFrame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.frameEdge { fill: none; stroke: var(--accent-strong); stroke-width: 1.5px; }
+.frameEdge:not([data-mode="fixed"]) { stroke-dasharray: 5 5; opacity: .7; }
+/* AI-REMOVED 2026-12-02: 基段和源桩采用蓝图素材。Trigger: REQ-015。Evidence: 旧样式只画线。
+ * Replacement: 下方铺设素材透明度。Risk: Low。Human Review: Required。Original code:
+ * .busSegment { stroke: var(--accent-strong); }
+ * .busSegment:not([data-mode="fixed"]) { stroke-dasharray: 4 3; opacity: .55; }
+ * .busSource { fill: var(--accent-strong); stroke: var(--surface-1); }
+ */
+.busSegment, .busSource { opacity: 1; }
+.busSegment:not([data-mode="fixed"]), .busSource:not([data-mode="fixed"]) { opacity: .43; }
+.portMarker { opacity: .66; }
+.portMarker rect { fill: none; stroke: var(--accent-strong); stroke-width: 1.5px; }
+.portMarker path { fill: none; stroke: var(--accent-strong); stroke-width: 1.8px; }
+.portMarker[data-selected] rect { stroke: var(--text-0); stroke-width: 2px; }
+.portMarker[data-preview] { opacity: .42; }
+.canvasFeedback { position: absolute; inset: 8px 8px auto auto; padding: 4px 8px; color: var(--danger); background: var(--surface-1); pointer-events: none; }
+.canvasViewControls { position: absolute; left: 0; bottom: 0; z-index: 2; }
+.stage .selection { left: 50px; }

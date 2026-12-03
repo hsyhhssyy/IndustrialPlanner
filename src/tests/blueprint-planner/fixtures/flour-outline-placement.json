@@ -1,0 +1,293 @@
+{
+  "description": "面粉 A 的重建冷输入。宽 3 的自由储存箱与仓库取货口、加工设备和供电设施共享合法边界。",
+  "request": {
+    "plan": {
+      "name": "全物品 面粉 90/min",
+      "sourceBaseId": "wuling_protocol_core",
+      "targets": [
+        {
+          "itemId": "item_Ingredient_flour_1",
+          "perMinute": 90
+        }
+      ],
+      "externalSupplies": [],
+      "infiniteItemIds": [
+        "item_liquid_sewage"
+      ],
+      "byproductItemIds": [],
+      "containsModules": false,
+      "unresolvedPerMinute": 0,
+      "activeActivityIds": [
+        "activity-limited-formula-1",
+        "activity-limited-formula-2"
+      ],
+      "recipes": [
+        {
+          "recipeId": "grinder_Ingredient_flour_1",
+          "cyclesPerMinute": 30,
+          "deviceCount": 1,
+          "inputs": [
+            {
+              "itemId": "item_plant_sp_1",
+              "perMinute": 30
+            }
+          ],
+          "outputs": [
+            {
+              "itemId": "item_Ingredient_flour_1",
+              "perMinute": 90
+            }
+          ],
+          "runningInputs": []
+        },
+        {
+          "recipeId": "r_soil_sp_1_harvest_cycle",
+          "cyclesPerMinute": 1,
+          "deviceCount": 720.5667,
+          "inputs": [],
+          "outputs": [
+            {
+              "itemId": "item_plant_sp_1",
+              "perMinute": 30
+            }
+          ],
+          "runningInputs": []
+        }
+      ]
+    },
+    "options": {
+      "warehousePortPlacement": "continuous",
+      "solidSupply": "warehouse",
+      "fluidSupply": "conduit",
+      "warehouseBus": "straight",
+      "solidOutput": "stash",
+      "byproducts": "output",
+      "plantStartup": "preload",
+      "converterStartup": "reject",
+      "evaluationsPerRound": 20000000,
+      "concurrency": 1,
+      "gpu": false,
+      "randomSeed": 3572568993,
+      "stopAfterFirstSolution": false,
+      "deterministicSearch": false,
+      "initialArea": 42
+    },
+    "manualLayout": {
+      "enabled": true,
+      "mode": "recipe",
+      "orientation": "free",
+      "boundary": {
+        "rotation": null,
+        "position": null,
+        "assignments": []
+      },
+      "facilities": [
+        {
+          "definitionId": "power_diffuser_1",
+          "recipeId": null,
+          "purpose": "power",
+          "id": "manual-facility-audit-eda-power-0"
+        }
+      ],
+      "placements": [
+        {
+          "referenceNode": {
+            "id": "manual-node-%5B%22grinder_1%22%2C%22grinder_Ingredient_flour_1%22%2C%22production%22%2C%5B%5D%2C%5B%5D%5D-0",
+            "definitionId": "grinder_1",
+            "recipeId": "grinder_Ingredient_flour_1",
+            "purpose": "production",
+            "inputs": [
+              {
+                "itemId": "item_plant_sp_1",
+                "perMinute": 30
+              }
+            ],
+            "outputs": [
+              {
+                "itemId": "item_Ingredient_flour_1",
+                "perMinute": 90
+              }
+            ]
+          },
+          "position": {
+            "x": 2,
+            "y": 0
+          },
+          "rotation": 270
+        },
+        {
+          "referenceNode": {
+            "id": "manual-retained-eda-source-1",
+            "definitionId": "unloader_1",
+            "recipeId": null,
+            "purpose": "supply",
+            "inputs": [],
+            "outputs": [
+              {
+                "itemId": "item_plant_sp_1",
+                "perMinute": 30
+              }
+            ]
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "rotation": 270
+        },
+        {
+          "referenceNode": {
+            "id": "manual-facility-audit-eda-power-0",
+            "definitionId": "power_diffuser_1",
+            "recipeId": null,
+            "purpose": "power",
+            "inputs": [],
+            "outputs": []
+          },
+          "position": {
+            "x": 9,
+            "y": 0
+          },
+          "rotation": 0
+        }
+      ],
+      "preparation": {
+        "sourceKey": "[{\"name\":\"全物品 面粉 90/min\",\"sourceBaseId\":\"wuling_protocol_core\",\"targets\":[{\"itemId\":\"item_Ingredient_flour_1\",\"perMinute\":90}],\"externalSupplies\":[],\"infiniteItemIds\":[\"item_liquid_sewage\"],\"byproductItemIds\":[],\"containsModules\":false,\"unresolvedPerMinute\":0,\"activeActivityIds\":[\"activity-limited-formula-1\",\"activity-limited-formula-2\"],\"recipes\":[{\"recipeId\":\"grinder_Ingredient_flour_1\",\"cyclesPerMinute\":30,\"deviceCount\":1,\"inputs\":[{\"itemId\":\"item_plant_sp_1\",\"perMinute\":30}],\"outputs\":[{\"itemId\":\"item_Ingredient_flour_1\",\"perMinute\":90}],\"runningInputs\":[]},{\"recipeId\":\"r_soil_sp_1_harvest_cycle\",\"cyclesPerMinute\":1,\"deviceCount\":720.5667,\"inputs\":[],\"outputs\":[{\"itemId\":\"item_plant_sp_1\",\"perMinute\":30}],\"runningInputs\":[]}]},{\"warehousePortPlacement\":\"continuous\",\"solidSupply\":\"warehouse\",\"fluidSupply\":\"conduit\",\"warehouseBus\":\"straight\",\"solidOutput\":\"stash\",\"byproducts\":\"output\",\"plantStartup\":\"preload\",\"converterStartup\":\"reject\"},\"recipe\",[{\"definitionId\":\"power_diffuser_1\",\"recipeId\":null,\"purpose\":\"power\",\"id\":\"manual-facility-audit-eda-power-0\"}],[[\"manual-node-%5B%22grinder_1%22%2C%22grinder_Ingredient_flour_1%22%2C%22production%22%2C%5B%5D%2C%5B%5D%5D-0\",\"grinder_1\",\"grinder_Ingredient_flour_1\"],[\"manual-retained-eda-source-1\",\"unloader_1\",null],[\"manual-facility-audit-eda-power-0\",\"power_diffuser_1\",null]],[]]",
+        "nodes": [
+          {
+            "id": "manual-node-%5B%22grinder_1%22%2C%22grinder_Ingredient_flour_1%22%2C%22production%22%2C%5B%5D%2C%5B%5D%5D-0",
+            "definitionId": "grinder_1",
+            "recipeId": "grinder_Ingredient_flour_1",
+            "purpose": "production",
+            "inputs": [
+              {
+                "itemId": "item_plant_sp_1",
+                "perMinute": 30
+              }
+            ],
+            "outputs": [
+              {
+                "itemId": "item_Ingredient_flour_1",
+                "perMinute": 90
+              }
+            ]
+          },
+          {
+            "id": "manual-facility-audit-eda-power-0",
+            "definitionId": "power_diffuser_1",
+            "recipeId": null,
+            "purpose": "power",
+            "inputs": [],
+            "outputs": []
+          },
+          {
+            "id": "manual-retained-eda-source-1",
+            "definitionId": "unloader_1",
+            "recipeId": null,
+            "purpose": "supply",
+            "inputs": [],
+            "outputs": [
+              {
+                "itemId": "item_plant_sp_1",
+                "perMinute": 30
+              }
+            ]
+          },
+          {
+            "id": "manual-node-%5B%22storager_1%22%2Cnull%2C%22product%22%2C%5B%22item_Ingredient_flour_1%22%5D%2C%5B%5D%5D-0",
+            "definitionId": "storager_1",
+            "recipeId": null,
+            "purpose": "product",
+            "inputs": [
+              {
+                "itemId": "item_Ingredient_flour_1",
+                "perMinute": 30
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "manual-node-%5B%22storager_1%22%2Cnull%2C%22product%22%2C%5B%22item_Ingredient_flour_1%22%5D%2C%5B%5D%5D-1",
+            "definitionId": "storager_1",
+            "recipeId": null,
+            "purpose": "product",
+            "inputs": [
+              {
+                "itemId": "item_Ingredient_flour_1",
+                "perMinute": 30
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "manual-node-%5B%22storager_1%22%2Cnull%2C%22product%22%2C%5B%22item_Ingredient_flour_1%22%5D%2C%5B%5D%5D-2",
+            "definitionId": "storager_1",
+            "recipeId": null,
+            "purpose": "product",
+            "inputs": [
+              {
+                "itemId": "item_Ingredient_flour_1",
+                "perMinute": 30
+              }
+            ],
+            "outputs": []
+          }
+        ],
+        "connections": [
+          {
+            "sourceNodeId": "manual-node-%5B%22grinder_1%22%2C%22grinder_Ingredient_flour_1%22%2C%22production%22%2C%5B%5D%2C%5B%5D%5D-0",
+            "targetNodeId": "manual-node-%5B%22storager_1%22%2Cnull%2C%22product%22%2C%5B%22item_Ingredient_flour_1%22%5D%2C%5B%5D%5D-0",
+            "itemId": "item_Ingredient_flour_1",
+            "perMinute": 30
+          },
+          {
+            "sourceNodeId": "manual-node-%5B%22grinder_1%22%2C%22grinder_Ingredient_flour_1%22%2C%22production%22%2C%5B%5D%2C%5B%5D%5D-0",
+            "targetNodeId": "manual-node-%5B%22storager_1%22%2Cnull%2C%22product%22%2C%5B%22item_Ingredient_flour_1%22%5D%2C%5B%5D%5D-1",
+            "itemId": "item_Ingredient_flour_1",
+            "perMinute": 30
+          },
+          {
+            "sourceNodeId": "manual-node-%5B%22grinder_1%22%2C%22grinder_Ingredient_flour_1%22%2C%22production%22%2C%5B%5D%2C%5B%5D%5D-0",
+            "targetNodeId": "manual-node-%5B%22storager_1%22%2Cnull%2C%22product%22%2C%5B%22item_Ingredient_flour_1%22%5D%2C%5B%5D%5D-2",
+            "itemId": "item_Ingredient_flour_1",
+            "perMinute": 30
+          },
+          {
+            "sourceNodeId": "manual-retained-eda-source-1",
+            "targetNodeId": "manual-node-%5B%22grinder_1%22%2C%22grinder_Ingredient_flour_1%22%2C%22production%22%2C%5B%5D%2C%5B%5D%5D-0",
+            "itemId": "item_plant_sp_1",
+            "perMinute": 30
+          }
+        ],
+        "facilityTemplates": [
+          {
+            "definitionId": "vaporizer_1",
+            "recipeId": "r_gas_diffuser_inert_gas_environment_basic",
+            "purpose": "environment"
+          },
+          {
+            "definitionId": "vaporizer_1",
+            "recipeId": "r_gas_diffuser_water_gas_environment_basic",
+            "purpose": "environment"
+          },
+          {
+            "definitionId": "vaporizer_1",
+            "recipeId": "r_gas_diffuser_acid_gas_environment_basic",
+            "purpose": "environment"
+          },
+          {
+            "definitionId": "vaporizer_1",
+            "recipeId": "r_gas_diffuser_xiranite_gas_environment_basic",
+            "purpose": "environment"
+          },
+          {
+            "definitionId": "power_diffuser_1",
+            "recipeId": null,
+            "purpose": "power"
+          }
+        ],
+        "placementIssues": []
+      }
+    }
+  }
+}

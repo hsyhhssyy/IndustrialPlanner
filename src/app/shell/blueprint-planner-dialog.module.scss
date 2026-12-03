@@ -238,6 +238,8 @@ Original code:
 .compact .previewFrame { height: min(220px, calc(100dvh - 190px)); min-height: max(140px, var(--boundary-label-min-height, 0px)); }
 .blueprintPlacement { min-width: 0; }
 .options.placementRules { padding: 0; }
+.canvasPlacementRules .placementRules { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.canvasPlacementRules .policyChoice span { min-height: 36px; padding-inline: 5px; line-break: strict; }
 .optimizationHeading { padding: 0 0 2px; font-size: 14px; }
 .optimizationChoices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; min-width: 0; padding: 0; }
 .optimizationChoice { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-width: 0; padding: 14px 0; cursor: pointer; }

@@ -1,10 +1,14 @@
 import { makeAutoObservable } from "mobx";
 import type { BlueprintPlannerOptions } from "@/domain/blueprint-planner";
 
-export const PLANNER_STEPS = ["confirm", "name", "production", "layout", "manual-options", "boundary", "manual", "result"] as const;
+// AI-REMOVED 2026-12-02: 独立边界步骤并入画布。Trigger: ST3-RQ-015。
+// Evidence: 向导只挂载一个可编辑画布。Replacement: manual。Risk: Low。Human Review: Required
+// Original code:
+// export const PLANNER_STEPS = ["confirm", "name", "production", "layout", "manual-options", "boundary", "manual", "result"] as const;
+export const PLANNER_STEPS = ["confirm", "name", "production", "layout", "manual-options", "manual", "result"] as const;
 export type PlannerStep = typeof PLANNER_STEPS[number];
 export function visiblePlannerSteps(manualEnabled: boolean): readonly PlannerStep[] {
-  return PLANNER_STEPS.filter(step => (step !== "boundary" && step !== "manual") || manualEnabled);
+  return PLANNER_STEPS.filter(step => step !== "manual" || manualEnabled);
 }
 
 export type PlannerDimensionAxis = "base" | "side";
@@ -141,11 +145,11 @@ export class PlannerWizardDraft {
   get exactBaseLengthValid(): boolean {
     return this.exactBaseLength === "" || isPlannerLimit(this.exactBaseLength) && Number(this.exactBaseLength) <= 70;
   }
-  isDimensionsValid(mode: PlannerDimensionMode): boolean {
+  isDimensionsValid(mode: PlannerDimensionMode, implicitBaseExact = false): boolean {
     const values = mode === "shortest" ? [this.dimensions[mode].edge]
       : [this.dimensions[mode].edge, this.dimensions[mode].side];
     return values.every(value => value === "" || isPlannerLimit(value)) && this.axisValid("base") && this.axisValid("side")
-      && !(this.axisModes.base === "exact" && this.axisModes.side === "exact");
+      && !((this.axisModes.base === "exact" || implicitBaseExact) && this.axisModes.side === "exact");
   }
 }
 

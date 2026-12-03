@@ -337,7 +337,8 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
   const previous = changed ? value.checkpoint as PlannerCheckpoint | undefined : undefined;
   const hasV39Checkpoint = value.algorithmVersion === "hierarchical-module-routing-39-deterministic-branches";
   const hasV40Checkpoint = value.algorithmVersion === "hierarchical-module-routing-40-unified-placement";
-  const hasCompatibleDelivery = hasV39Checkpoint || hasV40Checkpoint;
+  const hasV41Checkpoint = value.algorithmVersion === "hierarchical-module-routing-41-port-reassignment";
+  const hasCompatibleDelivery = hasV39Checkpoint || hasV40Checkpoint || hasV41Checkpoint;
   const original = previous?.best?.candidate;
   const retained = original ? { report: previous!.best!.report, candidate: hasCompatibleDelivery ? original : {
     outlineOrigin: original.outlineOrigin, execution: original.execution,
@@ -448,7 +449,7 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
             ? { ...seedRequest, manualLayout: { ...manual, boundary: { ...manual.boundary, busEdges: undefined } } } : undefined;
           seed = { ...seed, requestKey: legacyRequest && seed.requestKey === plannerRequestKey(legacyRequest) ? requestKey : seed.requestKey,
             network: { ...seed.network, manualTransform: hasGroup ? seed.network.manualTransform : undefined } };
-          if (hasV40Checkpoint) {
+          if (hasV40Checkpoint || hasV41Checkpoint) {
             // 从交付网表恢复人工实例和拓扑证据，旧路线及局部搜索游标不参与重验或启动。
             const { requestKey, network, wires, width, height } = seed;
             const restored = restorePlannerSeed(registry, seedRequest, { requestKey, network, wires, width, height, routes: [] });

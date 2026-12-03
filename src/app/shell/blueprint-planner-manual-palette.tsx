@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { BlueprintPlannerManualFacilityTemplate, BlueprintPlannerManualLayout, BlueprintPlannerManualNode } from "@/domain/blueprint-planner";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import { createEntityIconAssetUrl, createItemIconAssetUrl } from "@/shared/browser/public-asset-url";
@@ -32,9 +33,9 @@ export function visibleManualFacilityTemplates(layout: BlueprintPlannerManualLay
       && required.has(registry.queries.findRecipeDefinition(template.recipeId)?.environmentOutput?.itemId ?? ""))));
 }
 
-export function BlueprintPlannerManualPalette({ layout, registry, selection, disabled, onSelect, t }: {
+export function BlueprintPlannerManualPalette({ layout, registry, selection, disabled, onSelect, warehousePorts, t }: {
   layout: BlueprintPlannerManualLayout; registry: RegistryContract; selection: ManualPaletteSelection | null;
-  disabled: boolean; onSelect: (selection: ManualPaletteSelection, pointerMode: "mouse" | "touch") => void; t: (key: string) => string;
+  warehousePorts?: ReactNode; disabled: boolean; onSelect: (selection: ManualPaletteSelection, pointerMode: "mouse" | "touch") => void; t: (key: string) => string;
 }) {
   const groups = groupManualPaletteNodes(layout, registry);
   const devices = new Map<string, BlueprintPlannerManualNode[][]>();
@@ -96,6 +97,7 @@ export function BlueprintPlannerManualPalette({ layout, registry, selection, dis
       : <PlacementPaletteGroup key={id} appearance="compact" label={title(id)} iconSrc={icon(id)} buttonProps={{ disabled }}>
         {variants.map(templateCard)}
       </PlacementPaletteGroup>)}
+    {warehousePorts}
   </aside>;
 }
 
