@@ -3850,6 +3850,178 @@ describe("WorkbenchApp", () => {
     expect(stageTab?.textContent).toBe("炼铁阶段");
   });
 
+  it.each([
+    { deviceClass: "desktop", width: 2552, height: 1315, device: "Windows NT 10.0; Win64; x64" },
+    { deviceClass: "tablet", width: 711, height: 665, device: "iPad; CPU OS 18_0 like Mac OS X" },
+    { deviceClass: "mobile", width: 764, height: 345, device: "iPhone; CPU iPhone OS 18_0 like Mac OS X" },
+  ])("applies module balancing quantities from both dialogs on $deviceClass", async ({
+    deviceClass, width, height, device,
+  }) => {
+    const usesDrawer = deviceClass !== "desktop";
+    coarsePointer = usesDrawer;
+    hoverNone = usesDrawer;
+    setViewport({
+      width,
+      height,
+      userAgent: `Mozilla/5.0 (${device}) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15`,
+      maxTouchPoints: 5,
+    });
+    localStorage.setItem(
+      WORKBENCH_STATE_LOCAL_STORAGE_KEY,
+      JSON.stringify(createWorkbenchStorageSnapshot({
+        toolboxDialog: createDialogStateSnapshot({
+          visible: true,
+          activeTab: TOOLBOX_DIALOG_TAB_IDS[2],
+        }),
+      })),
+    );
+
+    const appHost = createAppTestHost(createWorkspace());
+    await act(async () => {
+      root.render(<WorkbenchApp appHost={appHost} />);
+      await flushMicrotasks();
+    });
+    expect(appHost.state.screenProfile.deviceClass).toBe(deviceClass);
+
+    function findButton(scope: ParentNode, label: string) {
+      const button = Array.from(scope.querySelectorAll("button")).find(
+        (candidate) => candidate.textContent?.trim() === label,
+      );
+      if (!button) throw new Error(`Missing button: ${label}`);
+      return button;
+    }
+
+    async function click(control: HTMLElement | null) {
+      if (!control) throw new Error("Missing control");
+      await act(async () => {
+        control.click();
+        await flushMicrotasks();
+      });
+    }
+
+    function quantityDialog(title: string) {
+      const dialog = Array.from(container.querySelectorAll('[role="dialog"]')).find(
+        (candidate) => candidate.querySelector("h3")?.textContent === title,
+      );
+      const input = dialog?.querySelector("input");
+      if (!dialog || !input) throw new Error(`Missing quantity dialog: ${title}`);
+      const controlOrder = Array.from(dialog.querySelectorAll("input, button")).filter(
+        (control) => control === input || /^[+-]\d/.test(control.textContent?.trim() ?? ""),
+      ).map((control) => control === input ? "input" : control.textContent?.trim());
+      expect(controlOrder).toEqual(deviceClass === "mobile"
+        ? ["input", "+0.1"]
+        : ["-1", "-0.1", "input", "+0.1", "+1", "+10"]);
+      return { dialog, input };
+    }
+
+    async function typeQuantity(input: HTMLInputElement, value: string) {
+      await act(async () => {
+        input.focus();
+        dispatchInputEvent(input, value);
+        await flushMicrotasks();
+      });
+      expect(input.value).toBe(value);
+    }
+
+    const quantities = () => appHost.internalState.workbench.toolbox.moduleBalancing.canvases[0]
+      ?.stages[0]?.entries.map((entry) => entry.quantity);
+
+    await click(findButton(container, "Stage 1"));
+
+    async function openAdd() {
+      if (usesDrawer && !container.querySelector(".module-balancing-drawer")) {
+        await click(findButton(container, "添加到阶段"));
+      }
+      await click(container.querySelector<HTMLElement>(".module-balancing-module-card"));
+      return quantityDialog("添加到阶段");
+    }
+
+    async function openEdit(index: number) {
+      const entries = container.querySelectorAll<HTMLButtonElement>(".module-balancing-stage-entry");
+      await click(entries.item(index));
+      return quantityDialog("编辑数量");
+    }
+
+    const adding = await openAdd();
+    const confirmAdd = findButton(adding.dialog, "确认添加");
+    for (const value of ["0", "-1", "", "abc"]) {
+      await typeQuantity(adding.input, value);
+      act(() => adding.input.blur());
+      expect(confirmAdd.disabled).toBe(true);
+      await click(confirmAdd);
+      expect(quantities()).toEqual([]);
+    }
+    await typeQuantity(adding.input, "19");
+    await click(findButton(adding.dialog, "关闭"));
+    expect(quantities()).toEqual([]);
+
+    const direct = await openAdd();
+    await typeQuantity(direct.input, "0.001");
+    expect(document.activeElement).toBe(direct.input);
+    await click(findButton(direct.dialog, "确认添加"));
+    expect(quantities()).toEqual([0.01]);
+
+    const afterBlur = await openAdd();
+    await typeQuantity(afterBlur.input, "0.001");
+    act(() => afterBlur.input.blur());
+    expect(afterBlur.input.value).toBe("0.01");
+    await click(findButton(afterBlur.dialog, "确认添加"));
+    expect(quantities()).toEqual([0.01, 0.01]);
+
+    const drawer = container.querySelector(".module-balancing-drawer");
+    if (drawer) {
+      await click(drawer.querySelector<HTMLButtonElement>('button[aria-label="关闭"]'));
+    }
+    const editing = await openEdit(0);
+    expect(editing.input.value).toBe("0.01");
+    const confirmEdit = findButton(editing.dialog, "确认修改");
+    for (const value of ["0", "-1", "", "abc"]) {
+      await typeQuantity(editing.input, value);
+      expect(confirmEdit.disabled).toBe(true);
+      await click(confirmEdit);
+      expect(quantities()).toEqual([0.01, 0.01]);
+    }
+    if (deviceClass === "desktop") {
+      act(() => editing.input.blur());
+      await typeQuantity(editing.input, "0.001");
+      act(() => {
+        editing.input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      expect(document.activeElement).not.toBe(editing.input);
+      expect(editing.input.value).toBe("0.01");
+
+      await typeQuantity(editing.input, "19");
+      act(() => {
+        editing.input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      });
+      expect(document.activeElement).not.toBe(editing.input);
+      expect(editing.input.value).toBe("0.01");
+      expect(quantities()).toEqual([0.01, 0.01]);
+    }
+    await typeQuantity(editing.input, "0.01");
+    act(() => editing.input.blur());
+    if (deviceClass !== "mobile") {
+      await click(findButton(editing.dialog, "-1"));
+      expect(editing.input.value).toBe("0.01");
+    }
+    await click(findButton(editing.dialog, "+0.1"));
+    expect(editing.input.value).toBe("0.11");
+    await click(confirmEdit);
+    expect(quantities()).toEqual([0.11, 0.01]);
+
+    for (const [raw, quantity] of [["20.00", 20], ["1.236", 1.24]] as const) {
+      const next = await openEdit(0);
+      await typeQuantity(next.input, raw);
+      await click(findButton(next.dialog, "确认修改"));
+      expect(quantities()).toEqual([quantity, 0.01]);
+      const reopened = await openEdit(0);
+      expect(Number(reopened.input.value)).toBe(quantity);
+      await click(findButton(reopened.dialog, "+0.1"));
+      await click(findButton(reopened.dialog, "关闭"));
+      expect(quantities()).toEqual([quantity, 0.01]);
+    }
+  });
+
   it("allows creating a blank canvas when activity filtering hides every persisted canvas", () => {
     localStorage.setItem(
       APP_SETTINGS_LOCAL_STORAGE_KEY,
