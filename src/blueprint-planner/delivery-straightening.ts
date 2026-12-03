@@ -15,9 +15,11 @@ import {
   type DeliveryLayout,
 } from "./delivery-routing";
 import { warehouseEdits, relocateSplitters, splitEdits, type DeliveryEdit } from "./delivery-proposals";
+import { admissionBufferEdits, measureAdmissionBuffer, rateLimitedAdmissionIds } from "./delivery-admissions";
+import { earlyConvergerEdits } from "./delivery-convergers";
 import { resolveEntityGridRect } from "@/shared/geometry/power-range";
 import { allowsPlannerOverlap, cellKey } from "./geometry";
-import { auditPlannerSupply } from "./supply-audit";
+import { auditPlannerSupply, inspectSplitterAdmissionBuffers } from "./supply-audit";
 import { auditConverterSupply } from "./converter-routing";
 import { boundedPlannerScore, measurePlannerQuality } from "./quality";
 import {
@@ -113,7 +115,8 @@ export async function straightenVerifiedDelivery(
         registry.queries.resolveLogisticsRole(e.definitionId) === "connector");
     const originalTracks = original.filter(isTrack),
       others = original.filter((e) => !nodeIds.has(e.id) && !isTrack(e));
-    const external = initial.candidate.execution.scene.externalEntities.map((e) => translate(e, -1));
+    const scene = initial.candidate.execution.scene;
+    const external = scene.externalEntities.map((e) => translate(e, -1));
     const fixed = [...others, ...external],
       { width, height, area } = initial.candidate.metrics;
     let layout: DeliveryLayout = {
@@ -141,13 +144,156 @@ export async function straightenVerifiedDelivery(
     const baseEntityIds = new Set(blueprint.entityOrder);
     const seenIds = new Set([...blueprint.entityOrder, ...(request.blueprintSource?.blueprint.entityOrder ?? [])]);
     const positions = new Map(original.map((e) => [e.id, cellKey(e.position)]));
+    const externalIds = new Set(scene.externalEntities.map(e => e.id));
+    const linkedIds = new Set([
+      ...[...blueprint.slotLinks, ...scene.externalSlotLinks].flatMap(link => [link.source.entityId, link.target.entityId]),
+      ...scene.initialSlots.map(slot => slot.entityId),
+      ...(scene.scheduledSlots ?? []).map(slot => slot.patch.entityId),
+    ].filter(id => baseEntityIds.has(id) || externalIds.has(id)));
+    const probedIds = new Set(initial.candidate.execution.probes.flatMap(probe => probe.entityIds)
+      .filter(id => baseEntityIds.has(id) || externalIds.has(id)));
     const allowedControls = !request.blueprintSource || request.options.blueprintOptimizations?.rebuildLogistics;
-    const stages = ["warehouse", "lines", "relocate", "split"] as const;
+    let geometryDeadline = deadline;
+    // 仅已验收布局有可尝试的欠长准入口时，从剩余交付时间预留终审额度。
+    const reserveAdmissionTime = () => {
+      const needsReview = allowedControls && rateLimitedAdmissionIds(registry, layout).some(id =>
+        !linkedIds.has(id) && !admissionBufferEdits(registry, layout, id).next().done);
+      if (!needsReview) geometryDeadline = deadline;
+      else if (geometryDeadline === deadline) geometryDeadline = deadline - Math.max(0, deadline - performance.now()) / 3;
+    };
+    reserveAdmissionTime();
+    const geometryOutOfTime = () => stopped() || performance.now() >= geometryDeadline;
+    let splitterBuffers = request.blueprintSource
+      ? inspectSplitterAdmissionBuffers(registry, layout.network, layout.lines.map(l => l.wire), baseline.routes).minimums : null;
+    type Proposal = { layout: DeliveryLayout; router: PlannerRouter; cost: typeof cost };
+    const verify = async (proposal: Proposal, expiresAt: number): Promise<boolean> => {
+      const net = proposal.layout.network,
+        routes = proposal.router.routes,
+        nextWires = proposal.layout.lines.map((l) => l.wire);
+      try {
+        const nextBuffers = splitterBuffers && inspectSplitterAdmissionBuffers(registry, net, nextWires, routes).minimums;
+        if (nextBuffers) for (const [key, { length, count }] of nextBuffers) {
+          if (length < count && length < (splitterBuffers?.get(key)?.length ?? Infinity)) {
+            throw new Error(`改写后分流器到准入口仅 ${length} 格，至少需要 ${count} 格。`);
+          }
+        }
+        const recalculated = request.blueprintSource
+          ? auditConverterSupply(registry, net, nextWires, routes)
+          : auditPlannerSupply(registry, net, nextWires, routes);
+        const limits = new Map(recalculated.operatingLimits.map((limit) => [limit.entityId, limit]));
+        for (const limit of accepted.candidate.supplyAudit.operatingLimits) {
+          const current = limits.get(limit.entityId);
+          if (!current || limit.perMinute < current.perMinute) limits.set(limit.entityId, limit);
+        }
+        const supplyAudit = { ...recalculated, operatingLimits: [...limits.values()] };
+        const used = new Set<string>([...net.nodes.map((n) => n.entity.id), ...others.map((e) => e.id)]);
+        const tracks = proposal.router.entities.map((e, i) => {
+          let id = trackIds.get(geometryKey(e));
+          if (!id || used.has(id)) {
+            id = "delivery-route-" + i;
+            while (seenIds.has(id) || used.has(id)) id += "_";
+          }
+          used.add(id);
+          return { ...e, id };
+        });
+        const entities = [...net.nodes.map((n) => n.entity), ...others, ...tracks].map((e) => translate(e, 1));
+        assertDeliveryPlacement(registry, [...entities, ...initial.candidate.execution.scene.externalEntities]);
+        const nextBlueprint = {
+          ...blueprint,
+          entities: Object.fromEntries(entities.map((e) => [e.id, e])),
+          entityOrder: [
+            ...blueprint.entityOrder.filter((id) => used.has(id)),
+            ...entities.map((e) => e.id).filter((id) => !baseEntityIds.has(id)),
+          ],
+        };
+        const quality = measurePlannerQuality(registry, net, entities, routes, area, width, height);
+
+        const operating = supplyAudit.operatingLimits.map((l) => ({
+          id: "operating:" + l.entityId,
+          direction: "output" as const,
+          itemId: l.itemId,
+          entityIds: [l.entityId],
+        }));
+        const candidate: PlannerCandidate = {
+          ...initial.candidate,
+          manualTransform: net.manualTransform && { rotation: net.manualTransform.rotation,
+            translation: { x: net.manualTransform.translation.x + origin.x, y: net.manualTransform.translation.y + origin.y } },
+          seed: { ...capturePlannerSeed(resolved, net, nextWires, routes, width, height),
+            unitKey: seed.unitKey, groupPoseVisit: seed.groupPoseVisit },
+          supplyAudit,
+          metrics: {
+            ...initial.candidate.metrics,
+            entityCount: entities.length,
+            score: boundedPlannerScore(area, quality.secondary),
+          },
+          search: {
+            ...initial.candidate.search,
+            quality: request.blueprintSource ? { ...quality, outputStashCount: 0 } : quality,
+          },
+          execution: {
+            ...initial.candidate.execution,
+            blueprint: nextBlueprint,
+            probes: [
+              ...initial.candidate.execution.probes.filter((p) => !p.id.startsWith("operating:")),
+              ...operating,
+            ],
+          },
+        };
+        const isPresent = (id: string) => used.has(id) || externalIds.has(id);
+        if ([...linkedIds].some(id => !isPresent(id)) || [...probedIds].some(id => !isPresent(id))
+          || operating.some(probe => probe.entityIds.some(id => !isPresent(id)))) {
+          throw new Error("物流拉直移除了库存链接、场景补料或产量探针所需的设备。");
+        }
+        assertPlannerCandidateBounds(registry, candidate);
+        assertPlannerWarehousePorts(registry, request, candidate);
+        if (request.blueprintSource)
+          assertBlueprintPreserved(registry, request, preservationSeed ?? seed, nextBlueprint, candidate.seed);
+        const remainingMs = Math.ceil(expiresAt - performance.now());
+        if (stopped() || remainingMs <= 0) {
+          stats.truncated = true;
+          return false;
+        }
+        stats.simulations++;
+        const report = await run({
+          ...candidate,
+          execution: {
+            ...candidate.execution,
+            maxWallTimeMs: Math.min(candidate.execution.maxWallTimeMs, remainingMs),
+          },
+        });
+        if (report.status === "timeout") stats.truncated = true;
+        if (stopped() || performance.now() >= expiresAt) {
+          stats.truncated = true;
+          return false;
+        }
+        if (!meetsProductionTargets(request, report) || !meetsOperatingLimits(supplyAudit, report)) {
+          stats.lastRejection =
+            report.diagnostics.find((d) => d.severity === "error")?.message ?? "候选未通过产量或运行供料验收。";
+          return false;
+        }
+        if (request.blueprintSource) {
+          assertBlueprintRecognition(registry, { ...request.blueprintSource, blueprint: nextBlueprint }, report);
+          assertBlueprintSteadyState(registry, report, candidate.execution.probes);
+        }
+        accepted = { candidate, report };
+        splitterBuffers = nextBuffers;
+        layout = proposal.layout;
+        cost = proposal.cost;
+        return true;
+      } catch (error) {
+        note(error);
+        return false;
+      }
+    };
+    const stages = ["converger", "warehouse", "lines", "relocate", "split"] as const;
     for (let round = 0; round < 3; round++) {
       const before = accepted;
       for (const stage of stages) {
-        if (outOfTime()) break;
-        if ((stage === "split" || stage === "relocate") && !allowedControls) continue;
+        if (geometryOutOfTime()) {
+          stats.truncated = true;
+          break;
+        }
+        if ((stage === "split" || stage === "relocate" || stage === "converger") && !allowedControls) continue;
         const splitStage = stage === "split" || stage === "relocate";
         if (splitStage && round > 0) continue;
         let fuel = splitStage ? 16000 : 200_000,
@@ -177,16 +323,14 @@ export async function straightenVerifiedDelivery(
             ),
         );
         const edits =
-          stage === "warehouse"
-            ? warehouseEdits(registry, layout, initial.candidate.search.outline)
+          stage === "converger" ? earlyConvergerEdits(registry, layout)
+            : stage === "warehouse" ? warehouseEdits(registry, layout, initial.candidate.search.outline)
             : stage === "relocate" ? relocateSplitters(registry, layout)
-            : stage === "split"
-              ? splitEdits(registry, layout)
-              : singleLines();
-        type Proposal = { layout: DeliveryLayout; router: PlannerRouter; cost: typeof cost };
+            : stage === "split" ? splitEdits(registry, layout)
+            : singleLines();
         const proposals: Proposal[] = [];
         for (const edit of edits) {
-          if (fuel <= 0 || ++trials > trialLimit || outOfTime()) {
+          if (fuel <= 0 || ++trials > trialLimit || geometryOutOfTime()) {
             stats.truncated = true;
             break;
           }
@@ -213,7 +357,7 @@ export async function straightenVerifiedDelivery(
             edit.changed,
             () => {
               stats.states++;
-              if (--fuel < 0 || --localFuel < 0) {
+              if (--fuel < 0 || --localFuel < 0 || geometryOutOfTime()) {
                 stats.truncated = true;
                 return false;
               }
@@ -259,109 +403,13 @@ export async function straightenVerifiedDelivery(
           }
         }
         for (const proposal of proposals.slice(0, splitStage ? 1 : 3)) {
-          if (outOfTime() || stats.simulations >= 8) {
+          if (geometryOutOfTime() || stats.simulations >= 8) {
             stats.truncated = true;
             break;
           }
-          const net = proposal.layout.network,
-            routes = proposal.router.routes,
-            nextWires = proposal.layout.lines.map((l) => l.wire);
-          try {
-            const recalculated = request.blueprintSource
-              ? auditConverterSupply(registry, net, nextWires, routes)
-              : auditPlannerSupply(registry, net, nextWires, routes);
-            const limits = new Map(recalculated.operatingLimits.map((limit) => [limit.entityId, limit]));
-            for (const limit of initial.candidate.supplyAudit.operatingLimits) {
-              const current = limits.get(limit.entityId);
-              if (!current || limit.perMinute < current.perMinute) limits.set(limit.entityId, limit);
-            }
-            const supplyAudit = { ...recalculated, operatingLimits: [...limits.values()] };
-            const used = new Set<string>([...net.nodes.map((n) => n.entity.id), ...others.map((e) => e.id)]);
-            const tracks = proposal.router.entities.map((e, i) => {
-              let id = trackIds.get(geometryKey(e));
-              if (!id) {
-                id = "delivery-route-" + i;
-                while (seenIds.has(id) || used.has(id)) id += "_";
-              }
-              used.add(id);
-              return { ...e, id };
-            });
-            const entities = [...net.nodes.map((n) => n.entity), ...others, ...tracks].map((e) => translate(e, 1));
-            assertDeliveryPlacement(registry, [...entities, ...initial.candidate.execution.scene.externalEntities]);
-            const nextBlueprint = {
-              ...blueprint,
-              entities: Object.fromEntries(entities.map((e) => [e.id, e])),
-              entityOrder: [
-                ...blueprint.entityOrder.filter((id) => used.has(id)),
-                ...entities.map((e) => e.id).filter((id) => !baseEntityIds.has(id)),
-              ],
-            };
-            const quality = measurePlannerQuality(registry, net, entities, routes, area, width, height);
-
-            const operating = supplyAudit.operatingLimits.map((l) => ({
-              id: "operating:" + l.entityId,
-              direction: "output" as const,
-              itemId: l.itemId,
-              entityIds: [l.entityId],
-            }));
-            const candidate: PlannerCandidate = {
-              ...initial.candidate,
-              manualTransform: net.manualTransform && { rotation: net.manualTransform.rotation,
-                translation: { x: net.manualTransform.translation.x + origin.x, y: net.manualTransform.translation.y + origin.y } },
-              seed: { ...capturePlannerSeed(resolved, net, nextWires, routes, width, height),
-                unitKey: seed.unitKey, groupPoseVisit: seed.groupPoseVisit },
-              supplyAudit,
-              metrics: {
-                ...initial.candidate.metrics,
-                entityCount: entities.length,
-                score: boundedPlannerScore(area, quality.secondary),
-              },
-              search: {
-                ...initial.candidate.search,
-                quality: request.blueprintSource ? { ...quality, outputStashCount: 0 } : quality,
-              },
-              execution: {
-                ...initial.candidate.execution,
-                blueprint: nextBlueprint,
-                probes: [
-                  ...initial.candidate.execution.probes.filter((p) => !p.id.startsWith("operating:")),
-                  ...operating,
-                ],
-              },
-            };
-            assertPlannerCandidateBounds(registry, candidate);
-            assertPlannerWarehousePorts(registry, request, candidate);
-            if (request.blueprintSource)
-              assertBlueprintPreserved(registry, request, preservationSeed ?? seed, nextBlueprint, candidate.seed);
-            stats.simulations++;
-            const remainingMs = Math.ceil(deadline - performance.now());
-            if (remainingMs <= 0) {
-              stats.truncated = true;
-              break;
-            }
-            const report = await run({
-              ...candidate,
-              execution: {
-                ...candidate.execution,
-                maxWallTimeMs: Math.min(candidate.execution.maxWallTimeMs, remainingMs),
-              },
-            });
-            if (report.status === "timeout") stats.truncated = true;
-            if (!meetsProductionTargets(request, report) || !meetsOperatingLimits(supplyAudit, report)) {
-              stats.lastRejection =
-                report.diagnostics.find((d) => d.severity === "error")?.message ?? "候选未通过产量或运行供料验收。";
-              continue;
-            }
-            if (request.blueprintSource) {
-              assertBlueprintRecognition(registry, { ...request.blueprintSource, blueprint: nextBlueprint }, report);
-              assertBlueprintSteadyState(registry, report, candidate.execution.probes);
-            }
-            accepted = { candidate, report };
-            layout = proposal.layout;
-            cost = proposal.cost;
+          if (await verify(proposal, geometryDeadline)) {
+            reserveAdmissionTime();
             break;
-          } catch (error) {
-            note(error);
           }
         }
         // 几何改进可能整批回退；下一阶段只读已经通过仿真的网表。
@@ -383,8 +431,34 @@ export async function straightenVerifiedDelivery(
           verifiedSeed.routes.reduce((s, r) => s + r.turns, 0),
         );
       }
-      if (accepted === before || outOfTime() || stats.simulations >= 8) break;
+      if (accepted === before || geometryOutOfTime() || stats.simulations >= 8) break;
       if (round === 2) stats.truncated = true;
+    }
+    const admissionSimulationLimit = stats.simulations + 8;
+    let admissionTrials = 0;
+    for (const id of allowedControls ? rateLimitedAdmissionIds(registry, layout) : []) {
+      if (outOfTime()) break;
+      if (linkedIds.has(id)) continue;
+      const before = measureAdmissionBuffer(registry, layout, id);
+      for (const edit of admissionBufferEdits(registry, layout, id)) {
+        if (outOfTime() || stats.simulations >= admissionSimulationLimit || admissionTrials >= 160) {
+          stats.truncated = true;
+          break;
+        }
+        stats.trials++;
+        if (++admissionTrials % 4 === 0) await yieldPlannerTask();
+        const router = routeDeliveryGroup(registry, edit.layout, fixed, width, height, edit.changed, () => !outOfTime());
+        if (!router) continue;
+        const nextCost = deliveryCost(
+          registry,
+          [...edit.layout.network.nodes.map(n => n.entity), ...others, ...router.entities],
+          router.routes.reduce((sum, route) => sum + route.turns, 0),
+        );
+        if (compareDeliveryCost(nextCost, cost) > 0) continue;
+        const after = measureAdmissionBuffer(registry, edit.layout, id);
+        if (before === null || after === null || after <= before) continue;
+        if (await verify({ layout: edit.layout, router, cost: nextCost }, deadline)) break;
+      }
     }
   } catch (error) {
     note(error);
