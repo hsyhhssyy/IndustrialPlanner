@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const vitestEntry = resolve(root, "node_modules/vitest/vitest.mjs");
 const evidenceParent = resolve(root, ".temp/full-check/normal-tests");
-const timeoutMessage = /(?:^|\n)(?:Error: )?(?:Test|Hook) timed out in \d+ms\./u;
+const timeoutMessage = /(?:^|\n)(?:(?:TestTimeoutError: |Error: )?Test|(?:HookTimeoutError: |Error: )?Hook) timed out in \d+ms(?: while waiting for [^\n]+)?\./u;
 const workerStartTimeout = /^\[vitest-pool\]: Timeout starting (?:forks|threads) runner\.$/u;
 const workerStartFailure = /^\[vitest-pool\]: Failed to start (?:forks|threads) worker for test files (.+)\.$/u;
 
@@ -21,6 +21,10 @@ function resultPaths(directory, label) {
   };
 }
 
+function selectionName(test) {
+  return [...test.ancestorTitles, test.title].join(" > ");
+}
+
 function timeoutTargets(report) {
   const targets = [];
   const otherFailures = [];
@@ -32,8 +36,9 @@ function timeoutTargets(report) {
       otherFailures.push(`${file.name}: ${file.message || "file-level failure"}`);
     }
     for (const test of failed) {
-      const target = { file: file.name, name: test.fullName };
-      const duplicateNames = file.assertionResults.filter(entry => entry.fullName === test.fullName).length > 1;
+      const target = { file: file.name, name: test.fullName, selectionName: selectionName(test) };
+      const duplicateNames = file.assertionResults.filter(entry => entry.fullName === test.fullName
+        || selectionName(entry) === target.selectionName).length > 1;
       if (!duplicateNames && test.failureMessages.length > 0 && test.failureMessages.every(message => timeoutMessage.test(message))) {
         targets.push(target);
       } else {
@@ -83,7 +88,7 @@ function missingWorkerTimeoutFiles(metadata) {
 function retryPattern(target) {
   const file = relative(root, target.file).replaceAll("\\", "/");
   if (!file || file.startsWith("../") || !target.name) throw new Error(`Invalid retry target: ${target.file}`);
-  return `^${escapeRegex(target.name)}$`;
+  return `^${escapeRegex(target.selectionName)}$`;
 }
 
 async function readResult(directory, label) {
@@ -155,7 +160,8 @@ export async function runNormalTests(directory, run = runVitest) {
     const { report, metadata } = await readResult(directory, label);
     const assertions = report.testResults.flatMap(file => file.assertionResults.map(test => ({ ...test, file: file.name })));
     const executed = assertions.filter(test => test.status === "passed" || test.status === "failed");
-    const matched = executed.filter(test => test.file === target.file && test.fullName === target.name);
+    const matched = executed.filter(test => test.file === target.file && test.fullName === target.name
+      && selectionName(test) === target.selectionName);
     const passed = processResult.code === 0 && report.success === true && metadata.reason === "passed"
       && metadata.unhandledErrors.length === 0 && executed.length === 1 && matched.length === 1 && matched[0].status === "passed";
     const fileErrors = report.testResults.some(file => file.status === "failed" && (file.message || !file.assertionResults.some(test => test.status === "failed")));
@@ -163,7 +169,7 @@ export async function runNormalTests(directory, run = runVitest) {
       && metadata.unhandledErrors.length === 0 && executed.length === 1 && matched.length === 1 && matched[0].status === "failed"
       && matched[0].failureMessages.length > 0 && matched[0].failureMessages.every(message => timeoutMessage.test(message));
     const status = passed ? "passed" : timedOut ? "timed-out" : "failed";
-    retries.push({ ...target, status, exitCode: processResult.code });
+    retries.push({ file: target.file, name: target.name, status, exitCode: processResult.code });
     console.log(`[normal-test retry] ${status}: ${target.name}`);
   }
 

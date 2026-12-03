@@ -8,10 +8,11 @@ import { runNormalTests } from "./run-normal-tests.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const file = resolve(root, "src/tests/shared/example.test.ts");
-const timeout = "Error: Test timed out in 30000ms.\nIf this is a long-running test";
+const timeout = "TestTimeoutError: Test timed out in 30000ms.\nIf this is a long-running test";
+const hookTimeout = "HookTimeoutError: Hook timed out in 10000ms while waiting for an operation.\nIf this is a long-running hook";
 
-function assertion(name, status, messages = []) {
-  return { fullName: `suite ${name}`, status, failureMessages: messages };
+function assertion(name, status, messages = [], ancestorTitles = ["suite"]) {
+  return { ancestorTitles, fullName: [...ancestorTitles, name].join(" "), title: name, status, failureMessages: messages };
 }
 
 function report(assertions, success) {
@@ -47,26 +48,46 @@ async function fixture(t, attempts) {
 test("完整首轮后仅串行复跑超时用例，并保留其他失败", async t => {
   const first = report([
     assertion("one", "failed", [timeout]),
-    assertion("two", "failed", [timeout]),
+    assertion("two", "failed", [hookTimeout]),
+    // 普通业务错误出现相同文字时，不应触发复跑。
+    assertion("business error", "failed", ["Error: Backend request timed out in 30000ms."]),
     assertion("assertion", "failed", ["AssertionError: expected 1 to be 2"]),
   ], false);
   const context = await fixture(t, [
     { code: 1, report: first },
     { code: 0, report: report([assertion("one", "passed")], true) },
-    { code: 1, report: report([assertion("two", "failed", [timeout])], false) },
+    { code: 1, report: report([assertion("two", "failed", [hookTimeout])], false) },
   ]);
   const result = await runNormalTests(context.directory, context.run);
   assert.deepEqual(context.calls.map(call => call.label), ["initial", "retry-001", "retry-002"]);
   assert.deepEqual(result.retries.map(retry => retry.status), ["passed", "timed-out"]);
-  assert.equal(result.otherFailures.length, 1);
+  assert.equal(result.otherFailures.length, 2);
   assert.equal(result.passed, false);
   for (const call of context.calls.slice(1)) {
     assert.ok(call.args.includes("--maxWorkers=1"));
     assert.ok(call.args.includes("--maxConcurrency=1"));
     assert.ok(call.args.includes("--no-file-parallelism"));
-    assert.ok(call.args.some(arg => arg.startsWith("--testNamePattern=^suite ")));
+    assert.ok(call.args.some(arg => arg.startsWith("--testNamePattern=^suite > ")));
   }
   assert.deepEqual(JSON.parse(await readFile(resolve(context.directory, "summary.json"), "utf8")), result);
+});
+
+test("按 Vitest 5 的套件路径精确复跑，摘要保留 JSON 报告名称", async t => {
+  const title = "same title [x]+?";
+  const ancestorTitles = ["outer suite", "inner (suite)"];
+  const match = assertion(title, "failed", [timeout], ancestorTitles);
+  const context = await fixture(t, [
+    { code: 1, report: report([match, assertion(title, "passed", [], ["other suite", "inner (suite)"])], false) },
+    { code: 0, report: report([assertion(title, "passed", [], ancestorTitles)], true) },
+  ]);
+  const result = await runNormalTests(context.directory, context.run);
+  const patternArg = context.calls[1].args.find(arg => arg.startsWith("--testNamePattern="));
+  const pattern = new RegExp(patternArg.slice("--testNamePattern=".length), "u");
+  assert.match("outer suite > inner (suite) > same title [x]+?", pattern);
+  assert.doesNotMatch("other suite > inner (suite) > same title [x]+?", pattern);
+  assert.doesNotMatch("outer suite > inner (suite) > same title xx", pattern);
+  assert.deepEqual(result.retries, [{ file, name: match.fullName, status: "passed", exitCode: 0 }]);
+  assert.equal(result.passed, true);
 });
 
 test("首轮仅超时且复跑通过时，最终通过并保留首轮证据", async t => {

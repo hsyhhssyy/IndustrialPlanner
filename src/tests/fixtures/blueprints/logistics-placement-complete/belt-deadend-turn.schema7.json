@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 7,
+  "blueprintId": "belt-deadend-turn-test-20261203",
+  "version": "fixture-v1",
+  "name": "断头传送带弯道向南续接",
+  "description": "北侧直带接入弯道，弯道原出口朝西且没有后继。",
+  "baseId": "wuling_protocol_core",
+  "initialGridPoint": {
+    "x": 8,
+    "y": 8
+  },
+  "entities": {
+    "belt-upstream": {
+      "id": "belt-upstream",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 8,
+        "y": 7
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "belt-turn": {
+      "id": "belt-turn",
+      "definitionId": "belt_turn_cw_1x1",
+      "position": {
+        "x": 8,
+        "y": 8
+      },
+      "rotation": 270,
+      "config": {},
+      "tags": []
+    }
+  },
+  "entityOrder": [
+    "belt-upstream",
+    "belt-turn"
+  ],
+  "slotLinks": [],
+  "regions": [],
+  "createdAt": "2026-12-03T00:00:00.000Z",
+  "updatedAt": "2026-12-03T00:00:00.000Z"
+}

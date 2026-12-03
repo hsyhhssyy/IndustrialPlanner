@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
-  "fixtureRevision": 62,
-  "updatedAt": "2026-12-01",
+  "fixtureRevision": 63,
+  "updatedAt": "2026-12-03",
   "entries": [
     {
       "file": "src/tests/fixtures/blueprints/collections/app/app-host/scene-01-variant-1.schema7.json",
@@ -2088,6 +2088,13 @@
     },
     {
       "file": "src/tests/fixtures/blueprints/e2e/natural-resource-warehouse-link.schema7.json",
+      "role": "test-scene",
+      "schemaVersion": 7,
+      "version": "fixture-v1",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "src/tests/fixtures/blueprints/logistics-placement-complete/belt-deadend-turn.schema7.json",
       "role": "test-scene",
       "schemaVersion": 7,
       "version": "fixture-v1",

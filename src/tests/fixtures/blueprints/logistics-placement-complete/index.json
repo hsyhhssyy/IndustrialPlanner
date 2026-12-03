@@ -1,8 +1,17 @@
 {
   "formatVersion": 1,
-  "fixtureRevision": 4,
+  "fixtureRevision": 5,
   "upgradedAt": "2026-10-08",
   "blueprints": [
+    {
+      "file": "belt-deadend-turn.schema7.json",
+      "sourceConstant": "USER_PROVIDED_BLUEPRINT_BELT_DEADEND_TURN",
+      "sourceSchemaVersion": 7,
+      "sourceVersion": "fixture-v1",
+      "schemaVersion": 7,
+      "version": "fixture-v1",
+      "blueprintId": "belt-deadend-turn-test-20261203"
+    },
     {
       "file": "bridge-crossing.schema7.json",
       "sourceConstant": "USER_PROVIDED_BLUEPRINT_BRIDGE_CROSSING",

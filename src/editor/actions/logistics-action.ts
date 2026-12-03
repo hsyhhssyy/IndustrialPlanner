@@ -1766,6 +1766,7 @@ function resolveAutoDraftPlan(options: {
         if (
           options.autoCreateSplittersAndConvergers
           && firstCell.toEdge !== sourceInfo.outputEdge
+          && sourceInfo.outputConnected
         ) {
           cellOverridesByGridKey.set(
             gridPointKey(firstCell.gridPoint),
@@ -2443,6 +2444,9 @@ function doesPointOutputConnectToNeighborInput(options: {
     entityDefinitionMap: options.context.entityDefinitionMap,
     registryQueries: options.context.workspace.registry.queries,
     baseDefinitions: options.context.workspace.registry.baseDefinitions,
+    skipLogisticsKind: options.kind === LOGISTICS_KIND.belt
+      ? LOGISTICS_KIND.pipe
+      : LOGISTICS_KIND.belt,
   });
   if (neighbor === null || neighbor.id === options.ignoredEntityId) {
     return false;

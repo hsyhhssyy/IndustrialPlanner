@@ -184,6 +184,39 @@ describe("物流布设模式完全测试集", () => {
     });
   });
 
+  it("开启自动分流器时从断头传送带弯道改向续接不创建分流器", async () => {
+    resetCanvasFromUserBlueprint(editorHost, USER_PROVIDED_BLUEPRINT_BELT_DEADEND_TURN);
+    runInAction(() => {
+      appHost.internalState.settings.hypergryphAutoCreateSplittersAndConvergers = true;
+    });
+    enterBeltLogisticsPlacement(appHost);
+
+    clickCell(appHost, editorHost, { x: 8, y: 8 }, nextPointerId++);
+    await moveToCell(appHost, editorHost, { x: 8, y: 10 }, nextPointerId++);
+
+    expect(editorHost.queries.resolveLogisticsDraftState()?.canApply).toBe(true);
+    const previewDefinitionIds = editorHost.state.collections.preview.map((entityId) =>
+      editorHost.queries.getEntityById(entityId)?.definitionId,
+    );
+    expect.soft(previewDefinitionIds).not.toContain("log_splitter");
+
+    clickCell(appHost, editorHost, { x: 8, y: 10 }, nextPointerId++);
+
+    const documentDefinitionIds = Object.values(editorHost.document.getSnapshot().entities)
+      .map((entity) => entity.definitionId);
+    expect.soft(documentDefinitionIds).not.toContain("log_splitter");
+    expectEntityAt(editorHost, {
+      definitionId: "belt_straight_1x1",
+      position: { x: 8, y: 8 },
+      rotation: 90,
+    }, { soft: true });
+    expectEntityAt(editorHost, {
+      definitionId: "belt_straight_1x1",
+      position: { x: 8, y: 10 },
+      rotation: 90,
+    });
+  });
+
   it("右键结束布设后从已有传送带端点重新起笔纵穿生成桥接器", async () => {
     // 第一段：从 (2,4) 到 (4,3)
     clickCell(appHost, editorHost, { x: 2, y: 4 }, nextPointerId++);
@@ -1081,6 +1114,10 @@ const USER_PROVIDED_BLUEPRINT_SCENE4: BlueprintDocument = loadBlueprintFromFile(
 
 const USER_PROVIDED_BLUEPRINT_BRIDGE_CROSSING: BlueprintDocument = loadBlueprintFromFile(
   "src/tests/fixtures/blueprints/logistics-placement-complete/bridge-crossing.schema7.json",
+);
+
+const USER_PROVIDED_BLUEPRINT_BELT_DEADEND_TURN: BlueprintDocument = loadBlueprintFromFile(
+  "src/tests/fixtures/blueprints/logistics-placement-complete/belt-deadend-turn.schema7.json",
 );
 
 // AI-REMOVED 2026-09-14:

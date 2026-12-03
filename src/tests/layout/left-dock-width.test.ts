@@ -14,7 +14,7 @@ const variants = SCREEN_PROFILES.flatMap(profile => (["zh-CN", "en-US"] as const
 const artifactRoot = resolve(".temp/playwright-test/left-dock-width-vitest", `${Date.now()}-${process.pid}`);
 
 // 此 project 强制单 worker；租约覆盖其他 CLI / E2E 入口，每轮关闭自己的服务和浏览器。
-describe.sequential("左栏真实布局宽度", () => {
+describe("左栏真实布局宽度", { concurrent: false }, () => {
   let release: (() => Promise<void>) | undefined;
   let cleanupFailed = false;
   let scenario: string;

@@ -9,7 +9,7 @@ import { SCREEN_PROFILES, contextOptions, installDesktopPointer } from "../e2e/h
 const artifactRoot = resolve(".temp/playwright-test/bottom-status-bar-hosting", `${Date.now()}-${process.pid}`);
 
 // 域名映射由 shared 单测覆盖；这里仅验证 jsdom 无法证明的实际布局与可见性。
-describe.sequential("状态栏站点图标布局", () => {
+describe("状态栏站点图标布局", { concurrent: false }, () => {
   let release: (() => Promise<void>) | undefined;
   let cleanupFailed = false;
   beforeAll(async () => { release = await acquireBrowserLease("status-bar-hosting-layout"); });
