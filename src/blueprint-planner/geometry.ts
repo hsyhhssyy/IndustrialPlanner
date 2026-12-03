@@ -103,6 +103,33 @@ export function plannerPortGroupStorageKey(definition: EntityDefinition, groupIn
   return storageIds.length ? JSON.stringify([storageIds, group.direction, group.kind, group.isPipe]) : String(groupIndex);
 }
 
+/** 同一库存通道的进出口使用同一个身份，桥接器的交叉通道彼此独立。 */
+export function plannerLogisticsChannelKey(definition: EntityDefinition, port: PlannerPort): string {
+  const group = definition.portGroups[port.groupIndex]!;
+  const storageIds = definition.portStorageBindings.filter(binding => binding.portGroupId === group.id)
+    .map(binding => binding.storageSlotGroupId).sort();
+  return `${port.entityId}/${storageIds.join(",")}`;
+}
+
+/** 路由格已含透明桥，只有显式物流节点的本体需要另计。 */
+export function transportBufferCells(registry: RegistryContract, definitionId: string): number {
+  return Number(registry.queries.isDedicatedLogisticsDevice(definitionId)
+    || registry.queries.resolveLogisticsRole(definitionId) === "connector");
+}
+
+/** 缓冲使用配置中的完整限速值，准入口运行时取整由仿真负责。 */
+export function plannerAdmissionBufferTarget(entity: WorldEntity, definition: EntityDefinition, port: PlannerPort): number {
+  const defaults = definition.portGroups[port.groupIndex]!.ports[port.portIndex]!.admissionRule;
+  const path = `portGroups[${port.groupIndex}].ports[${port.portIndex}].admissionRule`;
+  const configured = entity.config[path];
+  const limitPath = `${path}.perMinuteLimit`;
+  let limit: unknown = defaults?.perMinuteLimit;
+  if (Object.hasOwn(entity.config, limitPath)) limit = entity.config[limitPath];
+  else if (configured === null) limit = null;
+  else if (configured && typeof configured === "object" && "perMinuteLimit" in configured) limit = configured.perMinuteLimit;
+  return typeof limit === "number" && Number.isFinite(limit) && limit > 0 ? Math.ceil(limit / 6) : 0;
+}
+
 export function opposite(edge: GridEdge): GridEdge { return EDGES[(EDGES.indexOf(edge) + 2) % 4]!; }
 export function cellKey(point: GridPoint): string { return `${point.x},${point.y}`; }
 

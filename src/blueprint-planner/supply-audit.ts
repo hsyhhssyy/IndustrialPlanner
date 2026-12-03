@@ -1,5 +1,6 @@
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import { PlannerSupplyRules } from "@/shared/planner-supply";
+import { getPlannerPorts, plannerAdmissionBufferTarget, plannerLogisticsChannelKey, transportBufferCells, type PlannerPort } from "./geometry";
 import type { PlannerNetwork, PlannerWire } from "./model";
 import { PlannerCandidateError } from "./model";
 import type { PlannerRouter } from "./router";
@@ -19,10 +20,7 @@ export function auditPlannerSupply(registry: RegistryContract, network: PlannerN
   const nodes = new Map(network.nodes.map(node => [node.entity.id, node]));
   const splitters = new Set(network.nodes.filter(node => ["pipe_splitter", "log_splitter"].includes(node.definition.id)).map(node => node.entity.id));
   // 2026-10-16：桥接器按库存通道追溯，横纵通道与相邻桥接器的被动回流必须分开处理。
-  const channelKey = (port: PlannerWire["source"]) => {
-    const definition = nodes.get(port.entityId)!.definition;
-    return `${port.entityId}/${definition.portStorageBindings.filter(binding => binding.portGroupId === definition.portGroups[port.groupIndex]!.id).map(binding => binding.storageSlotGroupId).sort().join(",")}`;
-  };
+  const channelKey = (port: PlannerWire["source"]) => plannerLogisticsChannelKey(nodes.get(port.entityId)!.definition, port);
   const connector = (port: PlannerWire["source"]) => registry.queries.resolveLogisticsRole(nodes.get(port.entityId)!.definition.id) === "connector";
   const rateOf = (id: string, itemId: string): number | null => {
     const node = nodes.get(id)!;
@@ -108,36 +106,7 @@ export function auditPlannerSupply(registry: RegistryContract, network: PlannerN
     if (limit > Math.ceil(demand.perMinute / 6 - 1e-6) * 6 + 1e-6) throw new PlannerCandidateError(`运行消耗准入口超出需求：${node.entity.id}`);
     if (shared && Math.abs(limit - demand.perMinute) > 1e-6) throw new PlannerCandidateError(`上游准入口分流份额不等于运行消耗：${node.entity.id}`);
   }
-  let bufferedAdmissions = 0;
-  for (const node of network.nodes) {
-    const rules = Object.values(node.entity.config).filter(value => value && typeof value === "object" && "perMinuteLimit" in value
-      && typeof value.perMinuteLimit === "number");
-    for (const rule of rules) {
-      const count = Math.ceil((rule as { perMinuteLimit: number }).perMinuteLimit / 6);
-      const inspect = (target: string, length: number, visited: Set<string>, port?: PlannerWire["source"]): boolean => {
-        const visitKey = port ? channelKey(port) : target;
-        // 2026-10-16：被动桥接器内的回流不增加可证明缓冲；只检查通向真实上游的简单路径。
-        if (visited.has(visitKey) && port && connector(port)) return false;
-        if (visited.has(visitKey)) throw new PlannerCandidateError("准入口上游物流循环无法证明缓冲长度。");
-        const nextVisited = new Set(visited).add(visitKey);
-        let found = false;
-        for (const wire of wires.filter(wire => wire.target.entityId === target && (!port || channelKey(wire.target) === channelKey(port)))) {
-          const route = routes.find(route => route.sourcePort === `${wire.source.entityId}/${wire.source.groupIndex}/${wire.source.portIndex}`
-            && route.targetPort === `${wire.target.entityId}/${wire.target.groupIndex}/${wire.target.portIndex}`);
-          if (!route) throw new PlannerCandidateError("供料审计缺少实际物流路径。");
-          const total = length + route.cells.length;
-          if (splitters.has(wire.source.entityId)) {
-            if (total < count) throw new PlannerCandidateError(`分流器到准入口仅 ${total} 格，至少需要 ${count} 格。`);
-            found = true;
-          } else if (registry.queries.isGeneralLogisticsDevice(nodes.get(wire.source.entityId)!.definition.id)) {
-            found = inspect(wire.source.entityId, total, nextVisited, wire.source) || found;
-          }
-        }
-        return found;
-      };
-      if (inspect(node.entity.id, 0, new Set())) bufferedAdmissions++;
-    }
-  }
+  const { bufferedAdmissions } = inspectSplitterAdmissionBuffers(registry, network, wires, routes, true);
   for (const id of splitters) {
     const outgoing = wires.filter(wire => wire.source.entityId === id);
     const priorities = new Set(outgoing.map(wire => nodes.get(id)!.entity.config[
@@ -178,4 +147,110 @@ export function auditPlannerSupply(registry: RegistryContract, network: PlannerN
     && ["gas_storager_1", "liquid_storager_1"].includes(node.definition.id))
     .map(node => ({ entityId: node.entity.id, itemId: node.outputs[0]!.itemId }));
   return { operatingLimits: [...operatingLimits.values()], splitterCount: splitters.size, bufferedAdmissions, startupProduction, startupStorage };
+}
+
+// AI-REMOVED 2026-12-02:
+// Reason: 原内联追踪器只执行全网硬审计，无法用同一规则比较原图局部改写前后的分流缓冲。
+// Trigger: REQ-055 要求保留原图未改支路的验收范围，同时检查改写后缩短的实际分流路径。
+// Evidence: 旧递归只累加 route.cells，显式桥作为网表节点时本体未计格。
+// Replacement: 本文件 inspectSplitterAdmissionBuffers 与 geometry.ts 的缓冲目标及计格规则。
+// Risk: 显式桥和端口上的有效限速覆盖会改变部分旧网表的间距结果。
+// Human Review: Required
+//
+// Original code:
+//   let bufferedAdmissions = 0;
+//   for (const node of network.nodes) {
+//     const rules = Object.values(node.entity.config).filter(value => value && typeof value === "object" && "perMinuteLimit" in value
+//       && typeof value.perMinuteLimit === "number");
+//     for (const rule of rules) {
+//       const count = Math.ceil((rule as { perMinuteLimit: number }).perMinuteLimit / 6);
+//       const inspect = (target: string, length: number, visited: Set<string>, port?: PlannerWire["source"]): boolean => {
+//         const visitKey = port ? channelKey(port) : target;
+//         // 2026-10-16：被动桥接器内的回流不增加可证明缓冲；只检查通向真实上游的简单路径。
+//         if (visited.has(visitKey) && port && connector(port)) return false;
+//         if (visited.has(visitKey)) throw new PlannerCandidateError("准入口上游物流循环无法证明缓冲长度。");
+//         const nextVisited = new Set(visited).add(visitKey);
+//         let found = false;
+//         for (const wire of wires.filter(wire => wire.target.entityId === target && (!port || channelKey(wire.target) === channelKey(port)))) {
+//           const route = routes.find(route => route.sourcePort === `${wire.source.entityId}/${wire.source.groupIndex}/${wire.source.portIndex}`
+//             && route.targetPort === `${wire.target.entityId}/${wire.target.groupIndex}/${wire.target.portIndex}`);
+//           if (!route) throw new PlannerCandidateError("供料审计缺少实际物流路径。");
+//           const total = length + route.cells.length;
+//           if (splitters.has(wire.source.entityId)) {
+//             if (total < count) throw new PlannerCandidateError(`分流器到准入口仅 ${total} 格，至少需要 ${count} 格。`);
+//             found = true;
+//           } else if (registry.queries.isGeneralLogisticsDevice(nodes.get(wire.source.entityId)!.definition.id)) {
+//             found = inspect(wire.source.entityId, total, nextVisited, wire.source) || found;
+//           }
+//         }
+//         return found;
+//       };
+//       if (inspect(node.entity.id, 0, new Set())) bufferedAdmissions++;
+//     }
+//   }
+
+/** 生成候选检查所有硬间距。原图交付用同一追踪器比较改写前后的最短分流路径。 */
+export function inspectSplitterAdmissionBuffers(registry: RegistryContract, network: PlannerNetwork,
+  wires: readonly PlannerWire[], routes: PlannerRouter["routes"], verify = false) {
+  const nodes = new Map(network.nodes.map(node => [node.entity.id, node]));
+  const incoming = new Map<string, PlannerWire[]>();
+  for (const wire of wires) {
+    const edges = incoming.get(wire.target.entityId);
+    if (edges) edges.push(wire);
+    else incoming.set(wire.target.entityId, [wire]);
+  }
+  const paths = new Map(routes.map(route => [`${route.sourcePort}>${route.targetPort}`, route]));
+  const channelKey = (port: PlannerWire["source"]) => plannerLogisticsChannelKey(nodes.get(port.entityId)!.definition, port);
+  const minimums = new Map<string, { length: number; count: number }>();
+  let bufferedAdmissions = 0;
+  for (const node of network.nodes) {
+    const targets: { count: number; inlet?: PlannerPort }[] = registry.queries.resolveLogisticsRole(node.definition.id) === "admission"
+      ? getPlannerPorts(registry, node.entity, node.definition, "input").flatMap(inlet => {
+        const count = plannerAdmissionBufferTarget(node.entity, node.definition, inlet);
+        return count > 0 ? [{ count, inlet }] : [];
+      })
+      : Object.values(node.entity.config).flatMap(value => value && typeof value === "object" && "perMinuteLimit" in value
+        && typeof value.perMinuteLimit === "number" ? [{ count: Math.ceil(value.perMinuteLimit / 6) }] : []);
+    for (const { count, inlet } of targets) {
+      const reached = new Map<string, number>();
+      const inspect = (target: string, length: number, visited: Set<string>, port?: PlannerWire["source"]): boolean => {
+        const visitKey = port ? channelKey(port) : target;
+        // 2026-10-16：被动桥接器内的回流不增加可证明缓冲；只检查通向真实上游的简单路径。
+        if (visited.has(visitKey) && port && registry.queries.resolveLogisticsRole(nodes.get(port.entityId)!.definition.id) === "connector") return false;
+        if (visited.has(visitKey)) {
+          if (verify) throw new PlannerCandidateError("准入口上游物流循环无法证明缓冲长度。");
+          return false;
+        }
+        if (!verify) {
+          if (length >= (reached.get(visitKey) ?? Infinity)) return false;
+          reached.set(visitKey, length);
+        }
+        const nextVisited = new Set(visited).add(visitKey);
+        let found = false;
+        for (const wire of incoming.get(target) ?? []) {
+          if (port && channelKey(wire.target) !== channelKey(port)) continue;
+          if (!port && inlet && (wire.target.groupIndex !== inlet.groupIndex || wire.target.portIndex !== inlet.portIndex)) continue;
+          const { source, target: destination } = wire;
+          const route = paths.get(`${source.entityId}/${source.groupIndex}/${source.portIndex}>${destination.entityId}/${destination.groupIndex}/${destination.portIndex}`);
+          if (!route) {
+            if (verify) throw new PlannerCandidateError("供料审计缺少实际物流路径。");
+            continue;
+          }
+          const total = length + route.cells.length;
+          const definitionId = nodes.get(source.entityId)!.definition.id;
+          if (registry.queries.resolveLogisticsRole(definitionId) === "splitter") {
+            if (verify && total < count) throw new PlannerCandidateError(`分流器到准入口仅 ${total} 格，至少需要 ${count} 格。`);
+            const key = JSON.stringify([node.entity.id, count, source.entityId]);
+            if (total < (minimums.get(key)?.length ?? Infinity)) minimums.set(key, { length: total, count });
+            found = true;
+          } else if (registry.queries.isGeneralLogisticsDevice(definitionId)) {
+            found = inspect(source.entityId, total + transportBufferCells(registry, definitionId), nextVisited, source) || found;
+          }
+        }
+        return found;
+      };
+      if (inspect(node.entity.id, 0, new Set())) bufferedAdmissions++;
+    }
+  }
+  return { bufferedAdmissions, minimums };
 }

@@ -3,13 +3,16 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { createRegistryContract } from "@/registry";
 import type { BlueprintDocument } from "@/domain/document/blueprint-document";
+import type { EntityAcceptRuleDefinition } from "@/domain/registry/types/entity-definition";
 import type { PlannerCandidate } from "@/blueprint-planner/candidate";
-import type { PlannerPort } from "@/blueprint-planner/geometry";
+import { getPlannerPorts, type PlannerPort } from "@/blueprint-planner/geometry";
+import type { SimulationBlueprintRunReport } from "@/domain/simulation";
 import { compareDeliveryCost, deliveryCost } from "@/blueprint-planner/delivery-routing";
 import { PlannerRouter } from "@/blueprint-planner/router";
 import { PlannerBoundary } from "@/blueprint-planner/boundary";
 import { reconstructVerifiedPlannerSeed } from "@/blueprint-planner/blueprint-network";
 import { straightenVerifiedDelivery } from "@/blueprint-planner/delivery-straightening";
+import { meetsOperatingLimits, meetsProductionTargets } from "@/blueprint-planner/verification";
 import { PlannerBatchSession } from "@/scripts/eda/planner-runner";
 import { readPlanningInput } from "@/scripts/eda/planning-input";
 import { createPlannerPlacementRegistry, createPlannerPlacementScene } from "@/scripts/eda/placement-scene";
@@ -76,7 +79,7 @@ it("少一座桥优先于更短的直线路径", () => {
   expect(router.entities.some((e) => e.definitionId === "log_connector")).toBe(false);
 });
 
-it("灼铜取货口联合消桥、保持分流产率，验收中断可交付原解", async () => {
+it("灼铜成品完成提前汇流和准入口后移，保持分流产率，验收中断可交付原解", async ({ annotate }) => {
   const session = new PlannerBatchSession(),
     registry = session.workspace.registry;
   try {
@@ -145,7 +148,8 @@ it("灼铜取货口联合消桥、保持分流产率，验收中断可交付原�
       },
     };
     const reg = createPlannerPlacementRegistry(registry, blueprint.baseId, { width: 10000, height: 10000 });
-    const run = (c: PlannerCandidate) => {
+    const measuredCandidates = new Map<SimulationBlueprintRunReport, PlannerCandidate>();
+    const run = async (c: PlannerCandidate) => {
       const document = createPlannerPlacementScene(reg, c.execution);
       const checks = resolvePlacementValidations({
         document,
@@ -153,7 +157,9 @@ it("灼铜取货口联合消桥、保持分流产率，验收中断可交付原�
         state: createEditorStateReadWrite(),
       });
       expect(Object.values(checks).every((result) => result.canPlace)).toBe(true);
-      return session.simulation.actions.runBlueprint(c.execution);
+      const result = await session.simulation.actions.runBlueprint(c.execution);
+      measuredCandidates.set(result, c);
+      return result;
     };
     const report = await run(initial);
     expect(report.probes[0]?.amount).toBe(300);
@@ -166,27 +172,133 @@ it("灼铜取货口联合消桥、保持分流产率，验收中断可交付原�
     expect(diagnostics.relocationTrials).toBeLessThanOrEqual(8);
     expect(diagnostics.forkTrials).toBeLessThanOrEqual(4);
     const output = improved.candidate.execution.blueprint;
-    const at = (x: number, y: number) =>
-      Object.values(output.entities).filter((e) => e.position.x === width - 1 - x && e.position.y === height - 1 - y);
+    const originalPoint = (x: number, y: number) => ({ x: width - 1 - x, y: height - 1 - y });
+    const at = (x: number, y: number, document = output) =>
+      Object.values(document.entities).filter((e) => e.position.x === width - 1 - x && e.position.y === height - 1 - y);
+    const bridges = (document: BlueprintDocument) =>
+      Object.values(document.entities).filter(
+        (e) => registry.queries.resolveLogisticsRole(e.definitionId) === "connector",
+      ).length;
+    await annotate(JSON.stringify({
+      diagnostics,
+      bridgeCount: bridges(output),
+      entityCount: output.entityOrder.length,
+      admission: output.entities["eda-shared-limiter-24"]?.position,
+      probes: improved.report.probes,
+    }), "灼铜成品实测");
+    const copperGas = "item_gas_copper";
+    const earlyConverger = at(20, 7).find((entity) => entity.definitionId === "pipe_converger");
+    expect(earlyConverger).toBeDefined();
+    expect(at(20, 7).some((entity) => entity.definitionId === "pipe_connector")).toBe(false);
+    const convergence = getPlannerPorts(registry, earlyConverger!, registry.queries.findEntityDefinition("pipe_converger")!, "input");
+    const activeInputs = convergence.filter((port) => {
+      const rule = earlyConverger!.config[`portGroups[${port.groupIndex}].ports[${port.portIndex}].acceptRule`] as
+        EntityAcceptRuleDefinition | undefined;
+      return rule?.base.kind === "item" && rule.base.itemId === copperGas;
+    });
+    expect(activeInputs.map((port) => port.edge).sort()).toEqual(["SOUTH", "WEST"]);
+    expect(at(20, 11)).toContainEqual(expect.objectContaining({ definitionId: "pipe_turn_ccw_1x1", rotation: 180 }));
+    expect(at(20, 11).some((entity) => entity.definitionId === "pipe_converger")).toBe(false);
+    for (let y = 7; y <= 11; y++) {
+      const beltGeometry = (document: BlueprintDocument) => at(19, y, document)
+        .filter((entity) => registry.queries.isBeltFamily(entity.definitionId))
+        .map(({ definitionId, rotation }) => ({ definitionId, rotation }));
+      expect(at(19, y).some((entity) => registry.queries.isPipeFamily(entity.definitionId))).toBe(false);
+      expect(beltGeometry(output)).toEqual(beltGeometry(blueprint));
+    }
+    const admission = output.entities["eda-shared-limiter-24"]!;
+    expect(admission.position).toEqual(originalPoint(10, 12));
+    expect(admission.config).toEqual(blueprint.entities[admission.id]!.config);
+    const upstream = improved.candidate.seed!.routes.find((route) => route.target === admission.id);
+    expect(upstream?.source).toBe("eda-source-14");
+    expect(upstream?.cells).toEqual([14, 13, 12, 11].map((x) => originalPoint(x, 12)));
+    const keptBridge = at(11, 12).find((entity) => entity.definitionId === "pipe_connector");
+    expect(keptBridge).toBeDefined();
+    const analysis = improved.report.analysis!;
+    const liveBridgeInputs = analysis.ports.filter((port) => port.entityId === keptBridge!.id && port.direction === "input"
+      && analysis.transfers.some((transfer) => transfer.targetPortId === port.id
+        && transfer.windowAmounts.some((amount) => amount > 0)));
+    expect(new Set(liveBridgeInputs.map((port) => port.groupId))).toEqual(new Set(["fluid_input_ns", "fluid_input_ew"]));
     for (const [x, y] of [
       [14, 1],
       [13, 10],
     ] as const)
       expect(at(x, y).some((e) => e.definitionId === "log_connector")).toBe(false);
     expect(output.entities["eda-source-18"]!.position).toEqual({ x: 17, y: 19 });
-    const bridges = (document: BlueprintDocument) =>
-      Object.values(document.entities).filter(
-        (e) => registry.queries.resolveLogisticsRole(e.definitionId) === "connector",
-      ).length;
     expect(bridges(blueprint)).toBe(13);
-    expect(bridges(output)).toBeLessThanOrEqual(11);
+    expect(bridges(output)).toBeLessThan(11);
     const originalDevices = deliveryCost(registry, Object.values(blueprint.entities), 0).logisticsDevices;
     expect(originalDevices).toBe(19);
     expect(deliveryCost(registry, Object.values(output.entities), 0).logisticsDevices).toBeLessThanOrEqual(originalDevices);
-    expect(improved.report.probes[0]?.amount).toBe(300);
+    expect(output).not.toBe(blueprint);
+    expect(improved.report).not.toBe(report);
+    expect(measuredCandidates.get(improved.report)?.execution.blueprint).toBe(output);
+    expect(measuredCandidates.get(improved.report)?.seed).toBe(improved.candidate.seed);
+    expect(improved.report).toMatchObject({ status: "completed", engineKind: "dense-v2", observationSeconds: 600 });
+    expect(improved.candidate.execution.warmupSeconds).toBe(360);
+    expect(improved.report.probes.find((probe) => probe.id === "item_copper_enr2")?.amount).toBeGreaterThanOrEqual(300);
+    expect(meetsProductionTargets(request, improved.report)).toBe(true);
+    expect(meetsOperatingLimits(improved.candidate.supplyAudit, improved.report)).toBe(true);
+    for (const [entityId, limit] of [
+      ["eda-limiter-21", 6],
+      ["eda-limiter-22", 6],
+      ["eda-limiter-23", 6],
+      ["eda-shared-limiter-24", 18],
+    ] as const) {
+      const measured = improved.report.probes.find((probe) => probe.id === `operating:${entityId}`);
+      expect(measured?.perMinute).toBeGreaterThan(0);
+      expect(measured?.perMinute).toBeLessThanOrEqual(limit);
+    }
     expect(improved.candidate.metrics.entityCount).toBe(output.entityOrder.length);
     expect(output.entityOrder.length).toBeLessThan(blueprint.entityOrder.length);
     expect(output.slotLinks).toEqual(blueprint.slotLinks);
+    const inputAdmission = blueprint.entities[admission.id]!.position;
+    const movedAdmission = (candidate: PlannerCandidate) => {
+      const current = candidate.execution.blueprint.entities[admission.id]?.position;
+      return current?.x !== inputAdmission.x || current.y !== inputAdmission.y;
+    };
+    const geometryRuns = [...measuredCandidates].filter(([, candidate]) => !movedAdmission(candidate));
+    const geometryReports = new Map(geometryRuns.map(([measured, candidate]) => [
+      JSON.stringify(candidate.execution.blueprint), measured,
+    ]));
+    const lastVerifiedGeometry = geometryRuns.filter(([measured, candidate]) =>
+      meetsProductionTargets(request, measured) && meetsOperatingLimits(candidate.supplyAudit, measured)).at(-1)!;
+    expect(lastVerifiedGeometry[0]).not.toBe(report);
+    for (const failure of ["产率不足", "运行供料超限", "仿真预算耗尽"] as const) {
+      const finalReport = improved.report;
+      const invalid: SimulationBlueprintRunReport = failure === "仿真预算耗尽"
+        ? { ...finalReport, status: "timeout" }
+        : {
+          ...finalReport,
+          probes: finalReport.probes.map((probe) => {
+            if (failure === "产率不足" && probe.id === "item_copper_enr2") {
+              return { ...probe, amount: 299, perMinute: 29.9 };
+            }
+            if (failure === "运行供料超限" && probe.id === `operating:${admission.id}`) {
+              return { ...probe, amount: 181, perMinute: 18.1 };
+            }
+            return probe;
+          }),
+        };
+      let attemptedMove = false;
+      const missingGeometryReports: BlueprintDocument[] = [];
+      const rejected = await straightenVerifiedDelivery(registry, request, source, async (candidate) => {
+        if (movedAdmission(candidate)) {
+          attemptedMove = true;
+          return invalid;
+        }
+        const trialBlueprint = candidate.execution.blueprint;
+        const measured = geometryReports.get(JSON.stringify(trialBlueprint));
+        if (measured) return measured;
+        missingGeometryReports.push(trialBlueprint);
+        throw new Error("缺少此几何版本的实测报告");
+      });
+      expect(missingGeometryReports, failure).toHaveLength(0);
+      expect(attemptedMove, failure).toBe(true);
+      expect(rejected.candidate.execution.blueprint, failure).toEqual(lastVerifiedGeometry[1].execution.blueprint);
+      expect(rejected.candidate.seed, failure).toEqual(lastVerifiedGeometry[1].seed);
+      expect(rejected.report, failure).toBe(lastVerifiedGeometry[0]);
+    }
     let cancelled = false;
     const fallback = await straightenVerifiedDelivery(
       registry,
