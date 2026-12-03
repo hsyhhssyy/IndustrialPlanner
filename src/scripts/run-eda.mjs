@@ -2,13 +2,13 @@ import { register } from "tsx/esm/api";
 import { readFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
-const options = { engineKind: "dense-v2" };
+const options = { engineKind: "factorio-dense" };
 let plan = "src/scripts/eda/examples/pyrrolite-nugget.json";
 const numbers = { "--local-evaluations": "localEvaluations", "--width": "width", "--height": "height", "--attempts": "attempts", "--seconds": "seconds", "--start-variant": "startVariant", "--candidate-seconds": "candidateSeconds", "--verification-seconds": "verificationSeconds" };
 for (let index = 0; index < args.length; index += 2) {
   const key = args[index], value = args[index + 1];
   if (key === "--help") {
-    console.log("npm run eda:batch -- --plan <配置.json> (--attempts X | --seconds X) [--strategy compact|baseline] [--seed search-seed.json] [--profile 参数.json] [--local-evaluations X] [--width W --height H] [--engine dense-v2] [--start-variant N] [--candidate-seconds X] [--verification-seconds X]；固定 Dense 2 tick/秒");
+    console.log("npm run eda:batch -- --plan <配置.json> (--attempts X | --seconds X) [--strategy compact|baseline] [--seed search-seed.json] [--profile 参数.json] [--local-evaluations X] [--width W --height H] [--engine factorio-dense] [--start-variant N] [--candidate-seconds X] [--verification-seconds X]；固定 Dense 2 tick/秒");
     process.exit(0);
   }
   if (value === undefined) throw new Error(`缺少参数值：${key}`);
@@ -23,7 +23,7 @@ for (let index = 0; index < args.length; index += 2) {
     options.profile = input.profile ?? input;
   }
   else if (key === "--engine") {
-    if (value !== "dense-v2") throw new Error("EDA 测试固定使用 dense-v2 引擎、2 tick/秒。");
+    if (value !== "factorio-dense") throw new Error("EDA 测试固定使用 factorio-dense 引擎、2 tick/秒。");
     options.engineKind = value;
   } else if (key in numbers) {
     const number = Number(value);

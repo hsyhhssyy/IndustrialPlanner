@@ -17,7 +17,7 @@ afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); });
 async function setup() {
   const { app, workspace } = createAppTestWorkspace();
   const editor = createEditorTestHost(workspace);
-  const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+  const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
   const inlet = "wuling_protocol_core", outlet = "wuling_tianwangping_aid";
   const settle = async () => {
     await editor.internalDocuments.settleMaintenance();

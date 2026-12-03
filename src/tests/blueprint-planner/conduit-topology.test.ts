@@ -93,7 +93,7 @@ it("独立重启默认尝试单口供水，真实 Dense 达到芽针目标且保
     const portfolio = new PlannerSearchPortfolio(request);
     const selection = portfolio.next(3);
     expect(selection.seed).toBeUndefined();
-    const result = await runPlannerBatch(request, { engineKind: "dense-v2", startVariant: 3,
+    const result = await runPlannerBatch(request, { engineKind: "factorio-dense", startVariant: 3,
       attempts: 1, localEvaluations: 50_000 }, session);
     const success = result.records.find(record => record.outcome === "success");
     expect(success).toBeDefined();

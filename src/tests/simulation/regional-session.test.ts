@@ -1,29 +1,14 @@
-import { loadBlueprintFromFile } from "./blueprint-test-helpers";
 import { describe, expect, it } from "vitest";
-
 import { createRegistryContract } from "@/registry";
-import { compileSimulationTopology } from "@/simulation/topology/compiler";
-import { buildRegionalWarehouseOutletTable } from "@/simulation/regional/warehouse-outlet-table";
-import { LocalRegionalBasePort, RegionalSimulationSession } from "@/simulation/legacy/regional-session";
-import type { RegionalBaseTopologyInput } from "@/simulation/legacy/regional-session";
-import { createWorldDocumentFromBlueprint } from "./blueprint-test-helpers";
-// AI-REMOVED 2026-09-14:
-// Reason: 场景构造已批量固化为带版本的蓝图文件。
-// Trigger: 用户要求测试通过蓝图文件装载场景，保留版本便于后续迁移。
-// Evidence: 原构造表达式已解析为完整实体集合，按正式迁移规则保存。
-// Replacement: src/tests/fixtures/blueprints/simulation/regional-session/index.json
-// Risk: Low；断言与被测动作不变。
-// Human Review: Required
-// Original code:
-// import {
-//   createBlueprint,
-//   createEntity,
-//   createWarehouseSlotLink,
-// } from "./blueprint-test-helpers";
+import { createWorldDocumentFromBlueprint, loadBlueprintFromFile } from "./blueprint-test-helpers";
+import { runRegionalBlueprintSimulation } from "./regional-blueprint-runner";
 
-describe("区域会话端到端", () => {
-  it("后台基地 WarehouseSink 入仓后，下一 Epoch 可被另一基地取用", async () => {
+describe("Factorio 区域会话", () => {
+  it("后台基地入仓的蓝铁块可被另一基地取用", { timeout: 15_000 }, async () => {
     const registry = createRegistryContract();
+    const [currentBaseId, producerBaseId] = registry.baseDefinitions
+      .filter(definition => definition.tag === "武陵")
+      .map(definition => definition.id);
 
     // AI-REMOVED 2026-09-14:
     // Reason: 场景构造已批量固化为带版本的蓝图文件。
@@ -39,8 +24,7 @@ describe("区域会话端到端", () => {
     //     ], [
     //       createWarehouseSlotLink("unloader", "item_copper_ore"),
     //     ])
-    const consumerDoc = createWorldDocumentFromBlueprint(loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/regional-session/scene-01-region-consumer-f2aaaac3.schema7.json"));
-    consumerDoc.baseId = "base-consumer";
+    const consumer = loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/regional-session/scene-01-region-consumer-f2aaaac3.schema7.json");
 
     // AI-REMOVED 2026-09-14:
     // Reason: 场景构造已批量固化为带版本的蓝图文件。
@@ -59,86 +43,33 @@ describe("区域会话端到端", () => {
     //     ], [
     //       createWarehouseSlotLink("unloader", "item_copper_ore"),
     //     ])
-    const producerDoc = createWorldDocumentFromBlueprint(loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/regional-session/scene-02-region-producer-fa4031d0.schema7.json"));
-    producerDoc.baseId = "base-producer";
+    const producer = loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/regional-session/scene-02-region-producer-fa4031d0.schema7.json");
 
-    const topologies: RegionalBaseTopologyInput[] = [
-      {
-        baseId: consumerDoc.baseId,
-        regionBaseOrderIndex: 0,
-        topology: compileSimulationTopology({
-          document: consumerDoc,
-          registry,
-          simulationMode: "regional-multi-base",
-          poweredEntityIds: new Set(),
-          activeActivityIds: [],
-        }),
-      },
-      {
-        baseId: producerDoc.baseId,
-        regionBaseOrderIndex: 1,
-        topology: compileSimulationTopology({
-          document: producerDoc,
-          registry,
-          simulationMode: "regional-multi-base",
-          poweredEntityIds: new Set(),
-          activeActivityIds: [],
-        }),
-      },
-    ];
-    const admission = buildRegionalWarehouseOutletTable({ registry, topologies });
-    expect(admission.ok).toBe(true);
-    const table = admission.table!;
-
-    const session = new RegionalSimulationSession({
-      sessionId: "test-session",
+    // AI-CORRECTION 2026-12-03: 共享仓库场景改用真实 Factorio 库存。
+    // 两基地以有限的蓝铁块交接，后台协议储存箱预装一块；武陵默认无限的赤铜矿无法验证共享库存变化。
+    const report = await runRegionalBlueprintSimulation({
       registry,
-      topologies,
-      table,
-      currentBaseId: consumerDoc.baseId,
-      expectedBaseIds: ["base-consumer", "base-producer"],
-      initialWarehouseCounts: {},
-      simulationSpeed: 1,
-      currentBaseDynamicTickRate: 20,
-      backgroundDynamicTickRate: 2,
-    }, [
-      new LocalRegionalBasePort({
-        registry,
-        baseId: consumerDoc.baseId,
-        regionBaseOrderIndex: 0,
-        topology: topologies[0]!.topology,
-        table,
-        initialWarehouseCounts: {},
-        isCurrentBase: true,
-        simulationSpeed: 1,
-        fixedDynamicTickRate: 20,
-        advanceMode: "per-tick",
-      }),
-      new LocalRegionalBasePort({
-        registry,
-        baseId: producerDoc.baseId,
-        regionBaseOrderIndex: 1,
-        topology: topologies[1]!.topology,
-        table,
-        initialWarehouseCounts: {},
-        isCurrentBase: false,
-        simulationSpeed: 1,
-        fixedDynamicTickRate: 2,
-        advanceMode: "coarse",
-      }),
-    ], null);
-
-    const epochs = [];
-    for (let epoch = 0; epoch <= 12; epoch += 1) {
-      epochs.push(await session.runEpoch(epoch));
-    }
-    const copperByEpoch = epochs.map((epoch) => epoch.warehouseCounts["item_copper_ore"] ?? 0);
-    // tick 41 producer 入仓后从下一 Epoch 可见；tick 61 consumer 从区域仓库取走。
-    expect(copperByEpoch[4]).toBe(1);
-    expect(copperByEpoch[5]).toBe(1);
-    expect(copperByEpoch[6]).toBe(0);
-    expect(epochs[12]!.snapshotsByBaseId["base-consumer"]).not.toBeNull();
-
-    session.dispose();
+      scenario: {
+        name: "shared-warehouse-regional-session",
+        currentBaseId: currentBaseId!,
+        regionTag: "武陵",
+        documentsByBaseId: {
+          [currentBaseId!]: { ...createWorldDocumentFromBlueprint(consumer), baseId: currentBaseId! },
+          [producerBaseId!]: { ...createWorldDocumentFromBlueprint(producer), baseId: producerBaseId! },
+        },
+        untilSeconds: 15,
+        captureMilliseconds: Array.from({ length: 59 }, (_, index) => (index + 1) * 250),
+        timeoutMs: 12_000,
+      },
+    });
+    const transfers = report.captures.flatMap(capture => capture.transfers)
+      .filter(transfer => transfer.itemType === "item_iron_nugget");
+    expect(transfers).toEqual([expect.objectContaining({
+      sourceSlotId: expect.stringContaining("device:unloader"),
+      targetSlotId: expect.stringContaining("device:belt_0"),
+      itemType: "item_iron_nugget",
+      amount: 1,
+    })]);
+    expect(report.captures.at(-1)?.warehouseCounts["item_iron_nugget"] ?? 0).toBe(0);
   });
 });

@@ -1,7 +1,7 @@
 import type { SimulationMode } from "../../shared/simulation-mode";
 import type { GridRotation } from "../../shared/grid";
 
-export type SimulationEngineKind = "legacy" | "dense-v2";
+export type SimulationEngineKind = "factorio-dense";
 export type SimulationRunState = "stop" | "starting" | "start" | "pause";
 
 /** 设备在当前仿真快照中的互斥运行状态；不包含项目无法判定的游戏 INACTIVE 状态。 */

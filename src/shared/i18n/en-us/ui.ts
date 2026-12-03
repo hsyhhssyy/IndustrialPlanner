@@ -574,6 +574,7 @@ const UI: Record<string, string> = {
     "action.showBelt": "Show Belts",
     "action.showPipe": "Show Pipes",
     "action.start": "Start",
+    "action.simulationUnavailable": "Simulation is unavailable on this map",
     "action.step": "Step",
     "action.stop": "Stop",
     "action.switchTheme": "Switch Theme",
@@ -850,7 +851,7 @@ const UI: Record<string, string> = {
     "basePanel.runAllBasesHelp": "Run All Bases Simultaneously Help",
     "basePanel.runAllBasesHelpLoadFailed": "Failed to load help content",
     "basePanel.runAllBasesHelpLoading": "Loading help content…",
-    "basePanel.runAllBasesLegacyUnsupported": "The legacy solver does not support running all bases simultaneously.",
+    "basePanel.runAllBasesUnavailable": "Running all bases is unavailable on this map.",
     "regionalResources.addResource": "Add Resource",
     "regionalResources.fixedInfiniteSupply": "Fixed unlimited warehouse supply",
     "regionalResources.infiniteProfile": "Infinite",
@@ -1008,25 +1009,6 @@ const UI: Record<string, string> = {
     "settingsField.other-experimental-features-warning-confirm": "Enable Experimental Features",
     "settingsField.other-experimental-features-warning-message": "Experimental features are extremely unstable. Enabling them may corrupt your data or cause data loss. In the worst case, you may need to reset the website to continue using its features. Are you sure you want to enable experimental features?",
     "settingsField.other-experimental-features-warning-title": "Warning",
-    // AI-REMOVED 2026-09-26:
-    // Reason: The old text enabled Dense; the debug switch now enables Legacy.
-    // Trigger: Default to Dense and move the Legacy switch to Debug.
-    // Evidence: The old label and description describe the opposite behavior.
-    // Replacement: settingsField.debug-legacy-simulation-engine entries below.
-    // Risk: Low.
-    // Human Review: Required
-    // Original code:
-    // "settingsField.experimental-dense-simulation-engine": "Use New Solver (Reload Required)",
-    // "settingsField.experimental-dense-simulation-engineDescription": "Use the experimental new solver after reloading the page. The current simulation will not switch immediately.",
-    // "settingsField.experimental-dense-simulation-engine-restart-pending": "Takes Effect After Reload",
-    // "settingsField.experimental-dense-simulation-engine-restart-pendingDescription": "This page is still using the solver selected at startup. Reload the page to apply the current setting.",
-    // "settingsField.experimental-dense-simulation-engine-reload-confirm": "Reloading will stop the current simulation session, and its runtime state will not be restored. Continue?",
-    "settingsField.debug-legacy-simulation-engine": "Use Legacy Solver (Reload Required)",
-    "settingsField.debug-legacy-simulation-engineDescription": "When debug mode is on, reload to use the legacy solver. Turn this option or debug mode off, then reload to use the new solver.",
-    "settingsField.debug-legacy-simulation-engine-restart-pending": "Takes Effect After Reload",
-    "settingsField.debug-legacy-simulation-engine-restart-pendingDescription": "This page is still using the solver selected at startup. Reload the page to apply the current setting.",
-    "settingsField.debug-legacy-simulation-engine-reload-confirm": "Reloading will stop the current simulation session, and its runtime state will not be restored. Continue?",
-    "settingsAction.reload-and-apply": "Reload and Apply",
     "webDavConfig.enabled": "Enable WebDAV Sync",
     "webDavConfig.enabledDescription": "Sync base documents, blueprints, module balancing data, and production planning data across your devices through WebDAV.",
     "webDavConfig.title": "WebDAV Settings",

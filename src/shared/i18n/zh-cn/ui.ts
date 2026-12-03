@@ -574,6 +574,7 @@ const UI: Record<string, string> = {
     "action.showBelt": "显示传送带",
     "action.showPipe": "显示管道",
     "action.start": "开始仿真",
+    "action.simulationUnavailable": "此地图尚未配置仿真引擎",
     "action.step": "单步",
     "action.stop": "停止仿真",
     "action.switchTheme": "切换主题",
@@ -848,7 +849,7 @@ const UI: Record<string, string> = {
     "basePanel.runAllBasesHelp": "同时运行所有基地帮助",
     "basePanel.runAllBasesHelpLoadFailed": "帮助内容加载失败",
     "basePanel.runAllBasesHelpLoading": "帮助内容加载中…",
-    "basePanel.runAllBasesLegacyUnsupported": "传统解析器不支持同时运行所有基地。",
+    "basePanel.runAllBasesUnavailable": "此地图无法同时运行所有基地。",
     "regionalResources.addResource": "添加资源",
     "regionalResources.fixedInfiniteSupply": "仓库固定无限供应",
     "regionalResources.infiniteProfile": "无穷",
@@ -1001,25 +1002,6 @@ const UI: Record<string, string> = {
     "settingsField.other-experimental-features-warning-confirm": "开启实验性功能",
     "settingsField.other-experimental-features-warning-message": "实验性功能极度不稳定，开启这些功能可能会损坏您的数据或者导致数据丢失，最严重的情况下，您可能必须重置网站才能继续使用本网站的功能。请确认是否开启实验性功能。",
     "settingsField.other-experimental-features-warning-title": "警告",
-    // AI-REMOVED 2026-09-26:
-    // Reason: 旧文案表示启用新版求解器，现为调试模式下启用旧版求解器。
-    // Trigger: 用户要求默认 Dense、旧版开关移入调试分组。
-    // Evidence: 旧开关名称和描述方向相反。
-    // Replacement: 下方 settingsField.debug-legacy-simulation-engine 系列文案。
-    // Risk: Low。
-    // Human Review: Required
-    // Original code:
-    // "settingsField.experimental-dense-simulation-engine": "使用新版求解器(需刷新网页)",
-    // "settingsField.experimental-dense-simulation-engineDescription": "刷新网页后使用实验性的新版求解器，当前仿真不会立即切换。",
-    // "settingsField.experimental-dense-simulation-engine-restart-pending": "重新加载后生效",
-    // "settingsField.experimental-dense-simulation-engine-restart-pendingDescription": "本页面仍在使用启动时选择的求解器。重新加载页面后才会应用当前设置。",
-    // "settingsField.experimental-dense-simulation-engine-reload-confirm": "重新加载将停止当前仿真会话，运行状态不会恢复。是否继续？",
-    "settingsField.debug-legacy-simulation-engine": "使用旧版求解器（需刷新网页）",
-    "settingsField.debug-legacy-simulation-engineDescription": "调试模式开启时，刷新网页后使用旧版求解器；关闭此选项或调试模式后，刷新网页将使用新版求解器。",
-    "settingsField.debug-legacy-simulation-engine-restart-pending": "重新加载后生效",
-    "settingsField.debug-legacy-simulation-engine-restart-pendingDescription": "本页面仍在使用启动时选择的求解器。重新加载页面后才会应用当前设置。",
-    "settingsField.debug-legacy-simulation-engine-reload-confirm": "重新加载将停止当前仿真会话，运行状态不会恢复。是否继续？",
-    "settingsAction.reload-and-apply": "重新加载并应用",
     "webDavConfig.enabled": "启用 WebDAV 同步",
     "webDavConfig.enabledDescription": "通过 WebDAV 在你的设备之间同步基地、蓝图、模块配平与生产规划数据。",
     "webDavConfig.title": "WebDAV设置",

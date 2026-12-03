@@ -36,7 +36,7 @@ import { PlannerSearchPortfolio } from "@/blueprint-planner/search-portfolio";
 export class PlannerBatchSession {
   readonly workspace: WorkspaceContract = { state: createWorkspaceState(), registry: createRegistryContract(), app: null,
     editor: null, render: null, simulation: null, sync: null, audio: null, blueprintPlanner: null };
-  readonly simulation = createSimulationHost(this.workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+  readonly simulation = createSimulationHost(this.workspace, { workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
   readonly planner = new NodePlannerClient();
   busy = false;
 
@@ -59,7 +59,7 @@ export interface PlannerBatchOptions {
   readonly startVariant?: number;
   readonly candidateSeconds?: number;
   readonly verificationSeconds?: number;
-  readonly engineKind: Extract<SimulationEngineKind, "dense-v2">;
+  readonly engineKind: Extract<SimulationEngineKind, "factorio-dense">;
   readonly profile?: Partial<PlannerSearchProfile>;
   readonly diagnostics?: boolean;
   readonly experiments?: readonly PlannerSearchExperiment[];
@@ -90,7 +90,7 @@ export interface PlannerAttemptRecord {
 
 export async function runPlannerBatch(request: BlueprintPlannerRequest, options: PlannerBatchOptions, session?: PlannerBatchSession,
   onAttempt?: (record: PlannerAttemptRecord) => void | Promise<void>) {
-  if (options.engineKind !== "dense-v2") throw new Error("EDA 测试固定使用 dense-v2 引擎。");
+  if (options.engineKind !== "factorio-dense") throw new Error("EDA 测试固定使用 factorio-dense 引擎。");
   if ((options.attempts === undefined) === (options.seconds === undefined)) throw new Error("必须且只能指定 attempts 或 seconds。");
   if (options.attempts !== undefined && (!Number.isInteger(options.attempts) || options.attempts <= 0)) throw new Error("attempts 必须是正整数。");
   if (options.seconds !== undefined && (!Number.isFinite(options.seconds) || options.seconds <= 0)) throw new Error("seconds 必须大于零。");

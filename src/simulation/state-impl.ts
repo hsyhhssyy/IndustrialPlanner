@@ -19,7 +19,6 @@
 //
 // import { DEFAULT_SIMULATION_SPEED } from "./tick-rate";
 // import type {
-//   RuntimeTickSnapshot,
 //   SimulationRuntimeStatus,
 // } from "./types";
 //
@@ -45,7 +44,6 @@
 //   timeline: SimulationTimelineStateReadWrite;
 //   hasStarted: boolean;
 //   runtimeStatus: SimulationRuntimeStatus;
-//   currentSnapshot: RuntimeTickSnapshot | null;
 //   currentPlaybackTickNumber: number;
 //   /** 区域模式下的全基地总耗电；单基地模式为 null。 */
 //   regionalTotalPowerDemand: number | null;
@@ -87,7 +85,6 @@
 //   public timeline: SimulationTimelineStateReadWrite = createInitialSimulationTimelineState();
 //   public hasStarted = false;
 //   public runtimeStatus: SimulationRuntimeStatus = createInitialSimulationRuntimeStatus();
-//   public currentSnapshot: RuntimeTickSnapshot | null = null;
 //   public currentPlaybackTickNumber = 0;
 //   public regionalTotalPowerDemand: number | null = null;
 //
@@ -96,8 +93,7 @@
 //   }
 //
 //   public constructor() {
-//     // currentSnapshot 排除 MobX 跟踪：它是整体替换的不可变快照，体积大，深度 observable 纯浪费 CPU
-//     makeAutoObservable(this, { currentSnapshot: false }, { autoBind: true });
+//     makeAutoObservable(this, {}, { autoBind: true });
 //   }
 // }
 //

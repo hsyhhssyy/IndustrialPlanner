@@ -42,7 +42,7 @@ it.each(["item_liquid_sewage", "item_gas_acid"])("真实布线、交付蓝图与
   const registry = createRegistryContract();
   const workspace: WorkspaceContract = { registry, state: createWorkspaceState(), app: null, editor: null,
     simulation: null, render: null, sync: null, audio: null, blueprintPlanner: null };
-  const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+  const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
   const request = requestFor(itemId, 30);
   try {
     const candidate = await createPlannerCandidate(registry, request, 0, () => {}, () => {},

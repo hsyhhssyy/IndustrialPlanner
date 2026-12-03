@@ -108,8 +108,6 @@ class SimulationStateReadWriteImpl implements SimulationStateReadWrite {
   // }
 
   public constructor() {
-    // currentSnapshot 排除 MobX 跟踪：它是整体替换的不可变快照，体积大，深度 observable 纯浪费 CPU
-    // AI-CORRECTION 2026-09-09: 完整快照由 legacy 私有状态持有；公共状态不再定义 currentSnapshot。
     makeAutoObservable(this, {}, { autoBind: true });
   }
 }

@@ -81,7 +81,7 @@ it("内嵌蓝图空升级同步更新请求指纹且保留检查点、计数和�
   expect(next.checkpoint.best!.candidate.seed!.requestKey).toBe(plannerRequestKey(next.request));
   expect(next.progress).toEqual(file.progress);
   expect(next.checkpoint.evaluations).toBe(file.checkpoint.evaluations);
-  expect(next.checkpoint.best!.report).toEqual(file.checkpoint.best!.report);
+  expect(next.checkpoint.best!.report).toEqual({ ...file.checkpoint.best!.report, engineKind: "factorio-dense" });
   expect(file).toEqual(original);
   expect(migrateTaskBlueprintSchemas(next)).toEqual(next);
 });
@@ -111,7 +111,7 @@ it("EDA 一次性迁入主库，无同步事件；删光后不重新导入旧库
   } finally { stop(); }
 });
 
-it("启动迁移仅更新 JSON；旧算法和验收结果原样保留，不进入任务恢复", async () => {
+it("启动时迁移 JSON 引擎标识并保留旧算法及验收数据，不进入任务恢复", async () => {
   const file = structuredClone(legacy.file) as unknown as BlueprintPlannerTaskFile;
   await saveToIndexedDb({ ...LEGACY_EDA_TASK_LOCATION, key: file.taskId }, file);
   const plan = await prepareEdaDataMigration();
@@ -121,7 +121,10 @@ it("启动迁移仅更新 JSON；旧算法和验收结果原样保留，不进�
   expect(stored).toEqual(migrateTaskBlueprintSchemas(file));
   expect(stored?.algorithmVersion).toBe(file.algorithmVersion);
   expect(stored?.progress).toEqual(file.progress);
-  expect((stored?.checkpoint as PlannerCheckpoint).best?.report).toEqual((file.checkpoint as PlannerCheckpoint).best?.report);
+  expect((stored?.checkpoint as PlannerCheckpoint).best?.report).toEqual({
+    ...(file.checkpoint as PlannerCheckpoint).best?.report, engineKind: "factorio-dense",
+  });
+  expect(await readFromIndexedDb({ ...LEGACY_EDA_TASK_LOCATION, key: file.taskId })).toEqual(file);
 });
 
 it("已完成旧人工约束迁移的主库任务再次补齐position，保留任务事实且重复启动无任务", async () => {

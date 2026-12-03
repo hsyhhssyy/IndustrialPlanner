@@ -96,7 +96,7 @@ it("重复进入各建一条未启动任务，普通重开不重复创建，切�
 
 it("副产物处理同步上方状态，隐藏失效去向并保留外接选择，任务可导出恢复", async () => {
   const { app, workspace } = createAppTestWorkspace();
-  const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+  const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
   const planner = createBlueprintPlannerHost(workspace);
   const recipe = workspace.registry.queries.findRecipeDefinition("r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic")!;
   const plan: BlueprintPlannerProductionPlan = {
@@ -346,7 +346,7 @@ it("不兼容的固体外供保留满边选择并阻止下一步，纠正后可�
 
 it.each([false, true])("复制等待存储时明确提示，完成后进入新任务首步或显示错误：保存失败 %s", async fail => {
   const { app, workspace } = createAppTestWorkspace();
-  const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+  const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
   let holding = false;
   let waiting = false;
   let release = () => {};
@@ -406,7 +406,7 @@ it.each([false, true])("复制等待存储时明确提示，完成后进入新�
 
 it("未开始且继承成果的任务清空次数后，点击复制仍打开副本第一步", async () => {
   const { app, workspace } = createAppTestWorkspace();
-  const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+  const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
   const planner = createBlueprintPlannerHost(workspace, { storage: null });
   const controller = app.blueprintPlannerDialog;
   let view: Awaited<ReturnType<typeof mountTestComponent>> | undefined;
@@ -716,7 +716,7 @@ it("EDA 算法测试入口与面板跟随调试模式，关闭后不残留入口
 // });
 // it("副产物处理同步上方状态，隐藏失效去向并保留外接选择，任务可导出恢复", async () => {
 //   const { app, workspace } = createAppTestWorkspace();
-//   const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+//   const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
 //   const planner = createBlueprintPlannerHost(workspace);
 //   const recipe = workspace.registry.queries.findRecipeDefinition("r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic")!;
 //   const plan: BlueprintPlannerProductionPlan = {

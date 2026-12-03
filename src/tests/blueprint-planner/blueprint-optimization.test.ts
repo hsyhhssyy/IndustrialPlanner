@@ -27,10 +27,10 @@ const directory = "src/tests/fixtures/blueprints/blueprint-planner/blueprint-opt
 const options: BlueprintPlannerOptions = { warehousePortPlacement: "any", solidSupply: "warehouse", fluidSupply: "conduit", warehouseBus: "straight",
   solidOutput: "auto", byproducts: "destroy", plantStartup: "preload", evaluationsPerRound: 20_000, concurrency: 1 };
 
-function setup(engineKind: "legacy" | "dense-v2" = "dense-v2") {
+function setup(engineKind: "factorio-dense" = "factorio-dense") {
   const workspace: WorkspaceContract = { state: createWorkspaceState(), registry: createRegistryContract(),
     app: null, audio: null, editor: null, render: null, simulation: null, sync: null, blueprintPlanner: null };
-  const simulation = createSimulationHost(workspace, { engineKind, workerMode: "runtime", blueprintDenseTickRate: 2 });
+  const simulation = createSimulationHost(workspace, { engineKind, workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
   const planner = createBlueprintPlannerHost(workspace, { storage: null });
   return { workspace, simulation, planner, dispose: () => { planner.dispose(); simulation.dispose(); } };
 }
@@ -52,7 +52,7 @@ describe("原蓝图识别与受约束优化", () => {
       const migrated = await restorePlannerTaskFile({ ...file, algorithmVersion: "before-net-output-migration" }, env.workspace.registry,
         request => env.simulation.actions.runBlueprint(request));
       const report = migrated.checkpoint.best!.report;
-      expect(report.engineKind).toBe("dense-v2");
+      expect(report.engineKind).toBe("factorio-dense");
       expect(report.probes.find(probe => probe.id === "item_plant_moss_3")?.perMinute).toBe(60);
       expect(report.probes.find(probe => probe.id === "input:item_plant_moss_3")?.perMinute).toBe(30);
       expect(migrated.checkpoint.result!.measuredOutputs).toEqual(outputs);
@@ -174,7 +174,7 @@ describe("原蓝图识别与受约束优化", () => {
     } finally { await client.dispose(); env.dispose(); }
   }, 60_000);
   it("真实仿真建立净产率基线，保留原图并通过导出、导入与检查点校验", async () => {
-    const env = setup("legacy"), blueprint = loadBlueprintFromFile(`${directory}plant-cycle.schema7.json`);
+    const env = setup(), blueprint = loadBlueprintFromFile(`${directory}plant-cycle.schema7.json`);
     const before = JSON.stringify(blueprint);
     try {
       const boundaries = await env.planner.actions.inspectBlueprint(blueprint, []);
@@ -187,7 +187,7 @@ describe("原蓝图识别与受约束优化", () => {
       expect(env.planner.queries.getResult(id)?.blueprint.blueprintId).not.toBe(blueprint.blueprintId);
       const file = parsePlannerTaskFile(env.planner.queries.exportTask(id), env.workspace.registry), checkpoint = file.checkpoint as PlannerCheckpoint;
       expect(checkpoint.blueprintBaseline?.candidate.metrics.area).toBe(150);
-      expect(checkpoint.blueprintBaseline?.report.engineKind).toBe("dense-v2");
+      expect(checkpoint.blueprintBaseline?.report.engineKind).toBe("factorio-dense");
       const baseline = checkpoint.blueprintBaseline!;
       const lowerOutput = { ...baseline.report, probes: baseline.report.probes.map(probe => ({ ...probe, perMinute: probe.perMinute - 0.1 })) };
       expect(meetsProductionTargets(file.request, lowerOutput)).toBe(false);
@@ -233,7 +233,7 @@ describe("原蓝图识别与受约束优化", () => {
       const report = await env.simulation.actions.runBlueprint(candidate.execution);
       expect(candidate.metrics.area).toBe(140);
       expect(candidate.metrics.productionDeviceCount).toBe(3);
-      expect(report.engineKind).toBe("dense-v2");
+      expect(report.engineKind).toBe("factorio-dense");
       expect(meetsProductionTargets(file.request, report)).toBe(true);
       expect(() => assertBlueprintRecognition(env.workspace.registry, { ...file.request.blueprintSource!, blueprint: candidate.execution.blueprint }, report)).not.toThrow();
       expect(() => assertBlueprintSteadyState(env.workspace.registry, report, candidate.execution.probes)).not.toThrow();

@@ -607,7 +607,7 @@ describe("真实 Host 的嵌入会话", () => {
       { f: "supplies.json", p: "20x20" }, { f: "consumers.json", p: "20x20" },
     ]), createRegistryContract(), new AbortController().signal);
     const { editor, app } = await session("unbounded", "unbounded", blueprint);
-    const simulation = createSimulationHost(app.workspace, { engineKind: "dense-v2", workerMode: "runtime" });
+    const simulation = createSimulationHost(app.workspace, { engineKind: "factorio-dense", workerMode: "runtime" });
     cleanups.push(() => simulation.dispose());
     await simulation.actions.start();
     simulation.actions.pause();

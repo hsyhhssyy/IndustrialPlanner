@@ -51,7 +51,7 @@ async function main(): Promise<void> {
     const request = readPlanningInput(session.workspace.registry, JSON.parse(rawInput));
     await writeFile(resolve(output, "input.json"), JSON.stringify(request, null, 2));
     let cumulative = 0, best: number | null = null;
-    const result = await runPlannerBatch(request, { engineKind: "dense-v2", strategy: values.strategy, profile,
+    const result = await runPlannerBatch(request, { engineKind: "factorio-dense", strategy: values.strategy, profile,
       localEvaluations: proposals, seconds: Number(values.seconds), startVariant: Number(values["start-variant"]),
       candidateSeconds: Number(values["candidate-seconds"]), verificationSeconds: Number(values["verification-seconds"]), diagnostics: true,
     }, session, async record => {

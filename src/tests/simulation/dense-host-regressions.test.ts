@@ -4,7 +4,7 @@ import { loadBlueprintVariantFromFile } from "./blueprint-test-helpers";
 import { readSimulationSnapshot } from "@/simulation/testkit";
 import { describe, expect, it, vi } from "vitest";
 
-import { createWorldDocument } from "@/domain/document/world-document";
+import { createWorldDocument, type WorldDocument } from "@/domain/document/world-document";
 import type { AppContract } from "@/domain/app/app-contract";
 import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import { createWorkspaceState } from "@/domain/document/workspace-state";
@@ -14,8 +14,8 @@ import {
   createSnapshotStore,
   type SnapshotStoreReadWrite,
 } from "@/shared/snapshot/snapshot-store";
-import { createSimulationHost } from "@/simulation/simulation-host";
-import { createDenseRegionalDocument } from "@/simulation/dense/dense-regional-document";
+import { createSimulationHost, type SimulationHost } from "@/simulation/simulation-host";
+import { createFactorioDenseRegionalDocument } from "@/simulation/factorio-dense/factorio-dense-regional-document";
 import { resolveDarkPipeStatusSourceByDeviceId } from "@/simulation/projection";
 // AI-REMOVED 2026-09-25:
 // Reason: 关系夹具已包含在世界文档。
@@ -31,7 +31,7 @@ import regionalInletJson from "../fixtures/blueprints/simulation/dense-host-regr
 import regionalOutletJson from "../fixtures/blueprints/simulation/dense-host-regressions/regional-outlet.world.schema7.json";
 import { compileSimulationTopology } from "@/simulation/topology";
 import {
-  DENSE_STANDARD_TICK_RATE_PER_SECOND,
+  FACTORIO_DENSE_STANDARD_TICK_RATE_PER_SECOND,
   RECIPE_PHASE_DURATION_SECONDS,
 } from "@/simulation/contracts";
 
@@ -56,7 +56,7 @@ import {
 
 const DENSE_TIMELINE_ORIGIN_STANDARD_TICK = 1;
 const DENSE_TIMELINE_STEP_STANDARD_TICKS =
-  DENSE_STANDARD_TICK_RATE_PER_SECOND * RECIPE_PHASE_DURATION_SECONDS;
+  FACTORIO_DENSE_STANDARD_TICK_RATE_PER_SECOND * RECIPE_PHASE_DURATION_SECONDS;
 const DENSE_FIRST_TRANSFER_STANDARD_TICK = DENSE_TIMELINE_ORIGIN_STANDARD_TICK;
 const DENSE_SECOND_TRANSFER_STANDARD_TICK =
   DENSE_FIRST_TRANSFER_STANDARD_TICK + DENSE_TIMELINE_STEP_STANDARD_TICKS;
@@ -71,7 +71,7 @@ const DENSE_EMPTY_TRANSFER_TIMELINE_TICK =
 
 describe("ST2-RQ-023 dense host regressions", () => {
   it.each([
-    { requestedEngineKind: undefined, expectedEngineKind: "legacy" },
+    { requestedEngineKind: undefined, expectedEngineKind: "factorio-dense" },
     ...SIMULATION_ENGINE_MATRIX.map((engineKind) => ({
       requestedEngineKind: engineKind,
       expectedEngineKind: engineKind,
@@ -132,7 +132,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
     const remoteDocument = normalizeWorldDocument(regionalOutletJson)!;
     const link = remoteDocument.slotLinks[0]!;
 
-    const composite = createDenseRegionalDocument({
+    const composite = createFactorioDenseRegionalDocument({
       documents: [currentDocument, remoteDocument],
       registry: createRegistryContract(),
 // AI-REMOVED 2026-09-25:
@@ -389,7 +389,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
       }
     });
 
-    it.runIf(engineKind === "dense-v2")(
+    it.runIf(engineKind === "factorio-dense")(
       "preserves reserved transport recipes when an unrelated building is added",
       async () => {
       // AI-REMOVED 2026-09-14:
@@ -528,7 +528,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
         await host.internalActions.syncToTick(DENSE_SECOND_TRANSFER_STANDARD_TICK);
         const expectedSnapshot = readSimulationSnapshot(host);
         expect(expectedSnapshot?.standardTickRate).toBe(
-          DENSE_STANDARD_TICK_RATE_PER_SECOND,
+          FACTORIO_DENSE_STANDARD_TICK_RATE_PER_SECOND,
         );
         expect(expectedSnapshot?.transfers.length).toBeGreaterThan(0);
 
@@ -591,7 +591,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
         baseIds.map((baseId) => createWorldDocument({ baseId })),
     });
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
     });
 
@@ -619,6 +619,27 @@ describe("ST2-RQ-023 dense host regressions", () => {
     }
   });
 
+  it("shares one initialization when two callers open the timeline from stop", async () => {
+    const currentDocument = createWorldDocument({ baseId: "wuling_protocol_core" });
+    const workspace = createDenseTestWorkspace({
+      currentDocument,
+      readLatestBaseDocuments: async (baseIds) =>
+        baseIds.map((baseId) => createWorldDocument({ baseId })),
+    });
+    const prepareSimulationDocument = vi.fn((document: WorldDocument) => document);
+    const host = createSimulationHost(workspace, { workerMode: "runtime", prepareSimulationDocument });
+
+    try {
+      expect(host.state.runningState).toBe("stop");
+      await Promise.all([host.actions.enableTimeline(), host.actions.enableTimeline()]);
+      expect(prepareSimulationDocument).toHaveBeenCalledTimes(1);
+      expect(host.state.runningState).toBe("start");
+      expect(host.state.timeline).toMatchObject({ enabled: true, readiness: "ready" });
+    } finally {
+      host.dispose();
+    }
+  });
+
   it("starts regional multi-base mode through the dense SimulationHost", async () => {
     const registry = createRegistryContract();
     const currentDocument = createWorldDocument({ baseId: "wuling_protocol_core" });
@@ -629,7 +650,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
         baseIds.map((baseId) => createWorldDocument({ baseId })),
     });
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
     });
 
@@ -659,7 +680,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
     const blueprint = loadBlueprintVariantFromFile(
       "src/tests/fixtures/blueprints/simulation/dense-host-regressions/index.json",
       "scene-02",
-      { engineKind: "dense-v2" },
+      { engineKind: "factorio-dense" },
     );
     const documentsByBaseId = Object.fromEntries(
       registry.baseDefinitions
@@ -684,7 +705,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
       readLatestBaseDocuments,
     });
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
     });
 
@@ -798,7 +819,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
       ),
     });
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
     });
 
@@ -877,7 +898,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
       ),
     });
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
     });
 
@@ -908,7 +929,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
         baseIds.map((baseId) => createWorldDocument({ baseId })),
     });
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
     });
 
@@ -981,7 +1002,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
     });
     const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
     });
 
@@ -1038,7 +1059,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
     });
     const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
     });
 
@@ -1085,7 +1106,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
     });
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
     });
 
@@ -1118,7 +1139,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
     });
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
     });
 
@@ -1154,7 +1175,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
     });
     setRegionalMultiBaseSetting(workspace, regional);
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
     });
 
@@ -1216,7 +1237,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
         baseIds.map((baseId) => createWorldDocument({ baseId })),
     });
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
     });
 
@@ -1247,7 +1268,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
   });
 });
 
-function createDenseTransferCheckpointHost(name: string): ReturnType<typeof createSimulationHost> {
+function createDenseTransferCheckpointHost(name: string): SimulationHost {
   // 两端普通设备不会直接建立运输边；复用 pipe-transport 的真实管道布局。
   // Dense 的 0.5 秒管道周期对应 1 tick：tick 1 入管，tick 2 出管，tick 3 为空。
   // AI-CORRECTION 2026-09-11: 上述 2 TPS 时序已失效；当前 4 TPS 下半秒周期为 2 tick，传输检查点由文件顶部时间常量推导。
@@ -1274,7 +1295,7 @@ function createDenseTransferCheckpointHost(name: string): ReturnType<typeof crea
       baseIds.map((baseId) => createWorldDocument({ baseId })),
   });
   return createSimulationHost(workspace, {
-    engineKind: "dense-v2",
+    engineKind: "factorio-dense",
     workerMode: "runtime",
   });
 }

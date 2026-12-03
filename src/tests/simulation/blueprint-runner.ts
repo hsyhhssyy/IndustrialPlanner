@@ -44,7 +44,7 @@ export interface RunBlueprintSimulationOptions {
   /** 启用轻量性能统计，输出逐 tick 阶段耗时报告 */
   readonly perfEnabled?: boolean;
   readonly regionalResources?: readonly RegionalResourceSupplySetting[];
-  /** 默认保持 legacy；仅测试显式指定时使用新版求解器。 */
+  /** 默认采用 Factorio Dense；测试可显式指定引擎。 */
   readonly engineKind?: SimulationEngineKind;
 }
 
@@ -150,7 +150,7 @@ export async function runBlueprintSimulation(
 
   const document = createWorldDocumentFromBlueprint(options.blueprint);
   const workspace = createHeadlessWorkspace(document, options.registry);
-  const engineKind = options.engineKind ?? resolveBlueprintSimulationEngineKind();
+  const engineKind = options.engineKind ?? resolveConfiguredSimulationEngineKind();
   const host = createSimulationHost(workspace, {
     engineKind,
     workerMode: "runtime",
@@ -325,10 +325,10 @@ export async function runBlueprintSimulation(
   }
 }
 
-function resolveBlueprintSimulationEngineKind(): SimulationEngineKind {
+export function resolveConfiguredSimulationEngineKind(): SimulationEngineKind {
   const configured = process.env.SIMULATION_TEST_ENGINE;
   if (configured === undefined || configured === "") {
-    return "legacy";
+    return "factorio-dense";
   }
   const engineKind = SUPPORTED_SIMULATION_ENGINE_KINDS.find(
     (candidate) => candidate === configured,

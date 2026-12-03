@@ -65,10 +65,6 @@ import LeftDock from "@/app/shell/layout/left-dock";
 import { LeftToolbar } from "@/app/shell/layout/left-toolbar";
 import { V2MigrationController } from "@/app/migration";
 import { WorkbenchSettingsDialogController } from "@/app/shell/state/settings-dialog-state";
-import {
-  captureSimulationEngineLaunchPreference,
-  type SimulationEngineLaunchPreference,
-} from "@/app/shell/state/simulation-engine-launch-preference";
 import { regionalSimulationUiState } from "@/app/state/regional-simulation-ui-state";
 import { writeRegionalMultiBaseExperimentalEnabled } from "@/shared/storage/regional-simulation-settings";
 import { RightDock } from "@/app/shell/layout/right-dock";
@@ -230,15 +226,10 @@ function writeChangelogReadState(state: ChangelogReadState): void {
 
 export const WorkbenchApp = observer(function WorkbenchApp({
   appHost,
-  simulationEngineLaunchPreference: providedSimulationEngineLaunchPreference,
 }: {
   appHost: AppHost;
-  simulationEngineLaunchPreference?: SimulationEngineLaunchPreference;
 }) {
   const t = appHost.actions.translate;
-  const [simulationEngineLaunchPreference] = useState(
-    () => providedSimulationEngineLaunchPreference ?? captureSimulationEngineLaunchPreference(),
-  );
   const [pwaController] = useState(() => new PwaController({
     readEnabled: () => appHost.state.settings.gamePlayDeviceAnimations,
     writeEnabled: action((value) => {
@@ -1033,7 +1024,7 @@ export const WorkbenchApp = observer(function WorkbenchApp({
         || targetBase === undefined
         || (sourceBase.id !== targetBase.id && (
           !appHost.state.settings.regionalMultiBaseEnabled
-          || appHost.workspace.simulation?.engineKind !== "dense-v2"
+          || appHost.workspace.simulation?.engineKind !== "factorio-dense"
           || sourceBase.tag !== targetBase.tag
         ))
       ) {
@@ -1549,7 +1540,6 @@ export const WorkbenchApp = observer(function WorkbenchApp({
           controller={settingsDialog}
           migrationController={migrationController}
           pwaController={pwaController}
-          simulationEngineLaunchPreference={simulationEngineLaunchPreference}
         />
         <V2MigrationDialog appHost={appHost} controller={migrationController} />
         <PwaGateway appHost={appHost} pwaController={pwaController} />

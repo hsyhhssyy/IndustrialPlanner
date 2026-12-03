@@ -7,7 +7,7 @@ import {
 } from "vitest";
 
 import { createRegistryContract } from "@/registry";
-import { DenseProjectionStore } from "@/simulation/dense";
+import { FactorioDenseProjectionStore } from "@/simulation/factorio-dense";
 import { createSimulationHost } from "@/simulation/simulation-host";
 import { readSimulationSnapshot } from "@/simulation/testkit";
 import { createSnapshotStore } from "@/shared/snapshot/snapshot-store";
@@ -234,7 +234,7 @@ describeSimulationEngineMatrix("simulation engine boundary", (engineKind) => {
 
 describe("dense projection observation", () => {
   it("materializes full snapshots only when testkit explicitly reads them", async () => {
-    const materialize = vi.spyOn(DenseProjectionStore.prototype, "materializeSnapshot");
+    const materialize = vi.spyOn(FactorioDenseProjectionStore.prototype, "materializeSnapshot");
     // AI-REMOVED 2026-09-14:
     // Reason: 场景构造已批量固化为带版本的蓝图文件。
     // Trigger: 用户要求测试通过蓝图文件装载场景，保留版本便于后续迁移。
@@ -248,7 +248,7 @@ describe("dense projection observation", () => {
     //     ])
     const document = createWorldDocumentFromBlueprint(loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/engine-boundary/scene-04-dense-lazy-snapshot-8752f8a6.schema7.json"));
     const workspace = createHeadlessWorkspace(document, createRegistryContract());
-    const host = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime" });
+    const host = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime" });
     try {
       await host.actions.start();
       await host.actions.advancePlaybackByDeltaMs(500);

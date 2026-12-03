@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { createWorldDocument } from "@/domain/document/world-document";
 import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import { createWorkspaceState } from "@/domain/document/workspace-state";
 import type { SimulationBlueprintRunRequest } from "@/domain/simulation";
 import { createRegistryContract } from "@/registry";
 import { createSimulationHost } from "@/simulation/simulation-host";
+import { createHeadlessWorkspace } from "./blueprint-runner";
+import { createSnapshotStore } from "@/shared/snapshot/snapshot-store";
 import { loadBlueprintFromFile } from "./blueprint-test-helpers";
 import { SIMULATION_ENGINE_MATRIX } from "./simulation-engine-matrix";
 
@@ -152,4 +155,36 @@ describe.each(SIMULATION_ENGINE_MATRIX)("独立蓝图执行 [%s]", (engineKind) 
       expect(report.inventorySamples.at(-1)!.itemAmounts.item_iron_ore).toBe(3);
     } finally { host.dispose(); }
   });
+});
+
+
+it("地区切换期间独立蓝图和 EDA 仍按目标蓝图执行", async () => {
+  const registry = createRegistryContract();
+  const wuling = createWorldDocument({ baseId: "wuling_protocol_core" });
+  const valley = createWorldDocument({ baseId: "valley4_protocol_core" });
+  const workspace = createHeadlessWorkspace(wuling, registry);
+  const documents = createSnapshotStore(wuling);
+  workspace.editor = { ...workspace.editor!, document: documents };
+  const host = createSimulationHost(workspace, {
+    workerMode: "runtime",
+    blueprintFactorioDenseTickRate: 2,
+  });
+  try {
+    const background = host.actions.runBlueprint(request());
+    const eda = host.actions.runBlueprint({
+      ...request(), engine: { kind: "factorio-dense", ticksPerSecond: 2 },
+    });
+    documents.setSnapshot(valley);
+    documents.setSnapshot(createWorldDocument({ baseId: "unregistered-test-map" }));
+    expect(host.engineKind).toBeNull();
+    const [backgroundReport, edaReport] = await Promise.all([background, eda]);
+    expect(backgroundReport).toMatchObject({
+      status: "completed", engineKind: "factorio-dense", observationSeconds: 8,
+    });
+    expect(backgroundReport.probes[0]).toEqual({ id: "delivered", amount: 4, perMinute: 30 });
+    expect(edaReport.probes).toEqual(backgroundReport.probes);
+    expect(edaReport.inventorySamples).toEqual(backgroundReport.inventorySamples);
+  } finally {
+    host.dispose();
+  }
 });

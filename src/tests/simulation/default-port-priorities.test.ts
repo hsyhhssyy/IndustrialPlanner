@@ -29,7 +29,7 @@ describe("拓扑默认端口组合规则", () => {
     const ports = device.portIds.map((id) => topology.ports[id]!);
     expect(ports.map((port) => port.priorityGroup)).toEqual(expected);
     expect(ports.map((port) => device.routing[`${port.portGroupId}.${port.portDefinitionId}`]!.priorityGroup)).toEqual(expected);
-    const report = await runBlueprintSimulation({ blueprint, registry, engineKind: "dense-v2", maxTickNumber: 2 });
+    const report = await runBlueprintSimulation({ blueprint, registry, engineKind: "factorio-dense", maxTickNumber: 2 });
     expect(report.topology.diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
     expect(report.execution.totalTicksCaptured).toBeGreaterThan(0);
     expect(JSON.stringify({ blueprint, document })).toBe(before);

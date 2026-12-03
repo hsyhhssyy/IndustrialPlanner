@@ -8,16 +8,9 @@ import { createAppTestHost } from "@/tests/helpers/app-test-workspace";
 import { PwaController } from "@/app/pwa/pwa-controller";
 import { SettingsDialog } from "@/app/shell/dialogs/settings-dialog";
 import { WorkbenchSettingsDialogController } from "@/app/shell/state/settings-dialog-state";
-import type { SimulationEngineLaunchPreference } from "@/app/shell/state/simulation-engine-launch-preference";
 import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import { createWorkspaceState } from "@/domain/document/workspace-state";
 import { createRegistryContract } from "@/registry";
-
-const DENSE_ENGINE_LAUNCH_PREFERENCE: SimulationEngineLaunchPreference = {
-  activeDenseEnabled: true,
-  desiredDenseEnabled: true,
-  needsRestart: false,
-};
 
 function createWorkspace(): WorkspaceContract {
   return {
@@ -175,7 +168,6 @@ describe("SettingsDialog", () => {
           appHost={appHost}
           controller={controller}
           pwaController={new PwaController()}
-          simulationEngineLaunchPreference={DENSE_ENGINE_LAUNCH_PREFERENCE}
         />,
       );
     });
@@ -223,7 +215,6 @@ describe("SettingsDialog", () => {
           appHost={appHost}
           controller={controller}
           pwaController={new PwaController()}
-          simulationEngineLaunchPreference={DENSE_ENGINE_LAUNCH_PREFERENCE}
         />,
       );
     });

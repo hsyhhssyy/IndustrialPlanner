@@ -16,7 +16,7 @@
 // import { restorePlannerSeed, plannerRequestKey } from "@/blueprint-planner/search-seed";
 // import { meetsOperatingLimits, meetsProductionTargets } from "@/blueprint-planner/verification";
 // import { BlueprintExecutionClient } from "@/simulation/blueprint";
-// import { createDenseBlueprintEngine } from "@/simulation/dense/blueprint-engine";
+// import { createFactorioDenseBlueprintEngine } from "@/simulation/factorio-dense/blueprint-engine";
 // import { saveSuccessfulPlanning } from "@/scripts/eda/artifacts";
 // import fixture from "./fixtures/repeated-unit.json";
 // import { partitionPlannerDimensions, assertPlannerDimensionSchedule } from "@/blueprint-planner/dimension-schedule";
@@ -71,7 +71,7 @@
 //     expect(restored.wires.every(wire => ids.has(wire.source.entityId) && ids.has(wire.target.entityId))).toBe(true);
 //     expect(candidate.supplyAudit.operatingLimits).toHaveLength(3);
 //     expect(candidate.execution.probes.find(probe => probe.id === "item_xiranite_powder")!.entityIds).toHaveLength(12);
-//     const executor = new BlueprintExecutionClient(registry, "dense-v2", "runtime", options => createDenseBlueprintEngine(registry, options), 2);
+//     const executor = new BlueprintExecutionClient(registry, "factorio-dense", "runtime", options => createFactorioDenseBlueprintEngine(registry, options), 2);
 //     try {
 //       const report = await executor.run(candidate.execution);
 //       expect(meetsProductionTargets(request, report)).toBe(true);

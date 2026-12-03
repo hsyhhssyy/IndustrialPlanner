@@ -72,7 +72,7 @@ async function runColdStart(reverse: boolean, cancel = false) {
       await mkdir(directory, { recursive: true });
       for (const [name, value] of Object.entries({ "blueprint.json": point.result.blueprint, "input.eda-task.json": input,
         "task.eda-task.json": file, "report.json": { progress: file.progress, measuredOutputs: point.result.measuredOutputs,
-          verification: point.best?.report, delivered, dispatched, engine: "dense-v2", ticksPerSecond: 2 } })) {
+          verification: point.best?.report, delivered, dispatched, engine: "factorio-dense", ticksPerSecond: 2 } })) {
         await writeFile(resolve(directory, name), JSON.stringify(value, null, 2));
       }
     }
@@ -206,7 +206,7 @@ it("执行控制不改变生产约束指纹，非法种子、面积或自动并�
 //       await mkdir(directory, { recursive: true });
 //       for (const [name, value] of Object.entries({ "blueprint.json": point.result.blueprint, "input.eda-task.json": input,
 //         "task.eda-task.json": file, "report.json": { progress: file.progress, measuredOutputs: point.result.measuredOutputs,
-//           verification: point.best?.report, delivered, dispatched, engine: "dense-v2", ticksPerSecond: 2 } })) {
+//           verification: point.best?.report, delivered, dispatched, engine: "factorio-dense", ticksPerSecond: 2 } })) {
 //         await writeFile(resolve(directory, name), JSON.stringify(value, null, 2));
 //       }
 //     }

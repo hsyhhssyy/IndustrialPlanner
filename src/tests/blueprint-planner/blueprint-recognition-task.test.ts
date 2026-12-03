@@ -20,7 +20,7 @@ const options = { warehousePortPlacement: "any", solidSupply: "warehouse", fluid
 function setup(records?: Map<string, BlueprintPlannerTaskFile>) {
   const workspace: WorkspaceContract = { state: createWorkspaceState(), registry: createRegistryContract(),
     app: null, audio: null, editor: null, render: null, simulation: null, sync: null, blueprintPlanner: null };
-  const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+  const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
   const host = createBlueprintPlannerHost(workspace, { storage: records ? {
     load: async () => [...records.values()].map(file => structuredClone(file)),
     save: async file => { records.set(file.taskId, structuredClone(file)); }, delete: async id => { records.delete(id); },
@@ -133,7 +133,7 @@ describe("持久蓝图识别任务", () => {
       expect(env.host.queries.getTask(imported)?.status).toBe("failed");
       const discovery = blueprintRecognitionScene(env.workspace.registry, discovered.request.input, blueprint, 30, true);
       expect(discovery).toMatchObject({ warmupSeconds: 360, observationSeconds: 30,
-        engine: { kind: "dense-v2", ticksPerSecond: 2 } });
+        engine: { kind: "factorio-dense", ticksPerSecond: 2 } });
       expect(JSON.stringify(blueprint)).toBe(original);
     } finally { env.dispose(); }
   });
@@ -182,7 +182,7 @@ describe("持久蓝图识别任务", () => {
       const result = env.host.queries.getResult(id)!;
       expect(result.warmupSeconds).toBe(360);
       expect(file.checkpoint.blueprintBaseline!.candidate.execution).toMatchObject({
-        warmupSeconds: 360, observationSeconds: 600, engine: { kind: "dense-v2", ticksPerSecond: 2 },
+        warmupSeconds: 360, observationSeconds: 600, engine: { kind: "factorio-dense", ticksPerSecond: 2 },
       });
       const directory = `.temp/eda/success/blueprint-recognition-${Date.now()}`;
       await mkdir(directory, { recursive: true });

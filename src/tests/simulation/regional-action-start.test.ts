@@ -9,17 +9,6 @@ import { createWorkspaceState } from "@/domain/document/workspace-state";
 import { createSnapshotStore } from "@/shared/snapshot/snapshot-store";
 import { createSimulationHost } from "@/simulation/simulation-host";
 import { SIMULATION_MODE } from "@/domain/shared/simulation-mode";
-// AI-REMOVED 2026-09-25:
-// Reason: 仿真输入已改为出口文档关系，不再接受 App getter。
-// Trigger: REQ-038 移除 CreateSimulationHostOptions.getRegionalDarkPipeLinks。
-// Evidence: main 装配与两种引擎已停止读取该 getter。
-// Replacement: 本用例 regional-outlet.world.schema6.json。
-// Risk: Low；保留 Legacy 单基地行为断言。
-// Human Review: Required
-// Original code:
-// import { createRegionalDarkPipeLink } from "@/shared/dark-pipe-link";
-import { normalizeWorldDocument } from "@/shared/storage/world-document-storage";
-import regionalOutletJson from "../fixtures/blueprints/simulation/dense-host-regressions/regional-outlet.world.schema7.json";
 import type { AppContract } from "@/domain/app/app-contract";
 
 describe("区域多基地启动模式固化", () => {
@@ -49,7 +38,7 @@ describe("区域多基地启动模式固化", () => {
     };
 
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
     });
     try {
@@ -139,7 +128,7 @@ describe("区域多基地启动模式固化", () => {
     };
 
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
     });
     try {
@@ -204,7 +193,7 @@ describe("区域多基地启动模式固化", () => {
 
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
     });
     try {
@@ -219,88 +208,6 @@ describe("区域多基地启动模式固化", () => {
     }
   });
 
-  it("Legacy 忽略多基地设置并始终启动单基地会话", async () => {
-    const registry = createRegistryContract();
-    const currentDocument = normalizeWorldDocument(regionalOutletJson)!;
-    const workspace: WorkspaceContract = {
-      state: createWorkspaceState(),
-      registry,
-      app: createRegionalMultiBaseAppContract({ regionalMultiBaseEnabled: true }),
-      editor: {
-        document: createSnapshotStore(currentDocument),
-        state: {} as never,
-        queries: {} as never,
-        actions: {} as never,
-      },
-      render: null,
-      simulation: null,
-      sync: null,
-      audio: null,
-      blueprintPlanner: null,
-    };
-// AI-REMOVED 2026-09-25:
-// Reason: 仿真输入已改为出口文档关系，不再接受 App getter。
-// Trigger: REQ-038 移除 CreateSimulationHostOptions.getRegionalDarkPipeLinks。
-// Evidence: main 装配与两种引擎已停止读取该 getter。
-// Replacement: 本用例 regional-outlet.world.schema6.json。
-// Risk: Low；保留 Legacy 单基地行为断言。
-// Human Review: Required
-// Original code:
-//     const link = createRegionalDarkPipeLink({
-//       inlet: { baseId: currentDocument.baseId, entityId: "inlet" },
-//       outlet: { baseId: "wuling_tianwangping_aid", entityId: "outlet" },
-//     });
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const host = createSimulationHost(workspace, {
-      engineKind: "legacy",
-      workerMode: "runtime",
-// AI-REMOVED 2026-09-25:
-// Reason: 仿真输入已改为出口文档关系，不再接受 App getter。
-// Trigger: REQ-038 移除 CreateSimulationHostOptions.getRegionalDarkPipeLinks。
-// Evidence: main 装配与两种引擎已停止读取该 getter。
-// Replacement: 本用例 regional-outlet.world.schema6.json。
-// Risk: Low；保留 Legacy 单基地行为断言。
-// Human Review: Required
-// Original code:
-//       getRegionalDarkPipeLinks: () => [link],
-    });
-
-    try {
-      await host.actions.start();
-
-      expect(host.state.runningState).toBe("start");
-      expect(host.state.simulationMode).toBe(SIMULATION_MODE.singleBase);
-      expect(host.internalState.runtimeStatus.error).toBeNull();
-      expect(consoleError).not.toHaveBeenCalled();
-      // AI-REMOVED 2026-09-20:
-      // Reason: Legacy 已无区域多基地产品入口，不能再进入跨基地暗管拒绝分支。
-      // Trigger: ST2-RQ-035 要求 Legacy 无条件固化 single-base。
-      // Evidence: 即使 AppSettings 为 true 且存在跨基地暗管，当前启动仍成功且模式为 single-base。
-      // Replacement: 上方 Legacy 单基地会话断言。
-      // Risk: Medium；旧 Legacy 区域能力仍保留在内部，但不可从公开入口启动。
-      // Human Review: Required
-      //
-      // Original code:
-      // expect(host.state.runningState).toBe("stop");
-      // expect(host.internalState.runtimeStatus).toMatchObject({
-      //   mode: "error",
-      //   error: "跨基地暗管仅支持 Dense 引擎；Legacy 区域仿真无法启动。",
-      // });
-      // expect(consoleError).toHaveBeenCalledWith(
-      //   "[industrial-planner:simulation-runtime] Regional simulation start rejected.",
-      //   {
-      //     code: "legacy-regional-dark-pipe-unsupported",
-      //     currentBaseId: currentDocument.baseId,
-      //     regionTag: "武陵",
-      //     darkPipeLinkCount: 1,
-      //     error: "跨基地暗管仅支持 Dense 引擎；Legacy 区域仿真无法启动。",
-      //   },
-      // );
-    } finally {
-      host.dispose();
-      consoleError.mockRestore();
-    }
-  });
 });
 
 function createRegionalMultiBaseAppContract(

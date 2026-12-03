@@ -50,6 +50,7 @@ export function createBlueprintEmbedBridge(target: Window = window) {
   const play = async () => {
     const simulation = app?.workspace.simulation;
     if (!simulation) throw embedError("NOT_READY", "蓝图尚未就绪。");
+    if (simulation.engineKind === null) throw embedError("SIMULATION_FAILED", "此地图尚未配置仿真引擎。");
     if (simulation.state.runningState === "pause") simulation.actions.resume();
     else if (starting !== null) await starting;
     else if (simulation.state.runningState === "stop") {

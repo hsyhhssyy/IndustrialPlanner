@@ -10,15 +10,7 @@
     "scene-01": [
       {
         "parameters": {
-          "engineKind": "legacy"
-        },
-        "file": "scene-01-empty-consumption-legacy-6bfde71d.schema7.json",
-        "blueprintId": "req-076-empty-consumption-legacy",
-        "version": "fixture-v1"
-      },
-      {
-        "parameters": {
-          "engineKind": "dense-v2"
+          "engineKind": "factorio-dense"
         },
         "file": "scene-01-empty-consumption-dense-v2-928596dd.schema7.json",
         "blueprintId": "req-076-empty-consumption-dense-v2",

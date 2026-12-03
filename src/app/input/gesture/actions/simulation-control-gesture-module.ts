@@ -20,7 +20,7 @@ export function createSimulationControlGestureModule(): GestureMappingModule<App
       }
 
       const simulation = context.canvas.workbench.workspace.simulation;
-      if (simulation === null) {
+      if (simulation?.engineKind == null) {
         return { status: "ignored" };
       }
 

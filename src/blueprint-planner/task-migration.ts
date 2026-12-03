@@ -1,4 +1,5 @@
 import { hasPlannerAxisConstraints, matchesPlannerDimensionConstraint, resolvePlannerDimensionConstraint } from "@/shared/planner-dimension-limits";
+import { normalizePlannerTaskEngineKinds } from "@/shared/planner-task-memory";
 import { normalizePlannerProductionDimensionOptions } from "@/shared/planner-production-dimensions";
 import { BLUEPRINT_SCHEMA_VERSION, type BlueprintDocument } from "@/domain/document/blueprint-document";
 import type { SimulationBlueprintRunReport, SimulationBlueprintRunRequest } from "@/domain/simulation";
@@ -151,7 +152,7 @@ export function migratePlannerCandidate(registry: RegistryContract, request: Blu
 // 订正 2026-10-11：同步补齐旧任务的任意摆放选项与尺寸算法版本，不改变旧任务的几何规则。
 // AI-CORRECTION 2026-10-15：不改算法版本；旧缓存原样携带到用户继续时统一丢弃，不解析其结构。
 export function migrateTaskBlueprintSchemas(value: BlueprintPlannerTaskFile): BlueprintPlannerTaskFile {
-  const file: { -readonly [K in keyof BlueprintPlannerTaskFile]: BlueprintPlannerTaskFile[K] } = structuredClone(value);
+  const file: { -readonly [K in keyof BlueprintPlannerTaskFile]: BlueprintPlannerTaskFile[K] } = normalizePlannerTaskEngineKinds(structuredClone(value));
   // 2026-11-07：早期导出用 null 表示未命名；格式校验之前统一归一为缺省标题。
   file.title = normalizePlannerTaskTitle(file.title ?? undefined);
   const options = (value: BlueprintPlannerRequest["options"]) => value.warehousePortPlacement === undefined

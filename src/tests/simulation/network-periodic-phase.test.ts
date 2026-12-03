@@ -4,10 +4,9 @@ import { ItemDomainFlag } from "@/domain/shared/item-domain-flags";
 import { createNetworkRegistryContract } from "@/registry";
 import { CONSUMPTION_CHANNEL_IDS, CONSUMPTION_SLOT_ID, CONSUMPTION_STORAGE_GROUP_ID } from "@/shared/consumption-channel";
 import { CUSTOM_PERIODIC_PHASE_CHANNEL_ID } from "@/shared/registry/recipe-channel-eligibility";
-import { DenseSimulationKernel } from "@/simulation/dense/dense-simulation-kernel";
-import { compileDenseTopologyLayout } from "@/simulation/dense/dense-topology";
+import { FactorioDenseSimulationKernel } from "@/simulation/factorio-dense/factorio-dense-simulation-kernel";
+import { compileFactorioDenseTopologyLayout } from "@/simulation/factorio-dense/factorio-dense-topology";
 import { periodicEnvironmentTimeUnits } from "@/simulation/environment";
-import { SimulationWorkerRuntime } from "@/simulation/legacy/worker-runtime";
 import { compileSimulationTopology } from "@/simulation/topology";
 
 const uuid = "1821a9ab-a9bf-410c-8658-9185067533bb";
@@ -129,7 +128,7 @@ describe("网络手选相位的燃料授权", () => {
     const rate = 4;
     const fixture = createFixture(rate, 10);
     const topology = fixture.topology(false);
-    const beforeChoice = new DenseSimulationKernel(topology, compileDenseTopologyLayout(topology, fixture.definitions), fixture.definitions);
+    const beforeChoice = new FactorioDenseSimulationKernel(topology, compileFactorioDenseTopologyLayout(topology, fixture.definitions), fixture.definitions);
     beforeChoice.patchRuntimeSlot(fuelPatch);
     beforeChoice.advanceToTick(2 * rate + 1);
     const idx = beforeChoice.layout.dictionary.deviceIds.indexOf(conversionSourceId);
@@ -138,7 +137,7 @@ describe("网络手选相位的燃料授权", () => {
     expect(initialRecipes[CUSTOM_PERIODIC_PHASE_CHANNEL_ID]?.isProgressing).toBeUndefined();
 
     const selected = fixture.topology(true);
-    const kernel = new DenseSimulationKernel(selected, compileDenseTopologyLayout(selected, fixture.definitions), fixture.definitions);
+    const kernel = new FactorioDenseSimulationKernel(selected, compileFactorioDenseTopologyLayout(selected, fixture.definitions), fixture.definitions);
     kernel.restoreMigratedRuntime(beforeChoice, []);
     const readRegion = () => kernel.periodicRegionSnapshots[0]!;
     kernel.advanceToTick(3 * rate + 1);
@@ -173,7 +172,7 @@ describe("网络手选相位的燃料授权", () => {
     const rate = 4;
     const fixture = createFixture(rate, 10, true);
     const topology = fixture.topology(true);
-    const kernel = new DenseSimulationKernel(topology, compileDenseTopologyLayout(topology, fixture.definitions), fixture.definitions);
+    const kernel = new FactorioDenseSimulationKernel(topology, compileFactorioDenseTopologyLayout(topology, fixture.definitions), fixture.definitions);
     kernel.patchRuntimeSlot({ ...fuelPatch, count: 2 });
     kernel.patchRuntimeSlot({ ...fuelPatch, entityId: "second", count: 2 });
     kernel.advanceToTick(10 * rate + 1);
@@ -181,45 +180,4 @@ describe("网络手选相位的燃料授权", () => {
     expect(kernel.periodicRegionSnapshots[0]).toMatchObject({ active: true, layers: 2, progressTimeUnits: 0 });
   });
 
-  it("Legacy 在真实配置迁移后保留世界相位，替代燃料恢复来源", () => {
-    const rate = 20;
-    const fixture = createFixture(rate, 10);
-    const runtime = new SimulationWorkerRuntime(fixture.definitions);
-    const readRegion = () => runtime.exportRuntimeState()!.snapshot.periodicRegions[0]!;
-    try {
-      runtime.initializeIsolated(fixture.topology(false), "infinite", [fuelPatch]);
-      runtime.advanceToTick(2 * rate + 1);
-      const beforeChoice = runtime.exportRuntimeState(2 * rate + 1)!.snapshot.devices[conversionSourceId]!.channelRecipes;
-      expect(beforeChoice[CONSUMPTION_CHANNEL_IDS[0]]?.isProgressing).toBe(true);
-      expect(beforeChoice[CUSTOM_PERIODIC_PHASE_CHANNEL_ID]?.isProgressing).toBeUndefined();
-      expect(runtime.handleRequest({
-        type: "load-topology", requestId: 1, topology: fixture.topology(true),
-        migration: { baseTickNumber: 2 * rate + 1, resetDeviceIds: [] },
-      })).toMatchObject({ type: "topology-loaded", result: { status: "started" } });
-      runtime.advanceToTick(3 * rate + 1);
-      expect(readRegion().active).toBe(true);
-      runtime.advanceToTick(11 * rate + 1);
-      const paused = readRegion();
-      const depletedRecipes = runtime.exportRuntimeState(11 * rate + 1)!.snapshot.devices[conversionSourceId]!.channelRecipes;
-      expect(depletedRecipes[CONSUMPTION_CHANNEL_IDS[0]]?.isProgressing).toBeUndefined();
-      expect(depletedRecipes[CUSTOM_PERIODIC_PHASE_CHANNEL_ID]?.isProgressing).toBe(false);
-      expect(paused.active).toBe(false);
-      expect(paused.progressTimeUnits).toBe(3_000);
-      expect(Object.values(runtime.exportRuntimeState()!.snapshot.slots).some(slot => slot.itemType === transformedItemId && slot.count === 1)).toBe(false);
-
-      runtime.advanceToTick(18 * rate + 1);
-      expect(readRegion()).toMatchObject({ active: false, progressTimeUnits: 24_000 });
-
-      runtime.patchIsolatedSlot({ ...fuelPatch, itemType: alternateFuelId });
-      runtime.advanceToTick(19 * rate + 1);
-      const resumed = readRegion();
-      expect(resumed.active).toBe(true);
-      expect(resumed.progressTimeUnits).toBe(27_000);
-      runtime.advanceToTick(20 * rate + 1);
-      expect(readRegion().progressTimeUnits).toBe(0);
-      expect(Object.values(runtime.exportRuntimeState()!.snapshot.slots).some(slot => slot.itemType === transformedItemId && slot.count === 1)).toBe(true);
-    } finally {
-      runtime.disposeIsolated();
-    }
-  });
 });

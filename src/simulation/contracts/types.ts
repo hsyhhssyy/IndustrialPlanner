@@ -105,24 +105,6 @@ export interface SimulationCompileDiagnostic {
   readonly definitionId?: string;
 }
 
-/**
- * 区域模式下入仓与出仓共用的仓库写边界。
- * Stage 1/3/5 的所有合法仓库写入都必须经过该上下文，不得直接改写隐藏仓库槽。
- */
-export interface RegionalWarehouseWriteContext {
-  /** 判断 storageSlotId 是否属于本基地隐藏仓库槽。 */
-  isWarehouseStorageSlotId(storageSlotId: string): boolean;
-  /** 把一件物品追加到当前 Epoch 的只写 deposit journal。 */
-  deposit(itemType: string, amount: number): void;
-}
-
-export interface RegionalWarehouseStage3Options {
-  /** Stage 3A 必须排除的区域仓库出货边。 */
-  readonly excludedEdgeIds: ReadonlySet<string>;
-  /** Stage 1/3/5 共用的入仓 journal 写边界；单基地模式为 null。 */
-  readonly writeContext: RegionalWarehouseWriteContext | null;
-}
-
 /** 地区资源面板传入仿真的供给设置。有限速率统一以每分钟物品数表示。 */
 export interface RegionalResourceSupplySetting {
   readonly itemId: string;
@@ -576,17 +558,12 @@ export interface SimulationTopologyMigration {
 // Reason: topology migration 重新只处理稳定同 ID 的真实图变更，不再承担当前基地切换产生的跨 ID 补偿。
 // Trigger: ST2-RQ-036 规定当前基地仅是 Dense 展示投影。
 // Evidence: Dense 规范执行文档的实体 ID 不依赖当前基地，基地切换走 switch-presentation。
-// Replacement: DensePresentationIdentity
+// Replacement: FactorioDensePresentationIdentity
 // Risk: Low
 // Human Review: Required
 //
 // Original code:
 // readonly previousDeviceIdByNextDeviceId?: Readonly<Record<string, string>>;
-
-export interface SimulationTickSnapshotResult {
-  readonly status: SimulationTickPullStatus;
-  readonly currentTick: RuntimeTickSnapshot | null;
-}
 
 export interface RuntimeTickSnapshot {
   readonly topologyId: string;
@@ -814,78 +791,6 @@ export interface RuntimeDiagnosticSnapshot {
 //     range: output.range,
 //   };
 // }
-
-// ============================================================
-// Perf instrumentation types
-// ============================================================
-
-export interface TickPerfEntry {
-  readonly tickNumber: number;
-  readonly totalMs: number;
-  readonly stages: {
-    readonly advanceDevices: number;
-    readonly buildSolveGraph: number;
-    readonly solveTransferGraph: number;
-    readonly rotateRoutingCursors: number;
-    readonly settleRecipes: number;
-    readonly maintainDomains: number;
-    readonly createSnapshot: number;
-  };
-  readonly stage3?: TickPerfStage3Details;
-  readonly hotPath?: TickPerfHotPathDetails;
-}
-
-export interface TickPerfStage3Details {
-  readonly layerCount: number;
-  readonly anchorCount: number;
-  readonly outputNodeCount: number;
-  readonly moveCount: number;
-  readonly refreshBlockedMs: number;
-  readonly refreshBlockedCalls: number;
-  readonly getReservedCalls: number;
-  readonly canOutputProvideCalls: number;
-  readonly findInputSlotCalls: number;
-  readonly getRemainingCapacityCalls: number;
-  readonly selectSourceCalls: number;
-  readonly solveOutputEdgeChecks: number;
-}
-
-export interface TickPerfHotPathDetails {
-  readonly inputEdgeLookupCalls: number;
-  readonly inputEdgeLookupMs: number;
-  readonly outputEdgeLookupCalls: number;
-  readonly outputEdgeLookupMs: number;
-  readonly edgeIndexFallbackScans: number;
-  readonly reservedLookupCalls: number;
-  readonly reservedLookupMs: number;
-  readonly reservedIndexBuilds: number;
-  readonly reservedIndexBuildMs: number;
-  readonly reservationAdjustCalls: number;
-  readonly recipeFinishCalls: number;
-  readonly recipeFinishSuccesses: number;
-  readonly recipeFinishFailures: number;
-  readonly recipeFinishPreflightMs: number;
-  readonly recipeFinishCommitMs: number;
-  readonly recipeFinishChangedSlots: number;
-}
-
-export interface SimulationPerfReport {
-  readonly tickRange: { readonly from: number; readonly to: number };
-  readonly entries: readonly TickPerfEntry[];
-  readonly summary: {
-    readonly avgMs: number;
-    readonly maxMs: number;
-    readonly avgStageMs: {
-      readonly advanceDevices: number;
-      readonly buildSolveGraph: number;
-      readonly solveTransferGraph: number;
-      readonly rotateRoutingCursors: number;
-      readonly settleRecipes: number;
-      readonly maintainDomains: number;
-      readonly createSnapshot: number;
-    };
-  };
-}
 
 // AI-REMOVED 2026-11-26:
 // Reason: ST3-RQ-002 区域钟只触发已绑定行为，按当前阵型、原料和层数结算。

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createRegistryContract } from "@/registry";
 import { compileSimulationTopology } from "@/simulation/topology";
-import { DenseSimulationKernel } from "@/simulation/dense/dense-simulation-kernel";
-import { compileDenseTopologyLayout } from "@/simulation/dense/dense-topology";
+import { FactorioDenseSimulationKernel } from "@/simulation/factorio-dense/factorio-dense-simulation-kernel";
+import { compileFactorioDenseTopologyLayout } from "@/simulation/factorio-dense/factorio-dense-topology";
 import { compileDeviceStates, DeviceStateRuntime } from "@/simulation/device-state";
 import { createWorldDocumentFromBlueprint, loadBlueprintFromFile } from "./blueprint-test-helpers";
 import { runBlueprintSimulation } from "./blueprint-runner";
@@ -12,8 +12,8 @@ function scenario(rate: 2 | 4 = 2, order = "neighbors") {
   const document = createWorldDocumentFromBlueprint(loadBlueprintFromFile(`src/tests/fixtures/blueprints/simulation/crop-cultivation/${order}.schema7.json`));
   const topology = compileSimulationTopology({ document, registry, simulationMode: "single-base", standardTickRate: rate, poweredEntityIds: new Set(document.entityOrder) });
   expect(topology.diagnostics.filter(entry => entry.severity === "error")).toEqual([]);
-  const layout = compileDenseTopologyLayout(topology, registry);
-  const kernel = new DenseSimulationKernel(topology, layout, registry);
+  const layout = compileFactorioDenseTopologyLayout(topology, registry);
+  const kernel = new FactorioDenseSimulationKernel(topology, layout, registry);
   const programs = compileDeviceStates(topology, registry);
   const index = (id: string) => layout.dictionary.deviceIds.findIndex(device => topology.devices[device]!.sourceEntityId === id);
   const snapshot = (id: string) => kernel.createDeviceSnapshot(index(id));
@@ -189,13 +189,12 @@ describe("分支状态机与真实田块育种", () => {
     expect(scene.snapshot("A").cultivation).toMatchObject({ neighborProgressSeconds: 30, effectiveNeighborCount: 1, yieldBonusRatio: 0.2 });
   });
 
-  it("Legacy 真主机也能育种并为气外普通邻田积累增产", async () => {
-    const report = await runBlueprintSimulation({ registry: createRegistryContract(), engineKind: "legacy", maxDurationSeconds: 95,
+  it("Factorio 真主机育种并为气外普通邻田积累增产", async () => {
+    const report = await runBlueprintSimulation({ registry: createRegistryContract(), engineKind: "factorio-dense", maxDurationSeconds: 95,
       blueprint: loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/crop-cultivation/neighbors.schema7.json") });
     const last = report.ticks.at(-1)!;
     const devices = Object.values(last.devices);
     expect(devices.some(device => device.deviceState?.stateId === "growing-refined")).toBe(true);
-    // 仓库前的运行快照检查由 Dense 用例覆盖；Legacy 此处验证真实主机状态迁移及环境暂停链路。
     // AI-CORRECTION 2026-10-15: 蓝图报告已传递 cultivation，追加真实主机增产断言。
     expect(devices.some(device => device.deviceState?.stateId === "growing-1")).toBe(true);
     expect(devices.some(device => device.deviceState?.stateId === "growing-1" && device.cultivation?.yieldBonusRatio === 0.2)).toBe(true);

@@ -17,7 +17,7 @@ import { runBlueprintSimulation } from "./blueprint-runner";
 //   findSlot,
 //   getTick,
 // } from "./blueprint-test-helpers";
-import { findSlot, getTick } from "./blueprint-test-helpers";
+import { findSlot, getFirstTickAtSimulationMilliseconds, getTick } from "./blueprint-test-helpers";
 
 describe("REQ-076: config overrides", () => {
   it("runs a self-contained blueprint and applies slot plus port config overrides", async () => {
@@ -55,7 +55,7 @@ describe("REQ-076: config overrides", () => {
     const report = await runBlueprintSimulation({
       blueprint,
       registry: createRegistryContract(),
-      maxTickNumber: 60,
+      maxDurationSeconds: 3,
     });
 
     expect(report.blueprint).toMatchObject({
@@ -82,14 +82,15 @@ describe("REQ-076: config overrides", () => {
     )).toBe(true);
 
     // Tick 41: belt 配方完成，物品进入 sink
-    const tick41 = getTick(report, 41);
-    expect(tick41.transfers.some((t) =>
+    // AI-CORRECTION 2026-12-03: Factorio Dense 在 2000ms 相位递交；tick 编号按拓扑帧率换算。
+    const arrival = getFirstTickAtSimulationMilliseconds(report, 2_000);
+    expect(arrival.transfers.some((t) =>
       t.sourceSlotId.includes("device:belt")
       && t.targetSlotId.includes("device:sink-storage"),
     )).toBe(true);
 
     // 验证 slot config 覆盖后的输送结果；port count 覆盖已移至 admission-rule 测试。
-    expect(findSlot(report, 41, "sink-storage", "storage_slot_1", "slot_1"))
+    expect(findSlot(report, arrival.tickNumber, "sink-storage", "storage_slot_1", "slot_1"))
       .toMatchObject({
         itemType: "item_iron_ore",
         count: 1,

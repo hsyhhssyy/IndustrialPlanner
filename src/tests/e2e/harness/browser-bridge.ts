@@ -123,7 +123,7 @@ declare global {
         baseId: string; documentKey: string; entityCount: number; tool: AppHost["mainCanvas"]["state"]["activeTool"];
         selection: string[]; attachmentFocus: AppHost["internalState"]["runtime"]["attachmentFocus"];
         previewCount: number; continuousPlacement: boolean;
-        engineKind: string | undefined; screen: AppHost["state"]["screenProfile"];
+        engineKind: string | null | undefined; screen: AppHost["state"]["screenProfile"];
         viewport: { center: GridPoint; gridSize: number; gridCellPixelSize: number };
         sync: { phase: string; saveState: string; pendingLocalChangeCount: number; lastError: unknown } | null;
       };

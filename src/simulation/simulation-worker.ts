@@ -1,37 +1,25 @@
-// AI-REMOVED 2026-09-16:
-// Reason: 独立执行器不应通过引擎公共出口引入 Host 与浏览器客户端。
-// Trigger: Build 的 Worker 打包路径发现 simulation-worker → execute → Host → client → simulation-worker 循环。
-// Evidence: 原导入经过 dense/index、legacy/index，二者同时导出 Host。
-// Replacement: 调用方显式注入 createEngine；Worker 组合根直接引用引擎适配器。
-// Risk: Low
-// Human Review: Required
-// Original code:
-// import { executeBlueprint } from "./blueprint";
-import { executeBlueprint } from "./blueprint/execute";
-import { createLegacyBlueprintEngine } from "./legacy/blueprint-engine";
-import { createDenseBlueprintEngine } from "./dense/blueprint-engine";
-import type { BlueprintWorkerRequest, BlueprintWorkerResponse } from "./blueprint";
-import type { RegistryContract } from "@/domain/registry";
 import { createRegistryContract } from "@/registry";
-import { SimulationWorkerRuntime } from "./legacy/worker-runtime";
+import type { RegistryContract } from "@/domain/registry";
+import { resolveSimulationEngineForBase } from "@/shared/simulation-engine";
+import type { BlueprintWorkerRequest, BlueprintWorkerResponse } from "./blueprint";
+import { BLUEPRINT_RUNNERS } from "./blueprint-runners";
 import { installWorkerEndpoint } from "@/shared/worker/worker-endpoint";
-import type {
-  SimulationWorkerErrorNotification,
-  SimulationWorkerRequest,
-  SimulationWorkerResponse,
-} from "./legacy/worker-protocol";
+
+import { FactorioDenseWorkerRuntime } from "./factorio-dense/factorio-dense-worker-runtime";
+import { collectFactorioDenseFrameTransferables } from "./factorio-dense/factorio-dense-frame-delta";
+import { type FactorioDenseWorkerRequest, type FactorioDenseWorkerResponse } from "./factorio-dense/factorio-dense-worker-protocol";
 
 let registry: RegistryContract | undefined;
-let runtime: SimulationWorkerRuntime | undefined;
+let runtime: FactorioDenseWorkerRuntime | undefined;
 let blueprintAbortController: AbortController | null = null;
 const workerScope = globalThis as unknown as {
-  postMessage(response: SimulationWorkerResponse | SimulationWorkerErrorNotification | BlueprintWorkerResponse): void;
+  postMessage(response: FactorioDenseWorkerResponse | BlueprintWorkerResponse, transfer?: Transferable[]): void;
 };
 
 installWorkerEndpoint({
   workerKind: "simulation",
   handleMessage: async (event, registrySnapshot) => {
-    const message = event.data as BlueprintWorkerRequest | SimulationWorkerRequest;
+    const message = event.data as FactorioDenseWorkerRequest | BlueprintWorkerRequest;
     if (message.type === "cancel-blueprint") {
       blueprintAbortController?.abort();
       return;
@@ -39,30 +27,56 @@ installWorkerEndpoint({
     const activeRegistry = registry ??= createRegistryContract(registrySnapshot);
     if (message.type === "run-blueprint") {
       if (blueprintAbortController !== null) throw new Error("Blueprint worker is already running.");
-      blueprintAbortController = new AbortController();
+      const engineKind = resolveSimulationEngineForBase(activeRegistry.baseDefinitions, message.request.blueprint.baseId);
+      if (engineKind === null || engineKind !== message.engineKind) {
+        throw new Error("Blueprint worker base has no matching simulation engine.");
+      }
+      const controller = new AbortController();
+      blueprintAbortController = controller;
       try {
-        const report = await executeBlueprint(activeRegistry, message.engineKind, message.request,
-          (options) => message.engineKind === "dense-v2"
-            ? createDenseBlueprintEngine(activeRegistry, options) : createLegacyBlueprintEngine(activeRegistry, options),
-          blueprintAbortController.signal, message.denseTickRate);
+        const report = await BLUEPRINT_RUNNERS[engineKind](
+          activeRegistry, message.request, controller.signal, message.factorioDenseTickRate,
+        );
         workerScope.postMessage({ type: "blueprint-completed", report });
+      } catch (error) {
+        workerScope.postMessage({
+          type: "blueprint-rejected",
+          message: error instanceof Error ? error.message : String(error),
+        });
       } finally {
         blueprintAbortController = null;
       }
       return;
     }
-    if (runtime === undefined) {
-      runtime = new SimulationWorkerRuntime(activeRegistry);
-      // 异步路径（setTimeout 回调中的 fillOneTick/advanceToTick）错误时主动推送到主线程
-      runtime.setOnError((error, tickNumber) => {
-        workerScope.postMessage({
-          type: "worker-error",
-          error,
-          tickNumber,
-        });
-      });
-    }
+    runtime ??= new FactorioDenseWorkerRuntime(activeRegistry);
     const response = runtime.handleRequest(message);
-    workerScope.postMessage(response);
+    workerScope.postMessage(response, collectResponseTransferables(response));
   },
 });
+
+function collectResponseTransferables(response: FactorioDenseWorkerResponse): Transferable[] {
+  if (response.type === "topology-ready") {
+    return [...collectFactorioDenseFrameTransferables(response.initialDelta)];
+  }
+  if (response.type === "frame-delta" || response.type === "presentation-checkpoint") {
+    return [...collectFactorioDenseFrameTransferables(response.delta), response.bufferIds.buffer];
+  }
+  // AI-REMOVED 2026-09-17:
+  // Reason: Dense Worker 不再返回区域 Epoch 帧，区域合图使用普通帧与检查点响应。
+  // Trigger: 用户要求 Dense 多基地使用单 Worker 与单共享仓库。
+  // Evidence: FactorioDenseWorkerResponse 已移除 regional-epoch-* variants。
+  // Replacement: 上方 frame-delta / presentation-checkpoint 分支。
+  // Risk: Low。
+  // Human Review: Required
+  //
+  // Original code:
+  // if (response.type === "regional-epoch-prepared") {
+  //   return response.intermediateDeltas.flatMap((delta) => [
+  //     ...collectFactorioDenseFrameTransferables(delta),
+  //   ]);
+  // }
+  // if (response.type === "regional-epoch-finalized") {
+  //   return [...collectFactorioDenseFrameTransferables(response.delta), response.bufferIds.buffer];
+  // }
+  return [];
+}

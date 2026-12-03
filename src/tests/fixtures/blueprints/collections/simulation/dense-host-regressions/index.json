@@ -8,14 +8,7 @@
     "scene-01": [
       {
         "parameters": {
-          "engineKind": "legacy"
-        },
-        "file": "scene-01-variant-1.schema7.json",
-        "version": "fixture-v1"
-      },
-      {
-        "parameters": {
-          "engineKind": "dense-v2"
+          "engineKind": "factorio-dense"
         },
         "file": "scene-01-variant-2.schema7.json",
         "version": "fixture-v1"
@@ -24,14 +17,7 @@
     "scene-02": [
       {
         "parameters": {
-          "engineKind": "legacy"
-        },
-        "file": "scene-02-variant-1.schema7.json",
-        "version": "fixture-v1"
-      },
-      {
-        "parameters": {
-          "engineKind": "dense-v2"
+          "engineKind": "factorio-dense"
         },
         "file": "scene-02-variant-2.schema7.json",
         "version": "fixture-v1"
@@ -40,14 +26,7 @@
     "scene-03": [
       {
         "parameters": {
-          "engineKind": "legacy"
-        },
-        "file": "scene-03-variant-1.schema7.json",
-        "version": "fixture-v1"
-      },
-      {
-        "parameters": {
-          "engineKind": "dense-v2"
+          "engineKind": "factorio-dense"
         },
         "file": "scene-03-variant-2.schema7.json",
         "version": "fixture-v1"

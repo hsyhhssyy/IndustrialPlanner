@@ -1,41 +1,29 @@
 import { expect, test } from "./harness/fixture";
 
-test("调试旧版求解器开关在刷新后切换引擎", async ({ page }) => {
-  await page.goto("/");
-  await expect.poll(() => page.evaluate(() =>
-    window.__industrialPlannerAppHost?.workspace.simulation?.engineKind,
-  )).toBe("dense-v2");
+for (const savedValue of [false, true]) {
+  test(`旧求解器偏好为 ${savedValue} 时地区仍采用 Factorio Dense`, async ({ page }) => {
+    await page.addInitScript((value) => {
+      localStorage.setItem("v3-app-settings", JSON.stringify({ debugMode: true }));
+      localStorage.setItem("v3-user-settings-dialog", JSON.stringify({
+        selectedGroupId: "debug",
+        values: { "debug-legacy-simulation-engine": value },
+      }));
+    }, savedValue);
+    await page.goto("/");
+    for (const baseId of ["wuling_protocol_core", "valley4_protocol_core"]) {
+      const baseButton = page.locator('[data-ui-button-id="base-current-select"]');
+      if (!(await baseButton.isVisible())) await page.getByTitle("基地").click();
+      await baseButton.click();
+      await page.locator(`[data-base-id="${baseId}"]`).click();
+      await page.getByRole("dialog", { name: "选择基地" }).getByRole("button", { name: "确定", exact: true }).click();
+      await expect.poll(() => page.evaluate(() => ({
+        baseId: window.__test__?.getAppState().baseId,
+        engineKind: window.__test__?.getAppState().engineKind,
+      }))).toEqual({ baseId, engineKind: "factorio-dense" });
+    }
 
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const legacySwitch = page.locator("#setting-debug-legacy-simulation-engine");
-  await expect(legacySwitch).toHaveCount(0);
-
-  await page.locator("label[for=setting-other-debug-mode]").click();
-  await expect(legacySwitch).toBeVisible();
-  await expect(legacySwitch).not.toBeChecked();
-  await expect(legacySwitch).toBeEnabled();
-  await expect(page.getByText("使用旧版求解器（需刷新网页）", { exact: true })
-    .locator("xpath=ancestor::section[@id]")).toHaveAttribute("id", "settings-dialog-group-debug");
-
-  await page.locator("label[for=setting-debug-legacy-simulation-engine]").click();
-  await expect.poll(() => page.evaluate(() =>
-    window.__industrialPlannerAppHost?.workspace.simulation?.engineKind,
-  )).toBe("dense-v2");
-  await expect(page.getByRole("button", { name: "重新加载并应用" })).toBeVisible();
-
-  await page.reload();
-  await expect.poll(() => page.evaluate(() =>
-    window.__industrialPlannerAppHost?.workspace.simulation?.engineKind,
-  )).toBe("legacy");
-  await expect(page.locator("#setting-other-debug-mode")).toBeChecked();
-  await expect(legacySwitch).toBeChecked();
-
-  await page.locator("label[for=setting-other-debug-mode]").click();
-  await expect(legacySwitch).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "重新加载并应用" })).toBeVisible();
-
-  await page.reload();
-  await expect.poll(() => page.evaluate(() =>
-    window.__industrialPlannerAppHost?.workspace.simulation?.engineKind,
-  )).toBe("dense-v2");
-});
+    await page.getByRole("button", { name: "设置", exact: true }).click();
+    await expect(page.locator("#setting-debug-legacy-simulation-engine")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "重新加载并应用" })).toHaveCount(0);
+  });
+}

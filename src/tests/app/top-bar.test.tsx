@@ -32,7 +32,7 @@ function attachSimulationStub(
   workspace: WorkspaceContract,
   options: {
     state: SimulationRunState;
-    engineKind?: "legacy" | "dense-v2";
+    engineKind?: "factorio-dense";
     simulationMode?: "single-base" | "regional-multi-base";
     start?: ReturnType<typeof vi.fn>;
     pause?: ReturnType<typeof vi.fn>;
@@ -75,7 +75,7 @@ function attachSimulationStub(
   }));
 
   workspace.simulation = {
-    engineKind: options.engineKind ?? "legacy",
+    engineKind: options.engineKind ?? "factorio-dense",
     state,
     topology: createSnapshotStore(null),
     queries: {
@@ -536,7 +536,7 @@ describe("TopBar", () => {
     const workspace = createWorkspace();
     const { setSimulationSpeed } = attachSimulationStub(workspace, {
       state: "start",
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       simulationMode: "regional-multi-base",
     });
     const appHost = createAppTestHost(workspace);

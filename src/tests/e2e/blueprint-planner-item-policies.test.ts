@@ -240,7 +240,7 @@ for (const profile of SCREEN_PROFILES) {
 //       await page.evaluate(async plan => {
 //         const host = window.__industrialPlannerAppHost;
 //         const { createSimulationHost } = await import('/src/simulation/simulation-host.ts');
-//         host.workspace.simulation.dispose(); createSimulationHost(host.workspace, {engineKind:'dense-v2',blueprintDenseTickRate:2});
+//         host.workspace.simulation.dispose(); createSimulationHost(host.workspace, {engineKind:'dense-v2',blueprintFactorioDenseTickRate:2});
 //         // AI-REMOVED 2026-10-14:
 //         // Reason: 自动规划产线（EDA）转为正式功能，不再保留实验性启用开关。
 //         // Trigger: 用户要求 EDA 默认可用且不再需要开启。
@@ -356,7 +356,7 @@ for (const profile of SCREEN_PROFILES) {
 //           writeFile(resolve(success, "task.json"), JSON.stringify(result.task, null, 2)),
 //           writeFile(resolve(success, "input.json"), JSON.stringify(result.task.request, null, 2)),
 //           writeFile(resolve(success, "blueprint.json"), JSON.stringify(result.task.checkpoint.best.candidate.execution.blueprint, null, 2)),
-//           writeFile(resolve(success, "report.json"), JSON.stringify({ engineKind: "dense-v2", ticksPerSecond: 2,
+//           writeFile(resolve(success, "report.json"), JSON.stringify({ engineKind: "factorio-dense", ticksPerSecond: 2,
 //             progress: result.task.progress, report: result.task.checkpoint.best.report }, null, 2)),
 //         ]);
 //       }

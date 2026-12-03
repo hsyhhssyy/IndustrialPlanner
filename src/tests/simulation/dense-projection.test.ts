@@ -5,24 +5,24 @@ import { describe, expect, it } from "vitest";
 import type { BlueprintDocument } from "@/domain/document/blueprint-document";
 import { createRegistryContract } from "@/registry";
 import {
-  DenseFrameDeltaEncoder,
-  DenseProjectionStore,
-  collectDenseFrameTransferables,
-} from "@/simulation/dense/dense-frame-delta";
-import { DenseIndexSet } from "@/simulation/dense/dense-index-set";
+  FactorioDenseFrameDeltaEncoder,
+  FactorioDenseProjectionStore,
+  collectFactorioDenseFrameTransferables,
+} from "@/simulation/factorio-dense/factorio-dense-frame-delta";
+import { FactorioDenseIndexSet } from "@/simulation/factorio-dense/factorio-dense-index-set";
 import {
-  DenseMessageSequenceGate,
-  collectDenseTopologyTransferables,
-} from "@/simulation/dense/dense-worker-protocol";
+  FactorioDenseMessageSequenceGate,
+  collectFactorioDenseTopologyTransferables,
+} from "@/simulation/factorio-dense/factorio-dense-worker-protocol";
 import {
-  DENSE_SIMULATION_PROTOCOL_VERSION,
-  compileDenseTopologyLayout,
-} from "@/simulation/dense/dense-topology";
-import { DenseRuntimeState } from "@/simulation/dense/dense-runtime-state";
-import { DenseSimulationKernel } from "@/simulation/dense/dense-simulation-kernel";
-import { DenseFrameEmitter } from "@/simulation/dense/dense-frame-emitter";
-import { createDenseRegionalDocument } from "@/simulation/dense/dense-regional-document";
-import { createDensePresentationIdentity } from "@/simulation/dense/dense-presentation-identity";
+  FACTORIO_DENSE_SIMULATION_PROTOCOL_VERSION,
+  compileFactorioDenseTopologyLayout,
+} from "@/simulation/factorio-dense/factorio-dense-topology";
+import { FactorioDenseRuntimeState } from "@/simulation/factorio-dense/factorio-dense-runtime-state";
+import { FactorioDenseSimulationKernel } from "@/simulation/factorio-dense/factorio-dense-simulation-kernel";
+import { FactorioDenseFrameEmitter } from "@/simulation/factorio-dense/factorio-dense-frame-emitter";
+import { createFactorioDenseRegionalDocument } from "@/simulation/factorio-dense/factorio-dense-regional-document";
+import { createFactorioDensePresentationIdentity } from "@/simulation/factorio-dense/factorio-dense-presentation-identity";
 import { compileSimulationTopology } from "@/simulation/topology/compiler";
 
 // AI-REMOVED 2026-09-14:
@@ -89,15 +89,15 @@ describe("ST2-RQ-023 dense projection", () => {
       ...createWorldDocumentFromBlueprint(createDenseProjectionBlueprint()),
       baseId,
     }));
-    const executionDocument = createDenseRegionalDocument({ documents, registry });
+    const executionDocument = createFactorioDenseRegionalDocument({ documents, registry });
     const executionTopology = compileSimulationTopology({
       document: executionDocument,
       registry,
       simulationMode: "regional-multi-base",
       poweredEntityIds: new Set(executionDocument.entityOrder),
     });
-    const layout = compileDenseTopologyLayout(executionTopology, registry);
-    const kernel = new DenseSimulationKernel(executionTopology, layout, registry);
+    const layout = compileFactorioDenseTopologyLayout(executionTopology, registry);
+    const kernel = new FactorioDenseSimulationKernel(executionTopology, layout, registry);
 
     for (const document of documents) {
       const topology = compileSimulationTopology({
@@ -106,16 +106,16 @@ describe("ST2-RQ-023 dense projection", () => {
         simulationMode: "single-base",
         poweredEntityIds: new Set(document.entityOrder),
       });
-      const identity = createDensePresentationIdentity({
+      const identity = createFactorioDensePresentationIdentity({
         baseId: document.baseId,
         presentationTopology: topology,
         executionTopology,
       });
-      const emitter = new DenseFrameEmitter(
+      const emitter = new FactorioDenseFrameEmitter(
         executionTopology, layout, DENSE_TEST_SESSION, identity.executionDeviceIds,
       );
       const initial = emitter.emitInitial(kernel);
-      const projection = new DenseProjectionStore(layout.dictionary, DENSE_TEST_SESSION, identity);
+      const projection = new FactorioDenseProjectionStore(layout.dictionary, DENSE_TEST_SESSION, identity);
       projection.apply(initial);
       const before = projection.materializeSnapshot();
       expect(Object.keys(before.slots)).toEqual(topology.ordering.slotOrder);
@@ -170,7 +170,7 @@ describe("ST2-RQ-023 dense projection", () => {
     }
   });
 
-  it("runs a real blueprint through the explicitly selected dense-v2 host", async () => {
+  it("runs a real blueprint through the explicitly selected Factorio Dense host", async () => {
     // AI-REMOVED 2026-09-14:
     // Reason: 场景构造已批量固化为带版本的蓝图文件。
     // Trigger: 用户要求测试通过蓝图文件装载场景，保留版本便于后续迁移。
@@ -189,7 +189,7 @@ describe("ST2-RQ-023 dense projection", () => {
       blueprint: loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/dense-projection/scene-02-dense-v2-host-3c40013b.schema7.json"),
       registry: createRegistryContract(),
       maxTickNumber: 1,
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
     });
 
     expect(getTick(report, 0).status).toBe("initial");
@@ -207,12 +207,12 @@ describe("ST2-RQ-023 dense projection", () => {
     );
   });
 
-  it("executes transport recipes in dense-v2 without delegating to legacy runtime", async () => {
+  it("executes transport recipes in Factorio Dense", async () => {
     const report = await runBlueprintSimulation({
       blueprint: createDenseProjectionBlueprint(),
       registry: createRegistryContract(),
       maxTickNumber: 41,
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
     });
 
     expect(getTick(report, 1).transfers).toEqual(expect.arrayContaining([
@@ -229,7 +229,7 @@ describe("ST2-RQ-023 dense projection", () => {
       .toBe("belt_straight_1x1:dynamic-belt-transfer");
   });
 
-  it("matches legacy warehouse production statistics after the first full minute", async () => {
+  it("reports the Factorio water pump production after the first full minute", async () => {
     // AI-REMOVED 2026-09-14:
     // Reason: 场景构造已批量固化为带版本的蓝图文件。
     // Trigger: 用户要求测试通过蓝图文件装载场景，保留版本便于后续迁移。
@@ -247,32 +247,13 @@ describe("ST2-RQ-023 dense projection", () => {
     const blueprint = loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/dense-projection/scene-03-dense-v2-warehouse-stats-c45d5354.schema7.json");
     const maxDurationSeconds = 61;
     const registry = createRegistryContract();
-    const [legacy, dense] = await Promise.all([
-      runBlueprintSimulation({ blueprint, registry, maxDurationSeconds }),
-      runBlueprintSimulation({
-        blueprint,
-        registry,
-        maxDurationSeconds,
-        engineKind: "dense-v2",
-      }),
-    ]);
-
-    expect(getTick(dense, 0).warehouseStats).toEqual(getTick(legacy, 0).warehouseStats);
-    const legacyLast = legacy.ticks.at(-1)!;
-    const denseLast = dense.ticks.at(-1)!;
-    // 2026-11-25: 两引擎 tick 坐标不同（Dense 与 Legacy 的 standardTickRate 不同），
-    // lastChangedTick 不可跨引擎相等比较；按同一业务秒数比较统计语义与数值。
-    expect(legacyLast.warehouseStats?.statsWindowReady).toBe(true);
-    expect(denseLast.warehouseStats?.statsWindowReady).toBe(true);
-    expect(legacyLast.elapsedSimulationSeconds).toBeGreaterThanOrEqual(60);
-    expect(denseLast.elapsedSimulationSeconds).toBeGreaterThanOrEqual(60);
+    const report = await runBlueprintSimulation({ blueprint, registry, maxDurationSeconds });
+    expect(getTick(report, 0).warehouseStats?.statsWindowReady).toBe(false);
+    const last = report.ticks.at(-1)!;
+    expect(last.elapsedSimulationSeconds).toBeGreaterThanOrEqual(60);
+    expect(last.warehouseStats?.statsWindowReady).toBe(true);
     // 2026-11-25: 抽水泵已标记 Producer，统计必须记录实际采集产出，不能再以 0 值通过。
-    const legacyWater = legacyLast.warehouseStats?.items.item_liquid_water;
-    const denseWater = denseLast.warehouseStats?.items.item_liquid_water;
-    expect(legacyWater?.producedPerMinute ?? 0).toBeGreaterThan(0);
-    expect(denseWater?.producedPerMinute ?? 0).toBeGreaterThan(0);
-    expect(Math.abs((denseWater?.producedPerMinute ?? 0) - (legacyWater?.producedPerMinute ?? 0)))
-      .toBeLessThanOrEqual(1);
+    expect(last.warehouseStats?.items.item_liquid_water?.producedPerMinute ?? 0).toBeGreaterThan(0);
   }, 120_000);
 
   it("round-trips consecutive real simulation frames through dense deltas", async () => {
@@ -281,7 +262,7 @@ describe("ST2-RQ-023 dense projection", () => {
       createWorldDocumentFromBlueprint(createDenseProjectionBlueprint()),
       registry,
     );
-    const host = createSimulationHost(workspace, { workerMode: "runtime" });
+    const host = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime" });
 
     try {
       const startResult = await host.internalActions.refreshFromCurrentDocument();
@@ -290,10 +271,10 @@ describe("ST2-RQ-023 dense projection", () => {
       expect(topology).not.toBeNull();
       if (topology === null) return;
 
-      const layout = compileDenseTopologyLayout(topology, registry);
-      const runtimeState = new DenseRuntimeState(layout);
-      const encoder = new DenseFrameDeltaEncoder(layout.dictionary, DENSE_TEST_SESSION);
-      const projection = new DenseProjectionStore(layout.dictionary, DENSE_TEST_SESSION);
+      const layout = compileFactorioDenseTopologyLayout(topology, registry);
+      const runtimeState = new FactorioDenseRuntimeState(layout);
+      const encoder = new FactorioDenseFrameDeltaEncoder(layout.dictionary, DENSE_TEST_SESSION);
+      const projection = new FactorioDenseProjectionStore(layout.dictionary, DENSE_TEST_SESSION);
 
       expect((await host.internalActions.syncToTick(0)).status).toBe("ready");
       const tickZero = readSimulationSnapshot(host);
@@ -341,11 +322,11 @@ describe("ST2-RQ-023 dense projection", () => {
           expect(runtimeState.activeDeviceIndexes.size).toBe(1);
         }
       }
-      expect(new Set(collectDenseFrameTransferables(firstDelta)).size).toBe(
-        collectDenseFrameTransferables(firstDelta).length,
+      expect(new Set(collectFactorioDenseFrameTransferables(firstDelta)).size).toBe(
+        collectFactorioDenseFrameTransferables(firstDelta).length,
       );
-      expect(new Set(collectDenseTopologyTransferables(layout)).size).toBe(
-        collectDenseTopologyTransferables(layout).length,
+      expect(new Set(collectFactorioDenseTopologyTransferables(layout)).size).toBe(
+        collectFactorioDenseTopologyTransferables(layout).length,
       );
 
       expect((await host.internalActions.syncToTick(1)).status).toBe("ready");
@@ -372,7 +353,7 @@ describe("ST2-RQ-023 dense projection", () => {
       createWorldDocumentFromBlueprint(createDenseProjectionBlueprint()),
       registry,
     );
-    const host = createSimulationHost(workspace, { workerMode: "runtime" });
+    const host = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime" });
 
     try {
       await host.internalActions.refreshFromCurrentDocument();
@@ -383,9 +364,9 @@ describe("ST2-RQ-023 dense projection", () => {
       expect(snapshot).not.toBeNull();
       if (topology === null || snapshot === null) return;
 
-      const dictionary = compileDenseTopologyLayout(topology, registry).dictionary;
-      const delta = new DenseFrameDeltaEncoder(dictionary, DENSE_TEST_SESSION).encode(snapshot);
-      const projection = new DenseProjectionStore(dictionary, DENSE_TEST_SESSION);
+      const dictionary = compileFactorioDenseTopologyLayout(topology, registry).dictionary;
+      const delta = new FactorioDenseFrameDeltaEncoder(dictionary, DENSE_TEST_SESSION).encode(snapshot);
+      const projection = new FactorioDenseProjectionStore(dictionary, DENSE_TEST_SESSION);
 
       expect(() => projection.apply({ ...delta, frameSequence: 2 })).toThrow(
         "Dense projection expected frame 1, received 2.",
@@ -402,7 +383,7 @@ describe("ST2-RQ-023 dense projection", () => {
       createWorldDocumentFromBlueprint(createDenseProjectionBlueprint()),
       registry,
     );
-    const host = createSimulationHost(workspace, { workerMode: "runtime" });
+    const host = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime" });
 
     try {
       await host.internalActions.refreshFromCurrentDocument();
@@ -413,9 +394,9 @@ describe("ST2-RQ-023 dense projection", () => {
       expect(snapshot).not.toBeNull();
       if (topology === null || snapshot === null) return;
 
-      const dictionary = compileDenseTopologyLayout(topology, registry).dictionary;
-      const delta = new DenseFrameDeltaEncoder(dictionary, DENSE_TEST_SESSION).encode(snapshot);
-      const projection = new DenseProjectionStore(dictionary, DENSE_TEST_SESSION);
+      const dictionary = compileFactorioDenseTopologyLayout(topology, registry).dictionary;
+      const delta = new FactorioDenseFrameDeltaEncoder(dictionary, DENSE_TEST_SESSION).encode(snapshot);
+      const projection = new FactorioDenseProjectionStore(dictionary, DENSE_TEST_SESSION);
       projection.apply(delta);
 
       const slotId = dictionary.slotIds[0]!;
@@ -448,7 +429,7 @@ describe("ST2-RQ-023 dense projection", () => {
   });
 
   it("deduplicates active indexes and drains without allocating a persistent object set", () => {
-    const active = new DenseIndexSet(96);
+    const active = new FactorioDenseIndexSet(96);
     expect(active.add(1)).toBe(true);
     expect(active.add(1)).toBe(false);
     expect(active.add(63)).toBe(true);
@@ -465,27 +446,27 @@ describe("ST2-RQ-023 dense projection", () => {
   });
 
   it("rejects stale sessions, topology versions, and protocol sequence gaps", () => {
-    const gate = new DenseMessageSequenceGate(DENSE_TEST_SESSION);
+    const gate = new FactorioDenseMessageSequenceGate(DENSE_TEST_SESSION);
     gate.accept({
-      protocolVersion: DENSE_SIMULATION_PROTOCOL_VERSION,
+      protocolVersion: FACTORIO_DENSE_SIMULATION_PROTOCOL_VERSION,
       ...DENSE_TEST_SESSION,
       sequence: 1,
     });
     expect(gate.expectedSequence).toBe(2);
     expect(() => gate.accept({
-      protocolVersion: DENSE_SIMULATION_PROTOCOL_VERSION,
+      protocolVersion: FACTORIO_DENSE_SIMULATION_PROTOCOL_VERSION,
       ...DENSE_TEST_SESSION,
       sequence: 3,
     })).toThrow("Dense protocol sequence gap: expected 2, received 3.");
     expect(gate.expectedSequence).toBe(2);
     expect(() => gate.accept({
-      protocolVersion: DENSE_SIMULATION_PROTOCOL_VERSION,
+      protocolVersion: FACTORIO_DENSE_SIMULATION_PROTOCOL_VERSION,
       sessionId: "stale-session",
       topologyVersion: 1,
       sequence: 2,
     })).toThrow("Dense protocol session mismatch");
     expect(() => gate.accept({
-      protocolVersion: DENSE_SIMULATION_PROTOCOL_VERSION,
+      protocolVersion: FACTORIO_DENSE_SIMULATION_PROTOCOL_VERSION,
       sessionId: DENSE_TEST_SESSION.sessionId,
       topologyVersion: 2,
       sequence: 2,

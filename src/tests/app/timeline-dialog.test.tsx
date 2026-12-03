@@ -60,7 +60,7 @@ function createTimelineReadinessWorkspace(
     editor: null,
     render: null,
     simulation: {
-      engineKind: "legacy",
+      engineKind: "factorio-dense",
       state: {
       runningState: "pause",
       simulationMode: "single-base",
@@ -163,7 +163,7 @@ describe("TimelineDialog", () => {
       editor: null,
       render: null,
       simulation: {
-        engineKind: "legacy",
+        engineKind: "factorio-dense",
         state: {
         runningState: "pause",
         simulationMode: "single-base",

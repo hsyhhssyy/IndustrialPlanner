@@ -1,7 +1,7 @@
 import { loadBlueprintFromFile } from "./blueprint-test-helpers";
 import { describe, expect, it } from "vitest"
 
-import { createWorldDocumentFromBlueprint } from "./blueprint-test-helpers"
+import { createWorldDocumentFromBlueprint, resolveFirstTickNumberAtSimulationMilliseconds } from "./blueprint-test-helpers"
 import type { WorkspaceContract } from "@/domain/document/workspace-contract"
 import { createWorkspaceState } from "@/domain/document/workspace-state"
 import { createRegistryContract } from "@/registry"
@@ -31,7 +31,11 @@ describe("Simulation pipe fluid query", () => {
     try {
       await host.actions.start()
       // AI-CORRECTION 2026-05-18: dedicated pipe 只在 10 标准 tick 相位接收液体。
-      const tickStatus = await host.internalActions.syncToTick(10)
+      // AI-CORRECTION 2026-12-03: 以物品留在管道内的半秒观察窗口采样。
+      const rate = host.queries.getDocumentRuntimeStatus()!.standardTickRate
+      const tickStatus = await host.internalActions.syncToTick(
+        resolveFirstTickNumberAtSimulationMilliseconds(rate, 250),
+      )
 
       expect(tickStatus.status).toBe("ready")
       expect(host.queries.getPipeFluidItemId("pipe")).toBe("item_liquid_water")

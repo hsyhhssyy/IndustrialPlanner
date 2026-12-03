@@ -30,7 +30,7 @@ it("常驻训练执行器连续运行独立预算的真实规划，复用同一�
     for (const [id, budget] of [["first", 7], ["second", 3]] as const) {
       const reportPath = resolve(directory, `${id}.json`);
       child.stdin.write(`${JSON.stringify({ id, planPath: resolve("src/tests/blueprint-planner/fixtures/pyrrolite-nugget.json"),
-        reportPath, options: { engineKind: "dense-v2", attempts: 1, localEvaluations: budget, width: 25, height: 30, candidateSeconds: 10 } })}\n`);
+        reportPath, options: { engineKind: "factorio-dense", attempts: 1, localEvaluations: budget, width: 25, height: 30, candidateSeconds: 10 } })}\n`);
       const message = JSON.parse((await lines.next()).value ?? "{}");
       expect(message, errors).toMatchObject({ type: "completed", id });
       const report = JSON.parse(await readFile(reportPath, "utf8"));

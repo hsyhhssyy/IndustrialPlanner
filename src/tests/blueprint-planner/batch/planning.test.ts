@@ -18,7 +18,7 @@
 // it("按给定预算执行规划并保存成功蓝图与统计", async () => {
 //   const path = process.env.EDA_PLAN ?? "src/tests/blueprint-planner/fixtures/pyrrolite-nugget.json";
 //   const request = readPlanningInput(createRegistryContract(), JSON.parse(await readFile(resolve(path), "utf8")));
-//   const options: PlannerBatchOptions = JSON.parse(process.env.EDA_RUN_OPTIONS ?? '{"attempts":1,"engineKind":"dense-v2"}');
+//   const options: PlannerBatchOptions = JSON.parse(process.env.EDA_RUN_OPTIONS ?? '{"attempts":1,"engineKind":"factorio-dense"}');
 //   const result = await runPlannerBatch(request, options);
 //   const directory = edaOutputPath("runs", `${Date.now()}-${process.pid}`);
 //   await mkdir(directory, { recursive: true });

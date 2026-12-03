@@ -10,34 +10,14 @@ import {
 import { createWorkspaceState } from "@/domain/document/workspace-state";
 import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
-import { resolveBaseBuiltinEntities } from "@/domain/registry/types/base-definition";
 import type { GridPoint } from "@/domain/shared/grid";
 import { ensureProtocolCoreEntity } from "@/editor/ensure-protocol-core";
-import { syncPoweredEntityCollection } from "@/editor/actions/powered-collection";
 import { resolvePlacementValidations } from "@/editor/placement-validation";
 import { createEditorStateReadWrite } from "@/editor/state-impl";
-import {
-  aggregateRegionalWarehouseStats as aggregateRegionalWarehouseStatsCore,
-} from "@/simulation/regional/warehouse-stats";
-import { buildRegionalWarehouseOutletTable } from "@/simulation/regional/warehouse-outlet-table";
-import {
-  LocalRegionalBasePort,
-  RegionalSimulationSession,
-  type RegionalBaseTopologyInput,
-} from "@/simulation/legacy/regional-session";
-import { DenseLocalRegionalBasePort } from "./dense-regional-base-port";
-import {
-  createSimulationHost,
-  SUPPORTED_SIMULATION_ENGINE_KINDS,
-  type SimulationEngineKind,
-} from "@/simulation/simulation-host";
-import { compileSimulationTopology } from "@/simulation/topology/compiler";
-import type {
-  CompiledRegionalResourceSupply,
-  RegionalResourceSupplySetting,
-  RuntimeTickSnapshot,
-} from "@/simulation/contracts/types";
-import { createHeadlessWorkspace } from "./blueprint-runner";
+import { createSimulationHost, type SimulationEngineKind } from "@/simulation/simulation-host";
+import { readSimulationSnapshot } from "@/simulation/testkit";
+import type { RegionalResourceSupplySetting, RuntimeTickSnapshot } from "@/simulation/contracts/types";
+import { createHeadlessWorkspace, resolveConfiguredSimulationEngineKind } from "./blueprint-runner";
 import { resolveFirstTickNumberAtSimulationMilliseconds } from "./blueprint-test-helpers";
 
 export interface RegionalBlueprintPlacement {
@@ -52,6 +32,8 @@ export interface RegionalBlueprintScenario {
   readonly currentBaseId: string;
   /** 未声明或空数组的同区域基地会以空基地参与仿真。 */
   readonly placementsByBaseId?: Readonly<Record<string, readonly RegionalBlueprintPlacement[]>>;
+  /** 已保存地图的测试场景可直接提供世界文档。 */
+  readonly documentsByBaseId?: Readonly<Record<string, WorldDocument>>;
   readonly untilSeconds: number;
   readonly timeoutMs: number;
   /** 当前区域使用的资源供给策略；所有基地共享同一份区域配置。 */
@@ -78,20 +60,12 @@ export interface RunRegionalBlueprintSimulationOptions {
   readonly engineKind?: SimulationEngineKind;
 }
 
-export interface RegionalBlueprintBaseTickSummary {
-  readonly tickNumber: number;
-  readonly totalPowerDemand: number;
-  readonly warehouseStats: RuntimeTickSnapshot["warehouseStats"];
-}
-
 export interface RegionalBlueprintTickCapture {
   readonly requestedTickNumber: number;
   readonly committedTickNumber: number;
-  readonly committedEpochNumber: number;
-  readonly warehouseVersion: number;
   readonly warehouseCounts: Readonly<Record<string, number>>;
   readonly warehouseStats: RuntimeTickSnapshot["warehouseStats"];
-  readonly baseSummaries: Readonly<Record<string, RegionalBlueprintBaseTickSummary>>;
+  readonly transfers: RuntimeTickSnapshot["transfers"];
 }
 
 export interface RegionalBlueprintSimulationReport {
@@ -109,152 +83,75 @@ export async function runRegionalBlueprintSimulation(
 ): Promise<RegionalBlueprintSimulationReport> {
   const startedAt = performance.now();
   const { scenario, registry } = options;
-  const engineKind = options.engineKind ?? resolveRegionalSimulationEngineKind();
+  const engineKind = options.engineKind ?? resolveConfiguredSimulationEngineKind();
   const documents = createRegionalBlueprintDocuments(scenario, registry);
-  const workspace = createRunnerWorkspace(registry);
-  const compiledDocuments = documents.map((document) =>
-    appendBaseBuiltinEntities(document, registry)
-  );
-  const currentBaseDocument = documents.find(
-    (document) => document.baseId === scenario.currentBaseId,
-  );
-  if (currentBaseDocument === undefined) {
+  const documentsByBaseId = new Map(documents.map((document) => [document.baseId, document]));
+  const current = documentsByBaseId.get(scenario.currentBaseId);
+  if (current === undefined) {
     throw new Error(`Regional blueprint current base ${scenario.currentBaseId} has no document.`);
   }
-  const standardTickRate = await resolveEngineStandardTickRate({
-    document: currentBaseDocument,
+  const workspace = createHeadlessWorkspace(current, registry);
+  const host = createSimulationHost({
+    ...workspace,
+    app: { state: { settings: { regionalMultiBaseEnabled: true } } } as NonNullable<WorkspaceContract["app"]>,
+    editor: {
+      ...workspace.editor!,
+      queries: {
+        readLatestBaseDocuments: async (baseIds: readonly string[]) => baseIds.map((id) => documentsByBaseId.get(id)!),
+      } as unknown as NonNullable<WorkspaceContract["editor"]>["queries"],
+    },
+  }, {
     engineKind,
-    registry,
+    workerMode: "runtime",
+    getRegionalResourceSettings: () => scenario.regionalResources ?? [],
   });
-  const topologies: RegionalBaseTopologyInput[] = compiledDocuments.map(
-    (document, regionBaseOrderIndex) => ({
-      baseId: document.baseId,
-      regionBaseOrderIndex,
-      topology: compileSimulationTopology({
-        document,
-        registry,
-        simulationMode: "regional-multi-base",
-        poweredEntityIds: resolvePoweredEntityIds(document, workspace),
-        activeActivityIds: [],
-        standardTickRate,
-        ...(scenario.regionalResources === undefined
-          ? {}
-          : { regionalResources: scenario.regionalResources }),
-      }),
-    }),
-  );
-  const captureTicks = normalizeCaptureMilliseconds(scenario).map((elapsedMilliseconds) => {
-    const tickNumber = resolveFirstTickNumberAtSimulationMilliseconds(
-      standardTickRate,
-      elapsedMilliseconds,
-    );
-    return tickNumber;
-  });
-  const untilTick = captureTicks.at(-1)!;
-  const regionalResourceSupply = topologies.find(
-    (input) => input.baseId === scenario.currentBaseId,
-  )?.topology.regionalResourceSupply;
-  const admission = buildRegionalWarehouseOutletTable({ registry, topologies });
-  if (!admission.ok || admission.table === null) {
-    throw new Error(
-      `Regional blueprint admission failed: ${admission.diagnostics
-        .map((diagnostic) => diagnostic.message)
-        .join("\n")}`,
-    );
-  }
-
-  const initialWarehouseCounts: Record<string, number> = {};
-  const session = new RegionalSimulationSession({
-    sessionId: `blueprint-${sanitizeKey(scenario.name)}`,
-    registry,
-    topologies,
-    table: admission.table,
-    currentBaseId: scenario.currentBaseId,
-    expectedBaseIds: topologies.map((input) => input.baseId),
-    initialWarehouseCounts,
-    simulationSpeed: 1,
-    currentBaseDynamicTickRate: 20,
-    backgroundDynamicTickRate: 2,
-  }, topologies.map((input) => engineKind === "dense-v2"
-    ? new DenseLocalRegionalBasePort({
-        registry,
-        baseId: input.baseId,
-        topology: input.topology,
-        table: admission.table!,
-        initialWarehouseCounts,
-        isCurrentBase: input.baseId === scenario.currentBaseId,
-        advanceMode: input.baseId === scenario.currentBaseId ? "per-tick" : "coarse",
-      })
-    : new LocalRegionalBasePort({
-        registry,
-        baseId: input.baseId,
-        regionBaseOrderIndex: input.regionBaseOrderIndex,
-        topology: input.topology,
-        table: admission.table!,
-        initialWarehouseCounts,
-        isCurrentBase: input.baseId === scenario.currentBaseId,
-        simulationSpeed: 1,
-        fixedDynamicTickRate: input.baseId === scenario.currentBaseId ? 20 : 2,
-        advanceMode: input.baseId === scenario.currentBaseId ? "per-tick" : "coarse",
-      })), null);
-
+  const deadline = startedAt + scenario.timeoutMs;
+  const timeoutMessage = `Regional blueprint scenario ${scenario.name} did not reach ${scenario.untilSeconds}s within ${scenario.timeoutMs}ms.`;
   try {
-    await session.setCurrentBaseAdvanceMode("coarse");
-    const captures: RegionalBlueprintTickCapture[] = [];
-    const deadline = performance.now() + scenario.timeoutMs;
-    let captureIndex = 0;
-
-    while (captureIndex < captureTicks.length) {
-      if (performance.now() >= deadline) {
-        throw new Error(
-          `Regional blueprint scenario ${scenario.name} did not reach ${scenario.untilSeconds}s (tick ${untilTick}) within ${scenario.timeoutMs}ms.`,
-        );
-      }
-
-      const committed = await waitForRunnerDeadline(
-        session.runEpoch(session.nextEpochNumber),
-        deadline,
-        `Regional blueprint scenario ${scenario.name} did not reach ${scenario.untilSeconds}s (tick ${untilTick}) within ${scenario.timeoutMs}ms.`,
-      );
-      while (
-        captureIndex < captureTicks.length
-        && committed.gateTickNumber >= captureTicks[captureIndex]!
-      ) {
-        captures.push(createTickCapture({
-          requestedTickNumber: captureTicks[captureIndex]!,
-          committed,
-          regionalResourceSupply,
-        }));
-        captureIndex += 1;
-      }
+    await waitForRunnerDeadline(host.actions.start(), deadline, timeoutMessage);
+    const status = host.queries.getDocumentRuntimeStatus();
+    if (host.state.runningState !== "start" || status === null) {
+      throw new Error(`Regional blueprint scenario ${scenario.name} could not start.`);
     }
-
+    const standardTickRate = status.standardTickRate;
+    const captures: RegionalBlueprintTickCapture[] = [];
+    for (const elapsedMilliseconds of normalizeCaptureMilliseconds(scenario)) {
+      const requestedTickNumber = resolveFirstTickNumberAtSimulationMilliseconds(
+        standardTickRate,
+        elapsedMilliseconds,
+      );
+      const result = await waitForRunnerDeadline(
+        host.internalActions.syncToTick(requestedTickNumber),
+        deadline,
+        timeoutMessage,
+      );
+      const snapshot = readSimulationSnapshot(host);
+      if (result.status !== "ready" || snapshot?.tickNumber !== requestedTickNumber) {
+        throw new Error(`Regional blueprint scenario ${scenario.name} did not present tick ${requestedTickNumber}.`);
+      }
+      const warehouseStats = snapshot.warehouseStats;
+      captures.push({
+        requestedTickNumber,
+        committedTickNumber: snapshot.tickNumber,
+        warehouseCounts: Object.fromEntries(Object.entries(warehouseStats?.items ?? {})
+          .filter(([, item]) => !item.infinite)
+          .map(([itemId, item]) => [itemId, item.warehouseCount])),
+        warehouseStats,
+        transfers: snapshot.transfers,
+      });
+    }
     return {
       scenarioName: scenario.name,
       currentBaseId: scenario.currentBaseId,
-      baseIds: topologies.map((input) => input.baseId),
+      baseIds: documents.map((document) => document.baseId),
       standardTickRate,
       documents,
       captures,
       elapsedMs: performance.now() - startedAt,
     };
   } finally {
-    session.dispose();
+    host.dispose();
   }
-}
-
-function resolveRegionalSimulationEngineKind(): SimulationEngineKind {
-  const configured = process.env.SIMULATION_TEST_ENGINE;
-  if (configured === undefined || configured === "") {
-    return "legacy";
-  }
-  const engineKind = SUPPORTED_SIMULATION_ENGINE_KINDS.find(
-    (candidate) => candidate === configured,
-  );
-  if (engineKind !== undefined) return engineKind;
-  throw new Error(
-    `Unsupported SIMULATION_TEST_ENGINE "${configured}"; expected one of: ${SUPPORTED_SIMULATION_ENGINE_KINDS.join(", ")}.`,
-  );
 }
 
 export function createRegionalBlueprintDocuments(
@@ -266,44 +163,12 @@ export function createRegionalBlueprintDocuments(
     (definition) => definition.tag === scenario.regionTag,
   );
 
-  return regionDefinitions.map((definition) => composeBaseDocument({
+  return regionDefinitions.map((definition) => scenario.documentsByBaseId?.[definition.id] ?? composeBaseDocument({
     scenarioName: scenario.name,
     baseId: definition.id,
     placements: scenario.placementsByBaseId?.[definition.id] ?? [],
     registry,
   }));
-}
-
-function createTickCapture(options: {
-  readonly requestedTickNumber: number;
-  readonly committed: Awaited<ReturnType<RegionalSimulationSession["runEpoch"]>>;
-  readonly regionalResourceSupply: CompiledRegionalResourceSupply | undefined;
-}): RegionalBlueprintTickCapture {
-  const baseSnapshots = Object.values(options.committed.snapshotsByBaseId)
-    .filter((snapshot): snapshot is RuntimeTickSnapshot => snapshot !== null);
-  return {
-    requestedTickNumber: options.requestedTickNumber,
-    committedTickNumber: options.committed.gateTickNumber,
-    committedEpochNumber: options.committed.epochNumber,
-    warehouseVersion: options.committed.warehouseVersion,
-    warehouseCounts: options.committed.warehouseCounts,
-    warehouseStats: aggregateRegionalWarehouseStats(
-      baseSnapshots,
-      options.committed.warehouseCounts,
-      options.regionalResourceSupply,
-    ),
-    baseSummaries: Object.fromEntries(
-      Object.entries(options.committed.snapshotsByBaseId).flatMap(([baseId, snapshot]) =>
-        snapshot === null
-          ? []
-          : [[baseId, {
-              tickNumber: snapshot.tickNumber,
-              totalPowerDemand: snapshot.totalPowerDemand,
-              warehouseStats: snapshot.warehouseStats,
-            } satisfies RegionalBlueprintBaseTickSummary]],
-      ),
-    ),
-  };
 }
 
 function composeBaseDocument(options: {
@@ -439,41 +304,6 @@ function createRunnerWorkspace(registry: RegistryContract): WorkspaceContract {
   };
 }
 
-function resolvePoweredEntityIds(
-  document: WorldDocument,
-  workspace: WorkspaceContract,
-): ReadonlySet<string> {
-  const state = createEditorStateReadWrite();
-  syncPoweredEntityCollection({ document, state, workspace });
-  return new Set(state.collections.powered);
-}
-
-function appendBaseBuiltinEntities(
-  document: WorldDocument,
-  registry: RegistryContract,
-): WorldDocument {
-  const builtinEntities = resolveBaseBuiltinEntities({
-    baseDefinitions: registry.baseDefinitions,
-    baseId: document.baseId,
-  });
-  if (builtinEntities.length === 0) {
-    return document;
-  }
-
-  const builtinEntityIds = new Set(builtinEntities.map((entity) => entity.id));
-  return {
-    ...document,
-    entities: {
-      ...document.entities,
-      ...Object.fromEntries(builtinEntities.map((entity) => [entity.id, entity])),
-    },
-    entityOrder: [
-      ...builtinEntities.map((entity) => entity.id),
-      ...document.entityOrder.filter((entityId) => !builtinEntityIds.has(entityId)),
-    ],
-  };
-}
-
 function removeProtocolCore(
   document: WorldDocument,
   registry: RegistryContract,
@@ -513,18 +343,6 @@ function resolvePlacementEndpoint(
     || entityId.startsWith("base-builtin:")
     ? entityId
     : null;
-}
-
-function aggregateRegionalWarehouseStats(
-  baseSnapshots: readonly RuntimeTickSnapshot[],
-  authorityCounts: Readonly<Record<string, number>>,
-  supply: CompiledRegionalResourceSupply | undefined,
-): NonNullable<RuntimeTickSnapshot["warehouseStats"]> {
-  return aggregateRegionalWarehouseStatsCore({
-    baseSnapshots,
-    authorityCounts,
-    supply,
-  });
 }
 
 function normalizeCaptureMilliseconds(scenario: RegionalBlueprintScenario): number[] {
@@ -604,34 +422,6 @@ function validateScenario(
     if (!regionBaseIds.has(baseId)) {
       throw new Error(`Scenario placement base ${baseId} does not belong to region ${scenario.regionTag}.`);
     }
-  }
-}
-
-async function resolveEngineStandardTickRate(options: {
-  readonly document: WorldDocument;
-  readonly engineKind: SimulationEngineKind;
-  readonly registry: RegistryContract;
-}): Promise<number> {
-  const host = createSimulationHost(
-    createHeadlessWorkspace(options.document, options.registry),
-    { engineKind: options.engineKind, workerMode: "runtime" },
-  );
-  try {
-    const started = await host.internalActions.refreshFromCurrentDocument();
-    const standardTickRate = host.queries.getDocumentRuntimeStatus()?.standardTickRate;
-    if (
-      started.status !== "started"
-      || standardTickRate === undefined
-      || !Number.isFinite(standardTickRate)
-      || standardTickRate <= 0
-    ) {
-      throw new Error(
-        `Cannot resolve ${options.engineKind} standardTickRate: ${started.error ?? "runtime status unavailable"}.`,
-      );
-    }
-    return standardTickRate;
-  } finally {
-    host.dispose();
   }
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRegistryQuery } from "@/registry/registry-query";
-import { DenseSimulationKernel } from "@/simulation/dense/dense-simulation-kernel";
-import { compileDenseTopologyLayout } from "@/simulation/dense/dense-topology";
+import { FactorioDenseSimulationKernel } from "@/simulation/factorio-dense/factorio-dense-simulation-kernel";
+import { compileFactorioDenseTopologyLayout } from "@/simulation/factorio-dense/factorio-dense-topology";
 import { compileSimulationTopology } from "@/simulation/topology";
 import {
   loadPeriodicRangeConversionFixture,
@@ -14,11 +14,11 @@ function createKernel({ document, registry } = loadPeriodicRangeConversionFixtur
     document, registry, simulationMode: "single-base", standardTickRate: 4,
     poweredEntityIds: new Set(document.entityOrder),
   });
-  const layout = compileDenseTopologyLayout(topology, registry);
-  return new DenseSimulationKernel(topology, layout, registry);
+  const layout = compileFactorioDenseTopologyLayout(topology, registry);
+  return new FactorioDenseSimulationKernel(topology, layout, registry);
 }
 
-function inventory(kernel: DenseSimulationKernel, entityId: string) {
+function inventory(kernel: FactorioDenseSimulationKernel, entityId: string) {
   const deviceId = Object.values(kernel.topology.devices).find(device => device.sourceEntityId === entityId)!.id;
   const deviceIndex = kernel.layout.dictionary.deviceIds.indexOf(deviceId);
   const slotIndexes = new Set<number>();

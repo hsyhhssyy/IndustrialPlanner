@@ -1,132 +1,71 @@
 import { describe, expect, it } from "vitest";
 
-import type {
-  CompiledSimulationDevice,
-  CompiledSimulationNode,
-  CompiledSimulationSlot,
-  CompiledSimulationTopology,
-} from "@/simulation/contracts/types";
-import type {
-  RuntimeDeviceRecipeState,
-  SimulationMutableRuntimeState,
-} from "@/simulation/legacy/runtime-state";
-import { applyBlockageAutoClearance } from "@/simulation/legacy/blockage-auto-clearance";
+import { createRegistryContract } from "@/registry";
 
-describe("blockage auto clearance", () => {
-  it("clears configured slots once enough channels are waiting for output", () => {
-    const topology = createTopology({
+import { findFirstTick, findSlot, getDevice, getLastTick, loadBlueprintVariantFromFile } from "./blueprint-test-helpers";
+import { runBlueprintSimulation } from "./blueprint-runner";
+
+const FIXTURES = "src/tests/fixtures/blueprints/simulation/blockage-auto-clearance/index.json";
+const DEVICE_ID = "reactor";
+const BUFFER_ID = "shared_input_buffer";
+const ORDINARY_SLOT_ID = "input_slot_7";
+
+describe("扩容反应池自动清堵", () => {
+  it.each([
+    {
+      description: "启用时恰好两个频道堵塞即清空普通缓存",
       enabled: true,
-      blockedChannelThreshold: 2,
-    });
-    const state = createState({
-      ch1: createWaitingOutputRecipe(),
-      ch2: createWaitingOutputRecipe(),
-    });
-
-    applyBlockageAutoClearance(topology, state);
-
-    expect(state.persistent.slots["slot:a"]).toEqual({
-      itemType: null,
-      count: 0,
-    });
-    expect(state.transient.reservedAmountByStorageSlotId).toBeNull();
-  });
-
-  it("does nothing when disabled or below threshold", () => {
-    const disabledTopology = createTopology({
+      waitingChannels: ["ch1", "ch2"],
+      expectedItem: null,
+      expectedCount: 0,
+    },
+    {
+      description: "禁用时两个频道堵塞仍保留普通缓存",
       enabled: false,
-      blockedChannelThreshold: 1,
-    });
-    const belowThresholdTopology = createTopology({
+      waitingChannels: ["ch1", "ch2"],
+      expectedItem: "item_liquid_xiranite_lowpoly",
+      expectedCount: 50,
+    },
+    {
+      description: "启用时只有一个频道堵塞仍保留普通缓存",
       enabled: true,
-      blockedChannelThreshold: 2,
+      waitingChannels: ["ch1"],
+      expectedItem: "item_liquid_xiranite_lowpoly",
+      expectedCount: 50,
+    },
+  ])("$description", async ({ enabled, waitingChannels, expectedItem, expectedCount }) => {
+    const report = await runBlueprintSimulation({
+      blueprint: loadBlueprintVariantFromFile(FIXTURES, "scene-01", {
+        enabled,
+        activeChannelCount: waitingChannels.length,
+      }),
+      maxDurationSeconds: 3,
+      engineKind: "factorio-dense",
+      registry: createRegistryContract(),
     });
 
-    const disabledState = createState({ ch1: createWaitingOutputRecipe() });
-    applyBlockageAutoClearance(disabledTopology, disabledState);
-    expect(disabledState.persistent.slots["slot:a"]).toEqual({
-      itemType: "item_liquid_sewage",
-      count: 500,
+    expect(findSlot(report, 0, DEVICE_ID, BUFFER_ID, ORDINARY_SLOT_ID)).toMatchObject({
+      itemType: "item_liquid_xiranite_lowpoly",
+      count: 50,
+      ignoreStock: false,
     });
 
-    const belowThresholdState = createState({ ch1: createWaitingOutputRecipe() });
-    applyBlockageAutoClearance(belowThresholdTopology, belowThresholdState);
-    expect(belowThresholdState.persistent.slots["slot:a"]).toEqual({
-      itemType: "item_liquid_sewage",
-      count: 500,
-    });
+    const firstBlockedTick = findFirstTick(report, (tick) =>
+      tick.devices[DEVICE_ID]?.channelRecipes.ch1?.state === "waiting-output");
+    const device = getDevice(report, firstBlockedTick.tickNumber, DEVICE_ID);
+    const waitingOutput = Object.entries(device.channelRecipes)
+      .filter(([, recipe]) => recipe?.state === "waiting-output")
+      .map(([channelId]) => channelId)
+      .sort();
+    expect(waitingOutput).toEqual(waitingChannels);
+
+    for (const tickNumber of [firstBlockedTick.tickNumber, getLastTick(report).tickNumber]) {
+      expect(findSlot(report, tickNumber, DEVICE_ID, BUFFER_ID, ORDINARY_SLOT_ID)).toMatchObject({
+        itemType: expectedItem,
+        count: expectedCount,
+        reserved: 0,
+        ignoreStock: false,
+      });
+    }
   });
 });
-
-function createTopology(options: {
-  readonly enabled: boolean;
-  readonly blockedChannelThreshold: number;
-}): CompiledSimulationTopology {
-  const device: Partial<CompiledSimulationDevice> = {
-    id: "device:a",
-    blockageAutoClearance: {
-      enabled: options.enabled,
-      channelIds: ["ch1", "ch2"],
-      slotRefs: [{ storageSlotGroupId: "buffer", slotId: null }],
-      blockedChannelThreshold: options.blockedChannelThreshold,
-    },
-  };
-  const node: Partial<CompiledSimulationNode> = {
-    id: "node:a",
-    deviceId: "device:a",
-  };
-  const slot: Partial<CompiledSimulationSlot> = {
-    id: "slot:a",
-    nodeId: "node:a",
-    sourceStorageSlotGroupId: "buffer",
-    sourceSlotId: "slot_1",
-  };
-
-  return {
-    ordering: {
-      deviceOrder: ["device:a"],
-    },
-    devices: {
-      "device:a": device,
-    },
-    nodes: {
-      "node:a": node,
-    },
-    slots: {
-      "slot:a": slot,
-    },
-  } as unknown as CompiledSimulationTopology;
-}
-
-function createState(
-  channelRecipes: Record<string, RuntimeDeviceRecipeState | null>,
-): SimulationMutableRuntimeState {
-  return {
-    persistent: {
-      devices: {
-        "device:a": {
-          block: true,
-          channelRecipes,
-        },
-      },
-      slots: {
-        "slot:a": {
-          itemType: "item_liquid_sewage",
-          count: 500,
-        },
-      },
-      shareAllTargetSlotIdBySourceSlotId: {},
-    },
-    transient: {
-      reservedAmountByStorageSlotId: {
-        "slot:a": 2,
-      },
-    },
-  } as unknown as SimulationMutableRuntimeState;
-}
-
-function createWaitingOutputRecipe(): RuntimeDeviceRecipeState {
-  return {
-    state: "waiting-output",
-  } as unknown as RuntimeDeviceRecipeState;
-}

@@ -263,7 +263,7 @@ it("原图识别成为只读基线，保存副本不覆盖原图，重建主机�
     expect(result.measuredOutputs).toEqual([{ itemId: "item_plant_moss_3", perMinute: 30 }]);
     expect(result.blueprint.entities).toEqual(blueprint.entities);
     const originalReport = parsePlannerTaskFile(planner.queries.exportTask(id), session.workspace.registry).checkpoint.blueprintBaseline!.report;
-    expect(parsePlannerTaskFile(planner.queries.exportTask(id), session.workspace.registry).checkpoint.blueprintBaseline?.report.engineKind).toBe("dense-v2");
+    expect(parsePlannerTaskFile(planner.queries.exportTask(id), session.workspace.registry).checkpoint.blueprintBaseline?.report.engineKind).toBe("factorio-dense");
     const rows = readonlyBoundary();
     expect(rows.length).toBeGreaterThan(0);
     await planner.actions.save(id);
@@ -652,7 +652,7 @@ it("四项权限随向导布局设置保存，开始后以只读汇总锁定，�
 //     expect(result.measuredOutputs).toEqual([{ itemId: "item_plant_moss_3", perMinute: 30 }]);
 //     expect(result.blueprint.entities).toEqual(blueprint.entities);
 //     const originalReport = parsePlannerTaskFile(planner.queries.exportTask(id), session.workspace.registry).checkpoint.blueprintBaseline!.report;
-//     expect(parsePlannerTaskFile(planner.queries.exportTask(id), session.workspace.registry).checkpoint.blueprintBaseline?.report.engineKind).toBe("dense-v2");
+//     expect(parsePlannerTaskFile(planner.queries.exportTask(id), session.workspace.registry).checkpoint.blueprintBaseline?.report.engineKind).toBe("factorio-dense");
 //     const rows = readonlyBoundary();
 //     expect(rows.length).toBeGreaterThan(0);
 //     await planner.actions.save(id);

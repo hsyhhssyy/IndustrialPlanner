@@ -6201,7 +6201,7 @@
         "updatedAt": "2026-11-02T17:56:09.901Z"
       },
       "engine": {
-        "kind": "dense-v2",
+        "kind": "factorio-dense",
         "ticksPerSecond": 2
       },
       "scene": {

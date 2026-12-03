@@ -52,7 +52,7 @@ async function openSession(run: (context: {
   });
   await editor.internalDocuments.ready();
   const simulation = createSimulationHost(workspace, {
-    engineKind: hostOptions.engineKind ?? "dense-v2", workerMode: "runtime", initialDenseTickRate: 2,
+    engineKind: hostOptions.engineKind ?? "factorio-dense", workerMode: "runtime", initialFactorioDenseTickRate: 2,
     prepareSimulationDocument: hostOptions.applyExternal === false ? undefined : prepared.controller.getSimulationInput,
   });
   workspace.simulation = simulation;
@@ -117,7 +117,7 @@ describe("只读供料经过真实 Dense 拓扑", () => {
     });
   });
 
-  it.each([true, false])("Legacy 单基地准入后应用通用外接场景（%s）", async applyExternal => {
+  it.each([true, false])("Factorio 单基地准入后应用通用外接场景（%s）", async applyExternal => {
     await openSession(async ({ simulation, editor, input }) => {
       const source = Object.values(input.entities).find(entity => entity.definitionId === "cheat_infinite_liquid"
         && entity.position.x === 2 && entity.position.y === 1)!;
@@ -131,7 +131,7 @@ describe("只读供料经过真实 Dense 拓扑", () => {
         expect(simulation.queries.getDeviceRuntimeStatus(source.id)).toBeNull();
         expect(stock(simulation, "furnace", water)).toBe(0);
       }
-    }, false, undefined, undefined, undefined, { engineKind: "legacy", applyExternal });
+    }, false, undefined, undefined, undefined, { engineKind: "factorio-dense", applyExternal });
   });
 
   it("独立运行从同一公开场景接入真实外供，原图保持无外供", async () => {
@@ -146,10 +146,10 @@ describe("只读供料经过真实 Dense 拓扑", () => {
       state: createWorkspaceState(), registry, editor: null, app: null, render: null,
       simulation: null, audio: null, sync: null, blueprintPlanner: null,
     };
-    const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime" });
+    const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime" });
     try {
       const run = (useExternal: boolean) => simulation.actions.runBlueprint({
-        blueprint, engine: { kind: "dense-v2", ticksPerSecond: 2 },
+        blueprint, engine: { kind: "factorio-dense", ticksPerSecond: 2 },
         scene: {
           externalEntities: useExternal ? externalEntities : [],
           externalSlotLinks: useExternal ? externalSlotLinks : [], initialSlots: [], powerMode: "infinite",

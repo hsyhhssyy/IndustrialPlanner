@@ -70,7 +70,7 @@ describe("人工设备约束", () => {
     const original = structuredClone(current.manualLayout!.placements);
     const workspace: WorkspaceContract = { state: createWorkspaceState(), registry, app: null, editor: null, render: null,
       simulation: null, sync: null, audio: null, blueprintPlanner: null };
-    const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+    const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
     try {
       for (const height of [14, 13]) {
         const candidate = await createPlannerCandidate(registry, current, 0, () => {}, () => {},
@@ -143,7 +143,7 @@ describe("人工设备约束", () => {
     expect(input.manualLayout!.placements).toEqual(current.manualLayout.placements);
     const workspace: WorkspaceContract = { state: createWorkspaceState(), registry, app: null, editor: null, render: null,
       simulation: null, sync: null, audio: null, blueprintPlanner: null };
-    const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+    const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
     try {
       const report = await simulation.actions.runBlueprint(candidate.execution);
       expect(report.status).toBe("completed");
@@ -409,7 +409,7 @@ describe("人工设备约束", () => {
       current.manualLayout.placements[1]!, registry.queries.findEntityDefinition(power.definitionId)!, candidate.manualTransform!).position);
     const workspace: WorkspaceContract = { state: createWorkspaceState(), registry, app: null, editor: null, render: null,
       simulation: null, sync: null, audio: null, blueprintPlanner: null };
-    const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+    const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
     try {
       const report = await simulation.actions.runBlueprint(candidate.execution);
       expect(report.status).toBe("completed");
@@ -724,7 +724,7 @@ it("实际狭长产线从已生成外框锁定底边及双侧，再生成候选�
   expect(restorePlannerSeed(registry, current, candidate.seed!).network.manualTransform).toEqual(candidate.manualTransform);
   const workspace: WorkspaceContract = { state: createWorkspaceState(), registry, app: null, editor: null, render: null,
     simulation: null, sync: null, audio: null, blueprintPlanner: null };
-  const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+  const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
   try {
     const report = await simulation.actions.runBlueprint(candidate.execution);
     expect(report.status).toBe("completed");

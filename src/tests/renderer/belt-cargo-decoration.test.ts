@@ -1,6 +1,10 @@
 import { createRenderTestScene } from "@/tests/helpers/render-test-scene";
 import { createSimulationHost } from "@/simulation/simulation-host";
-import { loadBlueprintFromFile, createWorldDocumentFromBlueprint } from "@/tests/simulation/blueprint-test-helpers";
+import {
+  createWorldDocumentFromBlueprint,
+  loadBlueprintFromFile,
+  resolveFirstTickNumberAtSimulationMilliseconds,
+} from "@/tests/simulation/blueprint-test-helpers";
 const cleanups: Array<() => void> = [];
 afterEach(() => { for (const dispose of cleanups.splice(0).reverse()) dispose(); vi.restoreAllMocks(); });
 // AI-REMOVED 2026-11-12:
@@ -288,9 +292,9 @@ describe("createBeltCargoDecoration", () => {
 //         },
 //       }],
 //     })
-const ctx = await createContext({ getTexture: vi.fn().mockResolvedValue({ id: "unused" }), fixture: "cargo-01", tick: 11, nowMs: 1000 });
+    const ctx = await createContext({ getTexture: vi.fn().mockResolvedValue({ id: "unused" }), fixture: "cargo-01", simulationPhaseMs: 500, nowMs: 1000 });
 
-    decoration.sync(ctx as never)
+    syncCargoFrame(decoration, ctx)
     const cargoRoot = resolveCargoRoot(decoration, 0)
     const authorityX = cargoRoot.x
 
@@ -355,9 +359,9 @@ const ctx = await createContext({ getTexture: vi.fn().mockResolvedValue({ id: "u
 // Human Review: Required
 // Original code:
 // const ctx = createContext({ getTexture })
-const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-02", tick: 21 });
+    const ctx = await createContext({ getTexture, fixture: "cargo-02", simulationPhaseMs: 1_000 });
 
-    decoration.sync(ctx as never)
+    syncCargoFrame(decoration, ctx)
     decoration.sync(ctx as never)
 
     expect(getTexture).toHaveBeenCalledTimes(2)
@@ -488,7 +492,7 @@ const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-02", t
 // Human Review: Required
 // Original code:
 // const ctx = createContext({ getTexture, simplifiedDeviceIcons: true })
-const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-03", tick: 21, simplifiedDeviceIcons: true });
+    const ctx = await createContext({ getTexture, fixture: "cargo-03", simulationPhaseMs: 1_000, simplifiedDeviceIcons: true });
 // AI-REMOVED 2026-11-12:
 // Reason: 旧 Workspace 与手写 Simulation 查询不属于有效场景输入。
 // Trigger: REQ-048 SceneViewInput 迁移。
@@ -504,7 +508,7 @@ const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-03", t
 //     }).renderHost.workspace.app.state.settings
 //
     const settings = ctx.scene.app.internalState.settings;
-    decoration.sync(ctx as never)
+    syncCargoFrame(decoration, ctx)
     expect(getTexture).not.toHaveBeenCalledWith("belt-cargo-box")
     const box = resolveCargoRoot(decoration, 0)
     const boxSprite = box.children[0] as { texture: unknown; width: number }
@@ -555,9 +559,9 @@ const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-03", t
 //         },
 //       ],
 //     })
-const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-04", tick: 11 });
+    const ctx = await createContext({ getTexture, fixture: "cargo-04", simulationPhaseMs: 500 });
 
-    decoration.sync(ctx as never)
+    syncCargoFrame(decoration, ctx)
 
     expect(decoration.container.visible).toBe(true)
     expect(resolveCargoViewRoots(decoration)).toHaveLength(2)
@@ -600,9 +604,9 @@ const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-04", t
 //         getTexture,
 //         beltShape: testCase.beltShape,
 //       })
-const ctx = await createContext({ getTexture: getTexture, fixture: `cargo-05-${testCase.beltShape}`, tick: 21 });
+      const ctx = await createContext({ getTexture, fixture: `cargo-05-${testCase.beltShape}`, simulationPhaseMs: 1_000 });
 
-      decoration.sync(ctx as never)
+      syncCargoFrame(decoration, ctx)
 
       const cargoRoot = resolveCargoRoot(decoration, 0)
       expect(cargoRoot.x).toBeCloseTo(testCase.expected.x)
@@ -666,9 +670,9 @@ const ctx = await createContext({ getTexture: getTexture, fixture: `cargo-05-${t
 //         },
 //       }],
 //     })
-const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-06", tick: 0 });
+    const ctx = await createContext({ getTexture, fixture: "cargo-06", simulationPhaseMs: "initial" });
 
-    decoration.sync(ctx as never)
+    syncCargoFrame(decoration, ctx)
 
     const cargoRoot = resolveCargoRoot(decoration, 0)
     expect(cargoRoot.x).toBeCloseTo(50)
@@ -710,9 +714,9 @@ const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-06", t
 //         },
 //       }],
 //     })
-const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-07", tick: 21 });
+    const ctx = await createContext({ getTexture, fixture: "cargo-07", simulationPhaseMs: 2_000 });
 
-    decoration.sync(ctx as never)
+    syncCargoFrame(decoration, ctx)
 
     const cargoRoot = resolveCargoRoot(decoration, 0)
     expect(cargoRoot.x).toBeCloseTo(150)
@@ -736,9 +740,9 @@ const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-07", t
 //       getTexture,
 //       entries: [],
 //     })
-const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-08", tick: 11 });
+    const ctx = await createContext({ getTexture, fixture: "cargo-08", simulationPhaseMs: 500 });
 
-    decoration.sync(ctx as never)
+    syncCargoFrame(decoration, ctx)
 
     expect(decoration.container.visible).toBe(false)
     expect(getTexture).not.toHaveBeenCalled()
@@ -769,9 +773,9 @@ const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-08", t
 //         progress: 0.95,
 //       }],
 //     })
-const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-09", tick: 39, nowMs: 1000 });
+    const ctx = await createContext({ getTexture, fixture: "cargo-09", simulationPhaseMs: 1_900, nowMs: 1000 });
 
-    decoration.sync(ctx as never)
+    syncCargoFrame(decoration, ctx)
 
     const cargoViewRoot = resolveCargoViewRoot(decoration, 0)
     const cargoRoot = resolveCargoRoot(decoration, 0)
@@ -824,9 +828,9 @@ const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-09", t
 //         runtimeStatus: createEmptyBeltRuntimeStatus(),
 //       }],
 //     })
-const emptyFrame = await createContext({ getTexture: getTexture, fixture: "cargo-10", tick: 20, nowMs: 1200 });
+    const emptyFrame = await createContext({ getTexture, fixture: "cargo-10", simulationPhaseMs: 1_000, nowMs: 1200 });
 
-    decoration.sync(emptyFrame as never)
+    syncCargoFrame(decoration, emptyFrame)
 
     expect(decoration.container.visible).toBe(false)
 
@@ -855,9 +859,9 @@ const emptyFrame = await createContext({ getTexture: getTexture, fixture: "cargo
 //         progress: 0.05,
 //       }],
 //     })
-const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-11", tick: 3 });
+    const ctx = await createContext({ getTexture, fixture: "cargo-11", simulationPhaseMs: 100 });
 
-    decoration.sync(ctx as never)
+    syncCargoFrame(decoration, ctx)
 
     const cargoViewRoot = resolveCargoViewRoot(decoration, 0)
     const cargoRoot = resolveCargoRoot(decoration, 0)
@@ -908,9 +912,9 @@ const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-11", t
 //         progress: 1,
 //       }],
 //     })
-const connectedFrame = await createContext({ getTexture: getTexture, fixture: "cargo-12", tick: 41 });
+    const connectedFrame = await createContext({ getTexture, fixture: "cargo-12", simulationPhaseMs: 2_000 });
 
-    decoration.sync(connectedFrame as never)
+    syncCargoFrame(decoration, connectedFrame)
     const connectedMask = resolveRenderedMaskSource(connectedFrame)
     expect(connectedMask.drawCommands[1]).toMatchObject({
       points: [150, 50, 170, 50, 170, 150, 150, 150],
@@ -935,9 +939,9 @@ const connectedFrame = await createContext({ getTexture: getTexture, fixture: "c
 //         progress: 1,
 //       }],
 //     })
-const disconnectedFrame = await createContext({ getTexture: getTexture, fixture: "cargo-13", tick: 41 });
+    const disconnectedFrame = await createContext({ getTexture, fixture: "cargo-13", simulationPhaseMs: 2_000 });
 
-    decoration.sync(disconnectedFrame as never)
+    syncCargoFrame(decoration, disconnectedFrame)
     const disconnectedMask = resolveRenderedMaskSource(disconnectedFrame)
     expect(disconnectedMask.drawCommands[2]).toMatchObject({
       points: [150, 50, 175, 50, 175, 150, 150, 150],
@@ -969,9 +973,9 @@ const disconnectedFrame = await createContext({ getTexture: getTexture, fixture:
 //         progress: 0,
 //       }],
 //     })
-const connectedFrame = await createContext({ getTexture: getTexture, fixture: "cargo-14", tick: 1 });
+    const connectedFrame = await createContext({ getTexture, fixture: "cargo-14", simulationPhaseMs: 0 });
 
-    decoration.sync(connectedFrame as never)
+    syncCargoFrame(decoration, connectedFrame)
     const connectedMask = resolveRenderedMaskSource(connectedFrame)
     expect(connectedMask.drawCommands[2]).toMatchObject({
       points: [30, 50, 50, 50, 50, 150, 30, 150],
@@ -996,9 +1000,9 @@ const connectedFrame = await createContext({ getTexture: getTexture, fixture: "c
 //         progress: 0,
 //       }],
 //     })
-const disconnectedFrame = await createContext({ getTexture: getTexture, fixture: "cargo-15", tick: 1 });
+    const disconnectedFrame = await createContext({ getTexture, fixture: "cargo-15", simulationPhaseMs: 0 });
 
-    decoration.sync(disconnectedFrame as never)
+    syncCargoFrame(decoration, disconnectedFrame)
     const disconnectedMask = resolveRenderedMaskSource(disconnectedFrame)
     expect(disconnectedMask.drawCommands[2]).toMatchObject({
       points: [25, 50, 50, 50, 50, 150, 25, 150],
@@ -1039,9 +1043,9 @@ const disconnectedFrame = await createContext({ getTexture: getTexture, fixture:
 //         progress: 0.95,
 //       }],
 //     })
-const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-16", tick: 39 });
+    const ctx = await createContext({ getTexture, fixture: "cargo-16", simulationPhaseMs: 1_900 });
 
-    decoration.sync(ctx as never)
+    syncCargoFrame(decoration, ctx)
 
     const cargoViewRoot = resolveCargoViewRoot(decoration, 0)
     expect(cargoViewRoot.mask).toBe(null)
@@ -1078,9 +1082,9 @@ const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-16", t
 //       getTexture,
 //       extraEntities: getBlueprintEntityArray(loadBlueprintFromFile("src/tests/fixtures/blueprints/collections/renderer/belt-cargo-decoration/scene-02-variant-1.schema7.json")),
 //     })
-const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-17", tick: 21 });
+    const ctx = await createContext({ getTexture, fixture: "cargo-17", simulationPhaseMs: 1_000 });
 
-    decoration.sync(ctx as never)
+    syncCargoFrame(decoration, ctx)
 
     const render = (ctx as unknown as {
       renderHost: {
@@ -1133,9 +1137,9 @@ const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-17", t
 //       getTexture,
 //       documentSnapshot,
 //     })
-const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-18", tick: 21 });
+    const ctx = await createContext({ getTexture, fixture: "cargo-18", simulationPhaseMs: 1_000 });
 
-    decoration.sync(ctx as never)
+    syncCargoFrame(decoration, ctx)
     const render = (ctx as unknown as {
       renderHost: {
         app: {
@@ -1177,9 +1181,9 @@ const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-18", t
 //         progress: 0.95,
 //       }],
 //     })
-const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-19", tick: 39, simplifiedDeviceIcons: true, nowMs: 1000 });
+    const ctx = await createContext({ getTexture, fixture: "cargo-19", simulationPhaseMs: 1_900, simplifiedDeviceIcons: true, nowMs: 1000 });
 
-    decoration.sync(ctx as never)
+    syncCargoFrame(decoration, ctx)
 
     const cargoViewRoot = resolveCargoViewRoot(decoration, 0)
     expect(decoration.container.visible).toBe(true)
@@ -1404,12 +1408,10 @@ const ctx = await createContext({ getTexture: getTexture, fixture: "cargo-19", t
 //     nowMs: options.nowMs ?? 1000,
 //   }
 // }
-// 2026-11-12：真实 Legacy 快照在 tick 1 开始、每 tick 推进 0.05 秒，运输 desiredSeconds=2。
-// 几何断言沿用原进度，布景按 tick=1+40×progress 推进；初始输入／产物用例保持独立。
 async function createContext(options: {
   getTexture: (key: string) => Promise<unknown>;
   fixture: string;
-  tick: number;
+  simulationPhaseMs: number | "initial";
   simplifiedDeviceIcons?: boolean;
   nowMs?: number;
 }) {
@@ -1422,9 +1424,21 @@ async function createContext(options: {
   cleanups.push(simulation.dispose);
   await simulation.actions.start();
   expect(simulation.state.runningState).toBe("start");
-  expect((await simulation.internalActions.syncToTick(options.tick)).status).toBe("ready");
+  const standardTickRate = simulation.queries.getDocumentRuntimeStatus()?.standardTickRate;
+  if (standardTickRate === undefined) {
+    throw new Error("Expected a running simulation clock.");
+  }
+
+  const tickDurationMs = 1_000 / standardTickRate;
+  const phaseMs = options.simulationPhaseMs === "initial" ? 0 : options.simulationPhaseMs;
+  const tickPhaseMs = Math.floor(phaseMs / tickDurationMs) * tickDurationMs;
+  const tickNumber = options.simulationPhaseMs === "initial"
+    ? 0
+    : resolveFirstTickNumberAtSimulationMilliseconds(standardTickRate, tickPhaseMs);
+  expect((await simulation.internalActions.syncToTick(tickNumber)).status).toBe("ready");
   return {
     scene, simulation,
+    renderOffsetMs: (phaseMs - tickPhaseMs) / simulation.state.simulationSpeed,
     viewportState: { width: 200, height: 200, resolution: 1, centerX: 0.5, centerY: 0.5, gridCellPixelSize: 100 },
     viewportBounds: { left: 0, top: 0, width: 200, height: 200 },
     renderHost: {
@@ -1441,6 +1455,18 @@ async function createContext(options: {
     },
     nowMs: options.nowMs ?? 1000,
   };
+}
+
+function syncCargoFrame(
+  decoration: ReturnType<typeof createBeltCargoDecoration>,
+  context: Awaited<ReturnType<typeof createContext>>,
+): void {
+  decoration.sync(context as never)
+  if (context.renderOffsetMs > 0) {
+    // 先让 Renderer 观察真实帧，再沿其播放时轴推进到 tick 间的几何位置。
+    context.nowMs += context.renderOffsetMs
+    decoration.sync(context as never)
+  }
 }
 
 

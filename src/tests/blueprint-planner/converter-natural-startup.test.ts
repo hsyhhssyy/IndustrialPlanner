@@ -13,7 +13,7 @@ import { createPlannerCandidate } from "@/blueprint-planner/candidate";
 import { restorePlannerSeed } from "@/blueprint-planner/search-seed";
 import { meetsOperatingLimits, meetsProductionTargets } from "@/blueprint-planner/verification";
 import { BlueprintExecutionClient } from "@/simulation/blueprint";
-import { createDenseBlueprintEngine } from "@/simulation/dense/blueprint-engine";
+import { executeFactorioDenseBlueprint } from "@/simulation/factorio-dense/blueprint-execution";
 import natural from "./fixtures/converter-natural-startup.json";
 
 describe.each(["generated", "recognized"] as const)("外接直管供料（%s）", boundaryKind => {
@@ -98,7 +98,7 @@ describe("内生来源自动启动", () => {
   });
   it("真实生成蓝图在零启动库存、无定时补料的 Dense 场景中自动启动并达产", async () => {
     const registry = createRegistryContract(), request = structuredClone(natural) as BlueprintPlannerRequest;
-    const executor = new BlueprintExecutionClient(registry, "dense-v2", "runtime", options => createDenseBlueprintEngine(registry, options), 2);
+    const executor = new BlueprintExecutionClient(registry, "runtime", { "factorio-dense": executeFactorioDenseBlueprint }, 2);
     try {
       const candidate = await createPlannerCandidate(registry, request, 0, () => undefined, () => undefined, { maxEvaluations: 50_000 });
       expect(candidate.execution.scene.scheduledSlots).toEqual([]);

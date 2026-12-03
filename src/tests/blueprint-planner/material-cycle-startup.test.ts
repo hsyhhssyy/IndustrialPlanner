@@ -11,7 +11,7 @@ import { capturePlannerSeed, restorePlannerSeed } from "@/blueprint-planner/sear
 import { createPlannerCandidate } from "@/blueprint-planner/candidate";
 import { meetsOperatingLimits, meetsProductionTargets } from "@/blueprint-planner/verification";
 import { BlueprintExecutionClient } from "@/simulation/blueprint";
-import { createDenseBlueprintEngine } from "@/simulation/dense/blueprint-engine";
+import { executeFactorioDenseBlueprint } from "@/simulation/factorio-dense/blueprint-execution";
 import type { PlannerWire } from "@/blueprint-planner/model";
 import copper from "./fixtures/material-cycle-startup.json";
 import plant from "./fixtures/plant-preload.json";
@@ -168,7 +168,7 @@ describe("普通物料循环启动", () => {
     const request = { ...base, options: { ...base.options, plantStartup: mode } };
     const candidate = await createPlannerCandidate(registry, request, 0, () => undefined, () => undefined,
       { maxEvaluations: 50_000, outline: { width: 36, height: 36 } });
-    const executor = new BlueprintExecutionClient(registry, "dense-v2", "runtime", options => createDenseBlueprintEngine(registry, options), 2);
+    const executor = new BlueprintExecutionClient(registry, "runtime", { "factorio-dense": executeFactorioDenseBlueprint }, 2);
     try {
       expect(candidate.execution.scene.scheduledSlots).toEqual([]);
       expect(candidate.execution.scene.externalEntities.some(entity => Object.values(entity.config).includes("item_copper_enr"))).toBe(false);

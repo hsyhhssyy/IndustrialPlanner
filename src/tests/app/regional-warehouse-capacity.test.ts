@@ -85,7 +85,7 @@ describe("地区仓库上限的应用层行为", () => {
       initialDocument: createWorldDocumentFromBlueprint(blueprint),
     });
     const host = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
+      engineKind: "factorio-dense",
       workerMode: "runtime",
       getRegionalResourceSettings: (tag) => app.regionalSettings.getRegionResources(tag),
     });

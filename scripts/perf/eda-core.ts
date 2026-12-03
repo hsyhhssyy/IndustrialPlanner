@@ -33,7 +33,7 @@ export async function runEdaCoreSample(scenario: EdaPerfScenario): Promise<PerfS
   };
   const started = performance.now();
   const result = await runPlannerBatch(request, {
-    engineKind: "dense-v2",
+    engineKind: "factorio-dense",
     attempts: scenario.attempts,
     localEvaluations: scenario.localEvaluations,
     startVariant: scenario.startVariant,

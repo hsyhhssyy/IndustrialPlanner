@@ -114,7 +114,7 @@ describe("只读演示为缺启动料的植物闭环代选", () => {
     const editor = createEditorTestHost(workspace, { persistence: "memory", initialDocument: document });
     await editor.internalDocuments.ready();
     const simulation = createSimulationHost(workspace, {
-      engineKind: "dense-v2", workerMode: "runtime", initialDenseTickRate: 2,
+      engineKind: "factorio-dense", workerMode: "runtime", initialFactorioDenseTickRate: 2,
       prepareSimulationDocument: prepared.controller.getSimulationInput,
     });
     workspace.simulation = simulation;

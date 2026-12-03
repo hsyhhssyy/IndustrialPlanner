@@ -157,7 +157,7 @@ function handleDarkPipeTargetTap(
   }
   if (document.baseId === state.sourceBaseId) {
     if (!state.candidateEntityIds.includes(targetEntityId)) return { status: "handled" as const };
-  } else if (!canvas.workbench.state.settings.regionalMultiBaseEnabled || canvas.workbench.workspace.simulation?.engineKind !== "dense-v2") {
+  } else if (!canvas.workbench.state.settings.regionalMultiBaseEnabled || canvas.workbench.workspace.simulation?.engineKind !== "factorio-dense") {
     return { status: "handled" as const };
   }
 

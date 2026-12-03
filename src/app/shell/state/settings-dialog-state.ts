@@ -952,26 +952,6 @@ export const WORKBENCH_SETTINGS_GROUPS: readonly WorkbenchSettingsGroupDefinitio
       //       },
 
       // AI-REMOVED 2026-09-26:
-      // Reason: 旧选项表示启用 Dense，调试选项现表示启用 Legacy。
-      // Trigger: 用户要求默认 Dense，并将旧版求解器开关移到调试分组。
-      // Evidence: 本分组的设置会受实验性总开关禁用和归零，语义不符。
-      // Replacement: 下方 debug 分组的 debug-legacy-simulation-engine。
-      // Risk: 原本启用 Dense 的用户升级后使用默认 Dense。
-      // Human Review: Required
-      //
-      // Original code:
-      // {
-      //   id: "experimental-dense-simulation-engine",
-      //   kind: "switch",
-      //   labelKey: "settingsField.experimental-dense-simulation-engine",
-      //   descriptionKey: "settingsField.experimental-dense-simulation-engineDescription",
-      //   defaultValue: false,
-      //   editableWhen: {
-      //     settingId: "other-experimental-features",
-      //     equals: true,
-      //   },
-      // },
-      // AI-REMOVED 2026-09-26:
       // Reason: 设备动画与音效已移入常规显示设置，不再受实验总开关控制或重置。
       // Trigger: 用户要求将两项移入“显示与性能”。
       // Evidence: 实验分组统一决定准入与默认值重置，运行时直接读取现有设置字段。
@@ -1068,14 +1048,6 @@ export const WORKBENCH_SETTINGS_GROUPS: readonly WorkbenchSettingsGroupDefinitio
         labelKey: "settingsField.other-debug-mode",
         descriptionKey: "settingsField.other-debug-modeDescription",
         defaultValue: false,
-      },
-      {
-        id: "debug-legacy-simulation-engine",
-        kind: "switch",
-        labelKey: "settingsField.debug-legacy-simulation-engine",
-        descriptionKey: "settingsField.debug-legacy-simulation-engineDescription",
-        defaultValue: false,
-        editableWhen: { settingId: "other-debug-mode", equals: true },
       },
       {
         id: "debug-simulation-worker-detailed-report",

@@ -119,7 +119,7 @@ it("灼铜取货口联合消桥、保持分流产率，验收中断可交付原�
       supplyAudit: { operatingLimits: [], bufferedAdmissions: 0, splitterCount: 1 },
       execution: {
         blueprint,
-        engine: { kind: "dense-v2", ticksPerSecond: 2 },
+        engine: { kind: "factorio-dense", ticksPerSecond: 2 },
         scene: {
           externalEntities: boundary.fixtures(4),
           externalSlotLinks: [],

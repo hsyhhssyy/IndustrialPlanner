@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createRegistryContract } from "@/registry";
 import { compileSimulationTopology } from "@/simulation/topology";
-import { DenseSimulationKernel } from "@/simulation/dense/dense-simulation-kernel";
-import { compileDenseTopologyLayout } from "@/simulation/dense/dense-topology";
+import { FactorioDenseSimulationKernel } from "@/simulation/factorio-dense/factorio-dense-simulation-kernel";
+import { compileFactorioDenseTopologyLayout } from "@/simulation/factorio-dense/factorio-dense-topology";
 import { createWorldDocumentFromBlueprint, loadBlueprintFromFile } from "./blueprint-test-helpers";
 
 function createScenario(rate: 2 | 4, order: string) {
@@ -10,8 +10,8 @@ function createScenario(rate: 2 | 4, order: string) {
   const document = createWorldDocumentFromBlueprint(loadBlueprintFromFile(`src/tests/fixtures/blueprints/simulation/dense-irrigation/${order}.schema7.json`));
   const topology = compileSimulationTopology({ document, registry, simulationMode: "single-base", standardTickRate: rate, poweredEntityIds: new Set(document.entityOrder) });
   expect(topology.diagnostics.filter(entry => entry.severity === "error")).toEqual([]);
-  const layout = compileDenseTopologyLayout(topology, registry);
-  const kernel = new DenseSimulationKernel(topology, layout, registry);
+  const layout = compileFactorioDenseTopologyLayout(topology, registry);
+  const kernel = new FactorioDenseSimulationKernel(topology, layout, registry);
   const sprinkler = layout.dictionary.deviceIds.findIndex(id => topology.devices[id]!.sourceEntityId === "sprinkler");
   const plot = layout.dictionary.deviceIds.findIndex(id => topology.devices[id]!.sourceEntityId === "plot");
   const slot = layout.dictionary.slotIds.findIndex(id => topology.nodes[topology.slots[id]!.nodeId]!.deviceId === layout.dictionary.deviceIds[sprinkler]);
@@ -183,7 +183,7 @@ describe("Dense 灌溉恢复和环境组合", () => {
     const scene = createScenario(4, "sprinkler-first");
     const start = prepareThreeSecondsBeforeWatering(scene, 4);
     scene.kernel.advanceToTick(start + 13 * 4);
-    const restored = new DenseSimulationKernel(scene.topology, scene.layout, scene.registry);
+    const restored = new FactorioDenseSimulationKernel(scene.topology, scene.layout, scene.registry);
     restored.restoreCheckpoint(scene.kernel.createCheckpoint());
     restored.switchStandardTickRate(2);
     restored.advanceToTick(1836 * 2 + 1);

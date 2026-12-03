@@ -15,7 +15,7 @@
 // import type { PlannerSearchSeed } from "@/blueprint-planner/search-seed";
 // import { meetsOperatingLimits, meetsProductionTargets } from "@/blueprint-planner/verification";
 // import { BlueprintExecutionClient } from "@/simulation/blueprint";
-// import { createDenseBlueprintEngine } from "@/simulation/dense/blueprint-engine";
+// import { createFactorioDenseBlueprintEngine } from "@/simulation/factorio-dense/blueprint-engine";
 // import { saveSuccessfulPlanning } from "@/scripts/eda/artifacts";
 // import fixture from "./fixtures/power-reroute-seed.json";
 //
@@ -34,7 +34,7 @@
 //   expect(candidate.search.powerReroutes).toBeGreaterThan(0);
 //   expect(candidate.search.summary?.rejections.power).toBeGreaterThan(0);
 //   expect(candidate.metrics.area).toBe(500);
-//   const executor = new BlueprintExecutionClient(registry, "dense-v2", "runtime", options => createDenseBlueprintEngine(registry, options), 2);
+//   const executor = new BlueprintExecutionClient(registry, "factorio-dense", "runtime", options => createFactorioDenseBlueprintEngine(registry, options), 2);
 //   try {
 //     const report = await executor.run(candidate.execution);
 //     expect(meetsProductionTargets(request, report)).toBe(true);
