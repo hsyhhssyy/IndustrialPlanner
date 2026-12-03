@@ -6,7 +6,7 @@ import { act } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createAppTestHost } from "@/tests/helpers/app-test-workspace";
+import { createAppTestHost as createUntrackedAppTestHost } from "@/tests/helpers/app-test-workspace";
 import { AYU_DARK_THEME, AYU_LIGHT_THEME } from "@/app/theme";
 import type { GestureEvent } from "@/app/input/gesture/adapter";
 import {
@@ -15,6 +15,7 @@ import {
 import { USER_SETTINGS_DIALOG_LOCAL_STORAGE_KEY } from "@/app/shell/state/settings-dialog-state";
 import {
   APP_SETTINGS_LOCAL_STORAGE_KEY,
+  waitForModuleBalancingSave,
   WORKBENCH_STATE_LOCAL_STORAGE_KEY,
 } from "@/app/state/storage-hook";
 import {
@@ -50,6 +51,13 @@ import { createSceneAttachmentReference, resolvePeriodicRangeRegions } from "@/a
 import { loadPeriodicRangeConversionFixture } from "@/tests/simulation/periodic-range-conversion-fixture";
 
 const placementEditors = new Set<ReturnType<typeof createEditorTestHost>>();
+const appHosts = new Set<ReturnType<typeof createUntrackedAppTestHost>>();
+
+function createAppTestHost(...args: Parameters<typeof createUntrackedAppTestHost>) {
+  const host = createUntrackedAppTestHost(...args);
+  appHosts.add(host);
+  return host;
+}
 
 async function createPlacementWorkspace(): Promise<WorkspaceContract> {
   const workspace = createWorkspace();
@@ -573,29 +581,57 @@ describe("WorkbenchApp", () => {
   });
 
   afterEach(async () => {
-    act(() => {
-      root.unmount();
-    });
-
-    vi.useRealTimers();
+    const errors: unknown[] = [];
     try {
+      try {
+        act(() => {
+          root.unmount();
+        });
+      } catch (error) {
+        errors.push(error);
+      }
+      vi.useRealTimers();
+      // 先停止迟到的加载与保存订阅，再用本用例的 IndexedDB 排空已入队的保存。
+      for (const host of appHosts) {
+        try {
+          host.dispose();
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+      const appCleanup = await Promise.allSettled(Array.from(appHosts, waitForModuleBalancingSave));
+      for (const result of appCleanup) {
+        if (result.status === "rejected") errors.push(result.reason);
+      }
+
       for (const editor of placementEditors) {
-        await editor.internalHistory.flush();
-        await editor.internalDocuments.flush();
-        await editor.internalDocuments.settleMaintenance();
+        try {
+          await editor.internalHistory.flush();
+          await editor.internalDocuments.flush();
+          await editor.internalDocuments.settleMaintenance();
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+      for (const editor of placementEditors) {
+        try {
+          editor.dispose();
+        } catch (error) {
+          errors.push(error);
+        }
       }
     } finally {
-      for (const editor of placementEditors) editor.dispose();
+      appHosts.clear();
       placementEditors.clear();
+      container.remove();
+      localStorage.clear();
+      document.documentElement.removeAttribute("data-app-theme");
+      document.documentElement.removeAttribute("style");
+      vi.unstubAllGlobals();
+      document.body.classList.remove("is-resizing-left-dock");
+      document.body.classList.remove("is-resizing-toolbox-bottom-dock");
     }
-
-    container.remove();
-    localStorage.clear();
-    document.documentElement.removeAttribute("data-app-theme");
-    document.documentElement.removeAttribute("style");
-    vi.unstubAllGlobals();
-    document.body.classList.remove("is-resizing-left-dock");
-    document.body.classList.remove("is-resizing-toolbox-bottom-dock");
+    if (errors.length > 0) throw new AggregateError(errors, "Workbench test cleanup failed");
   });
 
   it("applies persisted left dock width to the shell style", () => {
