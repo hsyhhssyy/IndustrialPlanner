@@ -475,7 +475,7 @@ it("13×13 冷输入交付边界锁定的刚体设备、原回流线路并达产
   for (const cell of returnLine!.cells) expect(beltCells).toContainEqual(cell);
   const session = new PlannerBatchSession();
   try {
-    const report = await session.simulation.actions.runBlueprint({ ...candidate.execution, engine: { kind: "dense-v2", ticksPerSecond: 2 } });
+    const report = await session.simulation.actions.runBlueprint({ ...candidate.execution, engine: { kind: "factorio-dense", ticksPerSecond: 2 } });
     expect(report.status).toBe("completed");
     expect(meetsProductionTargets(request, report)).toBe(true);
   } finally { await session.dispose(); }

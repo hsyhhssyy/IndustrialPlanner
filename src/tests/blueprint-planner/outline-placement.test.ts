@@ -102,7 +102,7 @@ it("面粉在 3×14 外框内从冷启动交付满宽储存箱、真实刚体和
     assertManualEntities(registry, request, blueprint.entityOrder.map(id => blueprint.entities[id]!), candidate.manualTransform);
     assertPlannerCandidateBounds(registry, candidate);
     assertPlannerWarehousePorts(registry, request, candidate);
-    expect(report.engineKind).toBe("dense-v2");
+    expect(report.engineKind).toBe("factorio-dense");
     for (const itemId of ["item_plant_sp_1", "item_Ingredient_flour_1"]) {
       expect(report.analysis?.transfers.some(transfer => transfer.itemId === itemId && transfer.totalAmount > 0)).toBe(true);
     }
