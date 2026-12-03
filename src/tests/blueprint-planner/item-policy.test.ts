@@ -116,7 +116,7 @@ it("目标物品保持输出，无销毁配方的剩余按指定去向输出", a
 
 it("混合物流设施通过真实 Worker 布线和 Dense 2 tick/s 产量验收", async () => {
   const { runPlannerBatch } = await import("@/scripts/eda/planner-runner");
-  const result = await runPlannerBatch(input(), { engineKind: "dense-v2", attempts: 1, localEvaluations: 5_000 });
+  const result = await runPlannerBatch(input(), { engineKind: "factorio-dense", attempts: 1, localEvaluations: 5_000 });
   expect(result.successes).toBe(1);
   expect(result.records[0]!.constraints).toEqual({ placementErrors: [], excessiveOperatingInputs: [] });
   expect(result.records[0]!.itemPolicies).toEqual(input().options.itemPolicies);

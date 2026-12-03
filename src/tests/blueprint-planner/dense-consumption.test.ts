@@ -3,7 +3,7 @@
 import { expect, it } from "vitest";
 import { createRegistryContract } from "@/registry";
 import { compileSimulationTopology } from "@/simulation/topology/compiler";
-import { createDenseBlueprintEngine } from "@/simulation/dense/blueprint-engine";
+import { createFactorioDenseBlueprintEngine } from "@/simulation/factorio-dense/blueprint-engine";
 import { createWorldDocumentFromBlueprint, loadBlueprintFromFile } from "../simulation/blueprint-test-helpers";
 
 it("Dense 2 TPS：五个运行消耗通道同时消耗库存，不能被普通配方去重规则串行化", () => {
@@ -12,7 +12,7 @@ it("Dense 2 TPS：五个运行消耗通道同时消耗库存，不能被普通�
   const document = createWorldDocumentFromBlueprint(blueprint);
   const topology = compileSimulationTopology({ document, registry, simulationMode: "single-base",
     standardTickRate: 2, poweredEntityIds: new Set(document.entityOrder) });
-  const engine = createDenseBlueprintEngine(registry, { topology, powerMode: "infinite",
+  const engine = createFactorioDenseBlueprintEngine(registry, { topology, powerMode: "infinite",
     initialSlots: [{ entityId: "vaporizer", storageGroupId: "consume_buffer", slotId: "consume_slot",
       itemType: "item_gas_xiranite", count: 5, ignoreStock: false }] });
   try {

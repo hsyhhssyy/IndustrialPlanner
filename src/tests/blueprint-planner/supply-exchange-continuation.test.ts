@@ -104,7 +104,7 @@ it("两个实际物流割分别换配，尾额暂停序列化后继续并通过 
 
   const workspace = { state: createWorkspaceState(), registry, app: null, editor: null, render: null, sync: null,
     audio: null, simulation: null, blueprintPlanner: null };
-  const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+  const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
   try {
     const report = await simulation.actions.runBlueprint(result.execution);
     expect(report.status).toBe("completed");

@@ -81,11 +81,11 @@ import { createModuleBalancingSyncSources } from "@/app/module-balancing-sync-so
 // Evidence: Dense / Legacy Host 的 start 已拥有引擎能力与会话生命周期边界。
 // Replacement: 双引擎 start 方法读取 workspace.app.state.settings.regionalMultiBaseEnabled。
 // Risk: Low；AppSettings 继续由 MobX 驱动静态 UI，运行会话不再被设置热切换。
+// AI-CORRECTION 2026-12-03：由地区宿主选择 Factorio 引擎，每次启动时读取区域会话设置。
 // Human Review: Required
 //
 // Original code:
 // import { regionalSimulationUiState } from "@/app/state/regional-simulation-ui-state";
-import { captureSimulationEngineLaunchPreference } from "@/app/shell/state/simulation-engine-launch-preference";
 import { USER_SETTINGS_DIALOG_LOCAL_STORAGE_KEY } from "@/app/shell/state/settings-dialog-state";
 import { readFromLocalStorage } from "@/shared/storage/browser-storage";
 import { createSyncHost } from "@/sync";
@@ -259,7 +259,6 @@ async function mountWorkbench(
   migrationVersion: string,
   pageSignal: AbortSignal,
 ) {
-  const simulationEngineLaunchPreference = captureSimulationEngineLaunchPreference();
   const workspace : WorkspaceContract = {
     state: createWorkspaceState(),
     registry,
@@ -361,6 +360,8 @@ async function mountWorkbench(
     readSpace: () => resolveEditorSceneSpace(editorHost.services, editorHost.document.getSnapshot()),
   });
   retainMainScene(() => viewPersistence?.dispose());
+  await editorHost.internalDocuments.ready();
+  mainSceneAbort.signal.throwIfAborted();
   // AI-REMOVED 2026-11-12:
   // Reason: 清理边界必须先于任何异步主机初始化建立。
   // Trigger: REQ-048 A5 初始化失败与中途关闭。
@@ -414,7 +415,6 @@ async function mountWorkbench(
   workspace.render = renderHost;
   retainMainScene(() => renderHost.destroy());
   const simulationHost = createSimulationHost(workspace, {
-    engineKind: simulationEngineLaunchPreference.activeDenseEnabled ? "dense-v2" : "legacy",
     getPerfEnabled: () => appHost.internalState.settings.debugMode,
     getDebugDataEnabled: () => appHost.internalState.settings.debugMode
       && appHost.internalState.settings.debugSimulationWorkerDetailedReport,
@@ -428,6 +428,7 @@ async function mountWorkbench(
   // Trigger: REQ-038 出口文档权威。
   // Evidence: D01～D11 契约及 Editor 文档集合已接入。
   // Replacement: src/simulation/dense/dense-regional-document.ts。
+  // AI-CORRECTION 2026-12-03：实现已更名为 src/simulation/factorio-dense/factorio-dense-regional-document.ts。
   // Risk: 旧关系迁移、后台删除与仿真启动须回归。
   // Human Review: Required
   // Original code:
@@ -542,7 +543,7 @@ async function mountWorkbench(
   retainMainScene(reaction(
     () => JSON.stringify(appHost.internalState.settings.selectedActivityIds),
     () => {
-      if (simulationHost.internalState.hasStarted) {
+      if (simulationHost.state.runningState !== "stop") {
         void simulationHost.internalActions.refreshFromCurrentDocument();
       }
     },
@@ -550,10 +551,7 @@ async function mountWorkbench(
 
   reactRoot.render(
     <React.StrictMode>
-      <WorkbenchApp
-        appHost={appHost}
-        simulationEngineLaunchPreference={simulationEngineLaunchPreference}
-      />
+      <WorkbenchApp appHost={appHost} />
       <DataMigrationOverlay />
     </React.StrictMode>,
   );
@@ -733,15 +731,14 @@ async function startBlueprintEmbed(): Promise<void> {
       document: editor.document.getSnapshot(), registry, options, activeActivityIds, href: window.location.href,
     });
     simulation = createSimulationHost(workspace, {
-      engineKind: "dense-v2",
-      initialDenseTickRate: options.warmupSeconds > 0 ? 2 : 4,
+      initialFactorioDenseTickRate: options.warmupSeconds > 0 ? 2 : 4,
       getRegionalResourceSettings: region => app.regionalSettings.getRegionResources(region),
       getActiveActivityIds: () => activeActivityIds,
       prepareSimulationDocument: supplySession.prepareSimulationDocument,
     });
     const simulationHost = simulation;
     releases.push(() => simulationHost.dispose());
-    if (options.warmupSeconds > 0) {
+    if (options.warmupSeconds > 0 && simulation.engineKind !== null) {
       await showProgress({ stage: "warmup", seconds: options.warmupSeconds });
       abort.signal.throwIfAborted();
       await simulation.actions.start();

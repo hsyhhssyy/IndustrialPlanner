@@ -54,7 +54,7 @@ describe("EDA 固定生产方案", () => {
       state: createWorkspaceState(), registry: createRegistryContract(),
       app: null, editor: null, render: null, simulation: null, sync: null, audio: null, blueprintPlanner: null,
     };
-    const host = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+    const host = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
     try {
       const deadline = performance.now() + 90_000;
       const candidate = await createPlannerCandidate(workspace.registry, request, variant,
@@ -138,7 +138,7 @@ describe("EDA 固定生产方案", () => {
         }
       }
       await saveSuccessfulPlanning(workspace.registry, `${request.plan.name}-${request.options.plantStartup}-${variant}`,
-        candidate.execution.blueprint, request, { variant, engineKind: "dense-v2", ticksPerSecond: 2, metrics: candidate.metrics, report });
+        candidate.execution.blueprint, request, { variant, engineKind: "factorio-dense", ticksPerSecond: 2, metrics: candidate.metrics, report });
     } finally { host.dispose(); }
   }, 360_000);
 });

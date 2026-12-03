@@ -12,8 +12,7 @@ import type { PlannerSearchStatistics } from "@/blueprint-planner/search-types";
 import type { BlueprintPlannerRequest } from "@/domain/blueprint-planner";
 import type { WorldEntity } from "@/domain/document/world-document";
 import type { SimulationBlueprintRunRequest } from "@/domain/simulation/types/simulation-blueprint-types";
-import { executeBlueprint } from "@/simulation/blueprint";
-import { createDenseBlueprintEngine } from "@/simulation/dense/blueprint-engine";
+import { executeFactorioDenseBlueprint } from "@/simulation/factorio-dense/blueprint-execution";
 import fixture from "./fixtures/shared-terminal-crossings.json";
 
 const registry = createRegistryContract();
@@ -55,7 +54,7 @@ it.each(fixture.valid)("正交端点共格可连通并保持物品隔离：$kind
     // 仿真使用保存的版本化完整场景；生成的物流设备必须与该场景一致，避免只验证旧蓝图。
     expect(Object.fromEntries(router.entities.map(entity => [entity.id, entity]))).toEqual(Object.fromEntries(
       Object.entries(execution.blueprint.entities).filter(([id]) => !entities.some(entity => entity.id === id))));
-    const dense = await executeBlueprint(registry, "dense-v2", execution, options => createDenseBlueprintEngine(registry, options), undefined, 2);
+    const dense = await executeFactorioDenseBlueprint(registry, execution, undefined, 2);
     expect(dense.status).toBe("completed");
     expect(dense.probes.map(probe => ({ id: probe.id, amount: probe.amount }))).toEqual([
       { id: "0/0", amount: 1 }, { id: "0/1", amount: 0 }, { id: "1/0", amount: 0 }, { id: "1/1", amount: 1 },
@@ -166,8 +165,8 @@ it.each(fixture.invalid)("同轴端点争格仍拒绝：$kind / turn=$turn", asy
 // // import type { BlueprintPlannerRequest } from "@/domain/blueprint-planner";
 // // import type { WorldEntity } from "@/domain/document/world-document";
 // // import type { SimulationBlueprintRunRequest } from "@/domain/simulation/types/simulation-blueprint-types";
-// // import { executeBlueprint } from "@/simulation/blueprint";
-// // import { createDenseBlueprintEngine } from "@/simulation/dense/blueprint-engine";
+// // import { executeFactorioDenseBlueprint } from "@/simulation/factorio-dense/blueprint-execution";
+// // import { createFactorioDenseBlueprintEngine } from "@/simulation/factorio-dense/blueprint-engine";
 // // import fixture from "./fixtures/shared-terminal-crossings.json";
 // //
 // // const registry = createRegistryContract();
@@ -209,7 +208,7 @@ it.each(fixture.invalid)("同轴端点争格仍拒绝：$kind / turn=$turn", asy
 // //     // 仿真使用保存的版本化完整场景；生成的物流设备必须与该场景一致，避免只验证旧蓝图。
 // //     expect(Object.fromEntries(router.entities.map(entity => [entity.id, entity]))).toEqual(Object.fromEntries(
 // //       Object.entries(execution.blueprint.entities).filter(([id]) => !entities.some(entity => entity.id === id))));
-// //     const dense = await executeBlueprint(registry, "dense-v2", execution, options => createDenseBlueprintEngine(registry, options), undefined, 2);
+// //     const dense = await executeFactorioDenseBlueprint(registry, execution, undefined, 2);
 // //     expect(dense.status).toBe("completed");
 // //     expect(dense.probes.map(probe => ({ id: probe.id, amount: probe.amount }))).toEqual([
 // //       { id: "0/0", amount: 1 }, { id: "0/1", amount: 0 }, { id: "1/0", amount: 0 }, { id: "1/1", amount: 1 },

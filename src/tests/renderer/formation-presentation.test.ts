@@ -42,7 +42,7 @@ it("阵列分母随所显示阵型的布局变化，分子只计当前有效供�
   ));
   const scene = createRenderTestScene({ document });
   scene.workspace.editor = scene.editor;
-  const simulation = createSimulationHost(scene.workspace, { workerMode: "runtime" });
+  const simulation = createSimulationHost(scene.workspace, { workerMode: "runtime", engineKind: "factorio-dense" });
   const input = { ...scene.input, simulation };
   const formation = new FormationPresentation();
   const sample = (nowMs: number, version = 1) => formation.sample(input, version, simulation.queries.getDocumentRuntimeStatus(), nowMs)
@@ -84,7 +84,7 @@ it("阵列分母随所显示阵型的布局变化，分子只计当前有效供�
 it("分影炉按实际有效供阵显示等级，换到高倍速时完整播放已开始的结算闪烁", async () => {
   const scene = createDualProjectionScene();
   scene.workspace.editor = scene.editor;
-  const simulation = createSimulationHost(scene.workspace, { workerMode: "runtime" });
+  const simulation = createSimulationHost(scene.workspace, { workerMode: "runtime", engineKind: "factorio-dense" });
   const input = { ...scene.input, simulation };
   const formation = new FormationPresentation(undefined, () => 1);
   const sample = (nowMs: number) => formation.sample(input, 1, simulation.queries.getDocumentRuntimeStatus(), nowMs);
@@ -153,7 +153,7 @@ it("分影炉按实际有效供阵显示等级，换到高倍速时完整播放�
 it("结算闪烁开播后降速，尚未到达的同一个世界结算不再开播", async () => {
   const scene = createDualProjectionScene();
   scene.workspace.editor = scene.editor;
-  const simulation = createSimulationHost(scene.workspace, { workerMode: "runtime" });
+  const simulation = createSimulationHost(scene.workspace, { workerMode: "runtime", engineKind: "factorio-dense" });
   const input = { ...scene.input, simulation };
   const formation = new FormationPresentation(undefined, () => 1);
   const offsetAt = (nowMs: number) => formation.sample(input, 1, simulation.queries.getDocumentRuntimeStatus(), nowMs)
@@ -197,7 +197,7 @@ it("结算闪烁开播后降速，尚未到达的同一个世界结算不再开�
 it("仿真稳定落后于名义倍速时让真实结算对齐闪烁中点，并维持两秒播放时长", async () => {
   const scene = createDualProjectionScene();
   scene.workspace.editor = scene.editor;
-  const simulation = createSimulationHost(scene.workspace, { workerMode: "runtime" });
+  const simulation = createSimulationHost(scene.workspace, { workerMode: "runtime", engineKind: "factorio-dense" });
   const input = { ...scene.input, simulation };
   const formation = new FormationPresentation(undefined, () => 1);
   const sample = (nowMs: number) => formation.sample(input, 1, simulation.queries.getDocumentRuntimeStatus(), nowMs)

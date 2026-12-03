@@ -403,7 +403,7 @@ describe("CanvasPanel", () => {
       isSeeking: false,
     };
     workspace.simulation = {
-      engineKind: "legacy",
+      engineKind: "factorio-dense",
       state: {
       runningState: "start",
       simulationMode: "single-base",

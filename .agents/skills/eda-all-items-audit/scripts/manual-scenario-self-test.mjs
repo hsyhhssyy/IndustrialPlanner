@@ -43,7 +43,7 @@ export async function manualScenarioSelfTest() {
           for (const [count, area] of id === stalledId ? before ? [] : [[1000, 60]] : [[1000, 60], [2000, 50]]) {
             task.checkpoint.evaluations = count;
             task.checkpoint.result = { blueprint, metrics: { area, width: area, height: 1 }, measuredOutputs: [{ itemId: "item_test", perMinute: 30 }] };
-            task.checkpoint.best = { candidate: { seed: { network: { nodes: [] } } }, report: { engineKind: "dense-v2" } };
+            task.checkpoint.best = { candidate: { seed: { network: { nodes: [] } } }, report: { engineKind: "factorio-dense" } };
             Object.assign(task.progress, { evaluatedProposals: count, bestArea: area, validatedCandidateCount: task.progress.validatedCandidateCount + 1 });
             task.progress.areaHistory.push({ evaluatedProposals: count, bestArea: area });
             globalThis.window.__edaAuditAccepted(task);

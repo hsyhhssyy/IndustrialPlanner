@@ -37,7 +37,7 @@
 //   expect(meetsProductionTargets(request, report)).toBe(true);
 //   expect(meetsOperatingLimits(baseline.supplyAudit, report)).toBe(true);
 //   await saveSuccessfulPlanning(session.workspace.registry, "repeated-continuation-baseline", baseline.execution.blueprint,
-//     request, { report, metrics: baseline.metrics, search: baseline.search, engine: "dense-v2", ticksPerSecond: 2 });
+//     request, { report, metrics: baseline.metrics, search: baseline.search, engine: "factorio-dense", ticksPerSecond: 2 });
 // }, 60_000);
 //
 // afterAll(async () => { await session.dispose(); });

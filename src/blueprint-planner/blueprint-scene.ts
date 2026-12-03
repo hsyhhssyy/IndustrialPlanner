@@ -19,6 +19,7 @@ import { createPlainNode } from "./placement";
 
 import { configureSource } from "./terminals";
 import { stashSubmissionProbe } from "./stash-submission";
+import { resolvePlannerVerificationEngine } from "./verification";
 import { excludeDisconnectedBlueprintPipes } from "./blueprint-disconnections";
 
 /** 夹具只作用于独立场景；供料只补用户声明的边界，绝不补贴内部生产。 */
@@ -144,7 +145,8 @@ export function blueprintRecognitionScene(registry: RegistryContract, input: Blu
       return !allowsPlannerOverlap(registry, definition, other) && areGridRectsIntersecting(rect, resolveEntityGridRect({ entity, definition: other }));
     })) throw new Error(`边界 ${fixture.id} 没有足够空间接入仿真条件。`);
   }
-  return { blueprint, scene, engine: { kind: "dense-v2", ticksPerSecond: 2 }, probes: [
+  const engine = resolvePlannerVerificationEngine(registry, blueprint.baseId);
+  return { blueprint, scene, ...(engine ? { engine } : {}), probes: [
     ...[...sinks].map(([itemId, entityIds]) => ({ id: itemId, itemId, entityIds, direction: "input" as const })),
     ...[...sources].map(([itemId, entityIds]) => ({ id: `input:${itemId}`, itemId, entityIds, direction: "output" as const })),
     ...input.boundaries.filter(boundary => boundary.kind === "facility" && boundary.direction === "output"

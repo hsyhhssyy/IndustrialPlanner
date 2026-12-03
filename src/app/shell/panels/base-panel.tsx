@@ -222,7 +222,7 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
   // const simulation = appHost.workspace.simulation;
   // AI-CORRECTION 2026-09-20: ST2-RQ-035 后静态 UI 读取 AppSettings 投影；RegionalSettingsController 仅保存同步资产原值。
   const multiBaseEnabled = appHost.state.settings.regionalMultiBaseEnabled;
-  const regionalMultiBaseSupported = appHost.workspace.simulation?.engineKind === "dense-v2";
+  const regionalMultiBaseSupported = appHost.workspace.simulation?.engineKind === "factorio-dense";
   const currentUnknownEntityProblems = useMemo<RegionalUnknownEntityProblem[]>(() => {
     if (currentDocument === null) return [];
     return collectUnknownWorldEntityDefinitionIssues({
@@ -654,7 +654,7 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
             </label>
             <RegionalMultiBaseHelp
               compactLayout={appHost.state.screenProfile.deviceClass === "mobile"}
-              legacyUnsupported={!regionalMultiBaseSupported}
+              unavailable={!regionalMultiBaseSupported}
               onCloseTutorial={() => setRegionalHelpTutorialVisible(false)}
               t={t}
               tutorialVisible={regionalHelpTutorialVisible}
@@ -861,13 +861,13 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
 
 function RegionalMultiBaseHelp({
   compactLayout,
-  legacyUnsupported,
+  unavailable,
   onCloseTutorial,
   t,
   tutorialVisible,
 }: {
   compactLayout: boolean;
-  legacyUnsupported: boolean;
+  unavailable: boolean;
   onCloseTutorial: () => void;
   t: AppHost["actions"]["translate"];
   tutorialVisible: boolean;
@@ -887,7 +887,7 @@ function RegionalMultiBaseHelp({
   const title = t("basePanel.runAllBasesHelp");
 
   useEffect(() => {
-    if (legacyUnsupported || !tooltipVisible || tooltipHtml !== null || tooltipLoadFailed) return;
+    if (unavailable || !tooltipVisible || tooltipHtml !== null || tooltipLoadFailed) return;
 
     let cancelled = false;
     void fetchHelpMarkdownHtml(REGIONAL_MULTI_BASE_HELP_PATH, {
@@ -905,7 +905,7 @@ function RegionalMultiBaseHelp({
     return () => {
       cancelled = true;
     };
-  }, [legacyUnsupported, tooltipHtml, tooltipLoadFailed, tooltipVisible]);
+  }, [unavailable, tooltipHtml, tooltipLoadFailed, tooltipVisible]);
 
   useEffect(() => {
     if (!tooltipVisible) return;
@@ -997,8 +997,8 @@ function RegionalMultiBaseHelp({
               ...tooltipPosition,
             }}
           >
-            {legacyUnsupported ? (
-              <p>{t("basePanel.runAllBasesLegacyUnsupported")}</p>
+            {unavailable ? (
+              <p>{t("basePanel.runAllBasesUnavailable")}</p>
             ) : tooltipLoadFailed ? (
               <p>{t("basePanel.runAllBasesHelpLoadFailed")}</p>
             ) : tooltipHtml === null ? (

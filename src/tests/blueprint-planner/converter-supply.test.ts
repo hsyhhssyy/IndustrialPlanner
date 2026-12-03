@@ -15,7 +15,7 @@ import { createPlannerCandidate } from "@/blueprint-planner/candidate";
 import { plannerAttemptStrategy } from "@/blueprint-planner/strategy-schedule";
 import { meetsOperatingLimits, meetsProductionTargets } from "@/blueprint-planner/verification";
 import { BlueprintExecutionClient } from "@/simulation/blueprint";
-import { createDenseBlueprintEngine } from "@/simulation/dense/blueprint-engine";
+import { executeFactorioDenseBlueprint } from "@/simulation/factorio-dense/blueprint-execution";
 import { saveSuccessfulPlanning } from "@/scripts/eda/artifacts";
 import { blueprintRecognitionScene } from "@/blueprint-planner/blueprint-scene";
 import { identifyBlueprintNetwork } from "@/blueprint-planner/blueprint-network";
@@ -163,7 +163,7 @@ describe("五机真实启动传播", () => {
     { mode: "tank" as const, variant: 15, roots: 2 },
   ])("$mode / $variant：Dense 2 TPS 保持 120/min 且启动库存不持续下降", async ({ mode, variant, roots }) => {
     const registry = createRegistryContract(), request = fiveMachines(mode), started = performance.now();
-    const executor = new BlueprintExecutionClient(registry, "dense-v2", "runtime", options => createDenseBlueprintEngine(registry, options), 2);
+    const executor = new BlueprintExecutionClient(registry, "runtime", { "factorio-dense": executeFactorioDenseBlueprint }, 2);
     try {
       const candidate = await createPlannerCandidate(registry, request, variant, () => undefined, () => undefined,
         { strategy: "baseline", outline: { width: 40, height: 44 }, maxEvaluations: 50_000,
@@ -175,7 +175,7 @@ describe("五机真实启动传播", () => {
       expect(candidate.execution.scene.scheduledSlots).toHaveLength(mode === "manual" ? roots : 0);
       expect(candidate.supplyAudit.startupStorage).toHaveLength(mode === "tank" ? roots : 0);
       const report = await executor.run({ ...candidate.execution, observationSeconds: 600, maxWallTimeMs: 30_000 });
-      expect(report.engineKind).toBe("dense-v2");
+      expect(report.engineKind).toBe("factorio-dense");
       if (!meetsProductionTargets(request, report) || !meetsOperatingLimits(candidate.supplyAudit, report)) {
         const directory = ".temp/playwright-test/req051-fixed-base/converter-diagnostics";
         await mkdir(directory, { recursive: true });
@@ -201,7 +201,7 @@ describe("五机真实启动传播", () => {
 describe("原图供气重建与冷态识别", () => {
   it("储罐原图在固定识别窗口内达到 120/min，识别不改变原图与外供边界", async () => {
     const registry = createRegistryContract();
-    const executor = new BlueprintExecutionClient(registry, "dense-v2", "runtime", options => createDenseBlueprintEngine(registry, options), 2);
+    const executor = new BlueprintExecutionClient(registry, "runtime", { "factorio-dense": executeFactorioDenseBlueprint }, 2);
     try {
       const input = structuredClone(identifiedBaseline) as BlueprintPlannerBlueprintInput;
       const before = structuredClone(input);
@@ -209,7 +209,7 @@ describe("原图供气重建与冷态识别", () => {
       expect(execution.warmupSeconds).toBe(360);
       expect(execution.observationSeconds).toBe(600);
       const report = await executor.run(execution);
-      expect(report.engineKind).toBe("dense-v2");
+      expect(report.engineKind).toBe("factorio-dense");
       expect(report.probes.find(probe => probe.id === "item_gas_xiranite")?.perMinute).toBe(120);
       expect(report.probes.find(probe => probe.id === "input:item_xiranite_powder")?.perMinute).toBe(150);
       const identified = identifyBlueprintNetwork(registry, input, fiveMachines("tank").options, execution, report);
@@ -221,7 +221,7 @@ describe("原图供气重建与冷态识别", () => {
 
   it("按原图识别尺寸重建储罐供气，保持五台主体、配方、产率与种子恢复", async () => {
     const registry = createRegistryContract();
-    const executor = new BlueprintExecutionClient(registry, "dense-v2", "runtime", options => createDenseBlueprintEngine(registry, options), 2);
+    const executor = new BlueprintExecutionClient(registry, "runtime", { "factorio-dense": executeFactorioDenseBlueprint }, 2);
     try {
       const input = structuredClone(identifiedBaseline) as BlueprintPlannerBlueprintInput;
       const execution = blueprintRecognitionScene(registry, input);
@@ -262,7 +262,7 @@ describe("原图供气重建与冷态识别", () => {
 
   it("独立冷态原图无需储罐，一次向启动根补料 5 单位后达到净产率且不修改原图", async () => {
     const registry = createRegistryContract();
-    const executor = new BlueprintExecutionClient(registry, "dense-v2", "runtime", options => createDenseBlueprintEngine(registry, options), 2);
+    const executor = new BlueprintExecutionClient(registry, "runtime", { "factorio-dense": executeFactorioDenseBlueprint }, 2);
     try {
       const input: BlueprintPlannerBlueprintInput = {
         blueprint: loadBlueprintFromFile("src/tests/fixtures/blueprints/blueprint-planner/converter-startup/manual-gas.schema7.json"),
@@ -287,7 +287,7 @@ describe("原图供气重建与冷态识别", () => {
       expect(startup.patch).toEqual({ entityId: "eda-device-0", storageGroupId: "consume_buffer", slotId: "consume_slot",
         itemType: "item_gas_xiranite", count: 5, ignoreStock: false });
       const report = await executor.run(manual);
-      expect(report.engineKind).toBe("dense-v2");
+      expect(report.engineKind).toBe("factorio-dense");
       expect(report.probes.find(probe => probe.id === "item_gas_xiranite")?.perMinute).toBe(24);
       expect(report.probes.find(probe => probe.id === "input:item_xiranite_powder")?.perMinute).toBe(30);
       expect(() => identifyBlueprintNetwork(registry, input, { ...(gas as BlueprintPlannerRequest).options, converterStartup: "manual" }, manual, report)).not.toThrow();

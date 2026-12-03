@@ -10,15 +10,7 @@
     "scene-01": [
       {
         "parameters": {
-          "engineKind": "legacy"
-        },
-        "file": "scene-01-topology-add-legacy-4b6fffb4.schema7.json",
-        "blueprintId": "req-076-topology-add-legacy",
-        "version": "fixture-v1"
-      },
-      {
-        "parameters": {
-          "engineKind": "dense-v2"
+          "engineKind": "factorio-dense"
         },
         "file": "scene-01-topology-add-dense-v2-6795f3c6.schema7.json",
         "blueprintId": "req-076-topology-add-dense-v2",
@@ -28,15 +20,7 @@
     "scene-02": [
       {
         "parameters": {
-          "engineKind": "legacy"
-        },
-        "file": "scene-02-topology-local-reset-legacy-e4d06974.schema7.json",
-        "blueprintId": "req-076-topology-local-reset-legacy",
-        "version": "fixture-v1"
-      },
-      {
-        "parameters": {
-          "engineKind": "dense-v2"
+          "engineKind": "factorio-dense"
         },
         "file": "scene-02-topology-local-reset-dense-v2-0382d199.schema7.json",
         "blueprintId": "req-076-topology-local-reset-dense-v2",
@@ -46,15 +30,7 @@
     "scene-03": [
       {
         "parameters": {
-          "engineKind": "legacy"
-        },
-        "file": "scene-03-topology-reservation-legacy-3e673a2a.schema7.json",
-        "blueprintId": "req-076-topology-reservation-legacy",
-        "version": "fixture-v1"
-      },
-      {
-        "parameters": {
-          "engineKind": "dense-v2"
+          "engineKind": "factorio-dense"
         },
         "file": "scene-03-topology-reservation-dense-v2-e5e8b5f7.schema7.json",
         "blueprintId": "req-076-topology-reservation-dense-v2",

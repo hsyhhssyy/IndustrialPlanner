@@ -21,9 +21,9 @@ function setup(path = `${directory}gas-purifier.schema7.json`) {
   const registry = createRegistryContract();
   const workspace: WorkspaceContract = { state: createWorkspaceState(), registry,
     app: null, audio: null, editor: null, render: null, simulation: null, sync: null, blueprintPlanner: null };
-  const host = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+  const host = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
   const blueprint = loadBlueprintFromFile(path);
-  const request: SimulationBlueprintRunRequest = { blueprint, engine: { kind: "dense-v2", ticksPerSecond: 2 },
+  const request: SimulationBlueprintRunRequest = { blueprint, engine: { kind: "factorio-dense", ticksPerSecond: 2 },
     scene: { externalEntities: [], externalSlotLinks: [], initialSlots: [], powerMode: "infinite" },
     probes: [], warmupSeconds: 8, observationSeconds: 12, inventorySampleCount: 5, maxWallTimeMs: 10_000,
     activeActivityIds: [], collectAnalysis: true };

@@ -45,3 +45,41 @@ export function cloneCompactPlannerTask<T>(value: T, itemIds: readonly string[])
   };
   return structuredClone(normalize(value, "", 0)) as T;
 }
+
+/** 仅更新调用方持有的任务副本，用户蓝图和搜索种子内的配置保持原样。 */
+export function normalizePlannerTaskEngineKinds<T>(value: T): T {
+  type Candidate = { execution?: { engine?: { kind?: string } } };
+  type VerifiedCandidate = { candidate?: Candidate | null; report?: { engineKind?: string } };
+  const checkpoint = (value as { checkpoint?: {
+    best?: VerifiedCandidate;
+    blueprintBaseline?: VerifiedCandidate;
+    pendingCandidate?: Candidate | null;
+    parallel?: { shards?: readonly ({ pendingCandidate?: Candidate | null } | null)[] };
+  } } | null)?.checkpoint;
+  if (!checkpoint || typeof checkpoint !== "object") return value;
+  const normalizeCandidate = (candidate: Candidate | null | undefined) => {
+    const execution = candidate?.execution;
+    const engine = execution?.engine;
+    return candidate && engine?.kind === "dense-v2"
+      ? { ...candidate, execution: { ...execution, engine: { ...engine, kind: "factorio-dense" } } }
+      : candidate;
+  };
+  for (const key of ["best", "blueprintBaseline"] as const) {
+    const verified = checkpoint[key];
+    if (!verified) continue;
+    const candidate = normalizeCandidate(verified.candidate);
+    const report = verified.report?.engineKind === "dense-v2"
+      ? { ...verified.report, engineKind: "factorio-dense" } : verified.report;
+    if (candidate !== verified.candidate || report !== verified.report) {
+      checkpoint[key] = { ...verified, candidate, report };
+    }
+  }
+  const pendingCandidate = normalizeCandidate(checkpoint.pendingCandidate);
+  if (pendingCandidate !== checkpoint.pendingCandidate) checkpoint.pendingCandidate = pendingCandidate;
+  const shards = checkpoint.parallel?.shards;
+  if (Array.isArray(shards)) for (const shard of shards) {
+    const pendingCandidate = normalizeCandidate(shard?.pendingCandidate);
+    if (shard && pendingCandidate !== shard.pendingCandidate) shard.pendingCandidate = pendingCandidate;
+  }
+  return value;
+}

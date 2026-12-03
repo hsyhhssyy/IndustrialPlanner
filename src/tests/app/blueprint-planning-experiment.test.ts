@@ -17,7 +17,7 @@ afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); });
 
 it("蓝图实验开关统一控制预览入口、识别和优化任务，保留普通任务及持久化数据", async () => {
   const { app, workspace } = createAppTestWorkspace();
-  const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+  const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
   let planner = createBlueprintPlannerHost(workspace);
   const controller = app.blueprintPlannerDialog;
   const directory = "src/tests/fixtures/blueprints/blueprint-planner/blueprint-optimization/";
@@ -100,7 +100,7 @@ it("蓝图实验开关统一控制预览入口、识别和优化任务，保留�
 // Original code:
 // it("蓝图实验开关统一控制预览入口、识别和优化任务，保留普通任务及持久化数据", async () => {
 //   const { app, workspace } = createAppTestWorkspace();
-//   const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+//   const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
 //   let planner = createBlueprintPlannerHost(workspace);
 //   const controller = app.blueprintPlannerDialog;
 //   const directory = "src/tests/fixtures/blueprints/blueprint-planner/blueprint-optimization/";

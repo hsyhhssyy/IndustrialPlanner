@@ -183,7 +183,7 @@ for (const profile of profiles) {
           const h = window.__industrialPlannerAppHost;
           const { createSimulationHost } = await import('/src/simulation/simulation-host.ts');
           h.workspace.simulation.dispose();
-          createSimulationHost(h.workspace, { engineKind: 'dense-v2', blueprintDenseTickRate: 2 });
+          createSimulationHost(h.workspace, { engineKind: 'dense-v2', blueprintFactorioDenseTickRate: 2 });
           const p = h.workspace.blueprintPlanner;
           const configured = { ...input, options: { ...input.options, evaluationsPerRound: 100_000_000, concurrency: 1 } };
           const active = await p.actions.importTask(p.queries.exportDraft({ ...configured, plan: { ...input.plan, name: '运行任务' } }));
@@ -294,7 +294,7 @@ for (const profile of profiles) {
         await writeFile(resolve(success, "task.json"), JSON.stringify(file, null, 2));
         await writeFile(resolve(success, "input.json"), JSON.stringify(file.request, null, 2));
         await writeFile(resolve(success, "blueprint.json"), JSON.stringify(file.checkpoint.result.blueprint, null, 2));
-        await writeFile(resolve(success, "verification.json"), JSON.stringify({ verifiedBy: "BlueprintPlannerHost", engineKind: "dense-v2",
+        await writeFile(resolve(success, "verification.json"), JSON.stringify({ verifiedBy: "BlueprintPlannerHost", engineKind: "factorio-dense",
           tickRate: 2, elapsedMs: file.progress.elapsedMs, metrics: file.checkpoint.result.metrics }, null, 2));
       }
     }

@@ -302,7 +302,8 @@ describe("PipeFlowDecoration", () => {
     expect(arrowGraphics.visible).toBe(true)
     expect(arrowMask.visible).toBe(true)
     // 有流体时同样显示
-    expect((await ctx.simulation!.internalActions.syncToTick(10)).status).toBe("ready")
+    // 首个传输 tick 把源槽内的水送入管道组件，此时水尚未流入末端储液箱。
+    expect((await ctx.simulation!.internalActions.syncToTick(1)).status).toBe("ready")
     expect(ctx.simulation!.queries.getPipeFluidItemId("pipe-a")).toBe("item_liquid_water")
     decoration.sync(ctx as never)
     expect(decoration.container.visible).toBe(true)

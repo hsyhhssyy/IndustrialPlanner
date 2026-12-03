@@ -17,7 +17,7 @@ import { runBlueprintSimulation } from "./blueprint-runner";
 //   findSlotWithItem,
 //   getTick,
 // } from "./blueprint-test-helpers";
-import { findSlotWithItem, getTick } from "./blueprint-test-helpers";
+import { findSlotWithItem, getFirstTickAtSimulationMilliseconds } from "./blueprint-test-helpers";
 
 describe("REQ-076: fanout routing", () => {
   it("routes around blocked fan-out inputs instead of starving open downstream capacity", async () => {
@@ -64,7 +64,7 @@ describe("REQ-076: fanout routing", () => {
     const report = await runBlueprintSimulation({
       blueprint: loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/fanout-routing/scene-01-blocked-fanout-652e2252.schema7.json"),
       registry: createRegistryContract(),
-      maxTickNumber: 150,
+      maxDurationSeconds: 7.5,
     });
 
     // 验证 topology 编译成功
@@ -82,12 +82,13 @@ describe("REQ-076: fanout routing", () => {
     expect(hasBlockedTransfer).toBe(false);
 
     // 物品应最终在 open-storage 中（splitter→belt-open 在 tick 81，belt-open→open-storage 在 tick 121）
-    const tick121 = getTick(report, 121);
-    expect(tick121.transfers.some((transfer) =>
+    // AI-CORRECTION 2026-12-03: 终点到货采样按 6000ms 相位定位，兼容 Factorio Dense 标准帧率。
+    const arrival = getFirstTickAtSimulationMilliseconds(report, 6_000);
+    expect(arrival.transfers.some((transfer) =>
       transfer.targetSlotId.includes("device:open-storage"),
     )).toBe(true);
 
-    expect(findSlotWithItem(report, 121, "open-storage", "item_iron_ore"))
+    expect(findSlotWithItem(report, arrival.tickNumber, "open-storage", "item_iron_ore"))
       .toMatchObject({
         storageGroupId: "storage_slot_1",
         itemType: "item_iron_ore",

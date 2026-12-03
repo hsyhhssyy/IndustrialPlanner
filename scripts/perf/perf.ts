@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { runEdaBrowserSample } from "./eda-browser";
 import { runEdaCoreSample } from "./eda-core";
 import { findEdaScenario } from "./eda-scenarios";
+import { requirePerformanceEngineKind } from "./sim-perf-engine";
 import { collectEnvironment, getGitCommit, hasUncommittedChanges } from "./environment";
 import { appendMarkdownRow, createRunDirectory, createRunId, formatNumber, readRun, summarize, writeRun } from "./report";
 import type { EdaPerfScenario, PerfGpuInfo, PerfRun, PerfSample, PerfSuite } from "./types";
@@ -33,7 +34,7 @@ interface CliOptions {
 function usage(): void {
   console.log([
     "用法：",
-    "  npm run perf -- sim [--engine dense-v2|legacy] [-n 10] [--affinity 0]",
+    "  npm run perf -- sim [--engine factorio-dense] [-n 10] [--affinity 0]",
     "  npm run perf -- eda --mode core --scenario cuprium-200k [-n 3] [--affinity 0]",
     "  npm run perf -- eda --mode browser --scenario cuprium-browser-200k [--url http://127.0.0.1:4176/] [--browser msedge] [-n 1]",
     "  npm run perf -- compare <baseline-run-dir> <current-run-dir>",
@@ -286,8 +287,7 @@ async function runSuite(suite: "sim" | "eda", options: CliOptions): Promise<void
     process.exit(1);
   }
   if (suite === "sim") {
-    const engine = options.engine ?? process.env.SIMULATION_TEST_ENGINE ?? null;
-    if (engine === null) throw new Error("sim 性能测试必须通过 --engine 或 SIMULATION_TEST_ENGINE 显式指定引擎。");
+    const engine = requirePerformanceEngineKind(options.engine ?? process.env.SIMULATION_TEST_ENGINE);
     const startedAt = new Date().toISOString();
     const runId = createRunId("sim", "xiranite-3600");
     const directory = createRunDirectory(runId);

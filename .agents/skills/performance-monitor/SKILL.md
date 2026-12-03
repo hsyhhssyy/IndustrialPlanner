@@ -11,11 +11,11 @@ description: 运行仿真或 EDA 算法性能基线、比较性能结果、定�
 - 运行 EDA core / GPU 场景时，读取 [EDA 性能流程](references/eda-workflow.md)。
 - 定位性能下降原因时，读取 [性能分析流程](references/investigation.md)。
 - 统一入口：
-  - `npm run perf -- sim --engine dense-v2 [-n 10]`
+  - `npm run perf -- sim --engine factorio-dense [-n 10]`
   - `npm run perf -- eda --mode core --scenario <id> [-n 3] [--affinity 0]`
   - `npm run perf -- eda --mode browser --scenario <id> [-n 1]`
   - `npm run perf -- compare <baseline-run> <current-run>`
-- 每次性能测试先核对应用当前默认引擎，再显式传给脚本；当前默认是 Dense（`dense-v2`）。结果和汇报必须标明实际引擎、suite、场景、affinity、GPU 状态；不同条件不得混作同一基线比较。
+- 每次性能测试先核对场景基地所属地区的默认引擎，再显式传给脚本。当前仿真基线场景使用 `factorio-dense`。结果和汇报必须标明实际引擎、suite、场景、affinity、GPU 状态；不同条件不得混作同一基线比较。
 - sim 结果写 `.temp/perf/sim.md`；EDA 结果写 `.temp/perf/eda.md`；原始样本和日志在 `.temp/perf/runs/<runId>/`。旧 `.temp/sim-perf.md` 仅作历史，不再作为新基线入口。
 
 ## 不能做什么

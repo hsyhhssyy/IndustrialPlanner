@@ -56,7 +56,7 @@ import { constructCompactLayout } from "./constructive-layout";
 import { capturePlannerSeed, restorePlannerSeed, plannerRequestKey, type PlannerSearchSeed } from "./search-seed";
 import { resolvePlannerAttempt } from "./search-portfolio";
 import { type PlannerOutline, PLANNER_MAX_SIDE, assertPlannerOutline, initialPlannerOutline, continuationOutline, fixedOutlineMinimum, positionedPlannerOutlines } from "./search-outline";
-import { assertPlannerCandidateBounds } from "./verification";
+import { assertPlannerCandidateBounds, resolvePlannerVerificationEngine } from "./verification";
 import { PlannerBoundary } from "./boundary";
 import { combinePlannerRouting, createPlannerDiagnostics, startPlannerRouting } from "./search-diagnostics";
 import type { PlannerSearchSession, PlannerSearchSessions } from "./search-sessions";
@@ -1245,11 +1245,12 @@ async function createPlannerAttempt(
       entities: Object.fromEntries(entities.map((entity) => [entity.id, entity])), slotLinks: network.slotLinks,
       description: `自动规划产线（EDA）\n目标：${targetDescription}\n范围：${width} × ${height}\n存取线：${({ straight: "直线", corner: "直角", "u-shaped": "U型" })[request.options.warehouseBus]}；${busSides.length ? `请在包围盒外${busSides.join("、")}侧自行放置` : "无需接入"}\n供电：外部供电，已布置供电桩${plantPreload || materialCycleStartupInputs(registry, network).length ? `\n固体循环启动处理：${cycleStartup}` : ""}`,
     });
+    const engine = resolvePlannerVerificationEngine(registry, blueprint.baseId);
     const result: PlannerCandidate = {
       metrics, connections, search: statistics, supplyAudit, seed, manualTransform: network.manualTransform,
       execution: {
         blueprint,
-        engine: { kind: "dense-v2", ticksPerSecond: 2 },
+        ...(engine ? { engine } : {}),
         scene: { externalEntities: fixtures, externalSlotLinks: [], initialSlots: network.initialSlots, scheduledSlots, powerMode: "infinite" },
         probes: [...request.plan.targets.map((flow) => ({
           id: flow.itemId, itemId: flow.itemId, direction: "input" as const,

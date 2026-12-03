@@ -244,7 +244,7 @@ test("EDA 草稿通过浏览器下载、文件导入及刷新恢复", async ({ b
 //         const host = window.__industrialPlannerAppHost;
 //         const {createSimulationHost} = await import('/src/simulation/simulation-host.ts');
 //         host.workspace.simulation.dispose();
-//         createSimulationHost(host.workspace, {engineKind:'dense-v2', blueprintDenseTickRate:2});
+//         createSimulationHost(host.workspace, {engineKind:'dense-v2', blueprintFactorioDenseTickRate:2});
 //         // AI-REMOVED 2026-10-14:
 //         // Reason: 自动规划产线（EDA）转为正式功能，不再保留实验性启用开关。
 //         // Trigger: 用户要求 EDA 默认可用且不再需要开启。

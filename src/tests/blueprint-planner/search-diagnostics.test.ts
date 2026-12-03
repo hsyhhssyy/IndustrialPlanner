@@ -68,7 +68,7 @@ it("真实 Worker 的诊断开关不改变提案轨迹；违例分项精确还�
 it("成功候选的阶段与拒绝次数可对账，并保存真实 Dense 2 TPS 验证蓝图", async () => {
   const report = await runPlannerBatch(structuredClone(nugget.request) as BlueprintPlannerRequest,
     { attempts: 1, localEvaluations: 50_000, width: 30, height: 40, startVariant: 0,
-      candidateSeconds: 120, verificationSeconds: 180, engineKind: "dense-v2", diagnostics: true });
+      candidateSeconds: 120, verificationSeconds: 180, engineKind: "factorio-dense", diagnostics: true });
   const record = report.records[0]!;
   expect(record.outcome).toBe("success");
   expect(record.artifactPath).toBeTruthy();
@@ -169,7 +169,7 @@ it("成功候选的阶段与拒绝次数可对账，并保存真实 Dense 2 TPS 
 // it("成功候选的阶段与拒绝次数可对账，并保存真实 Dense 2 TPS 验证蓝图", async () => {
 //   const report = await runPlannerBatch(structuredClone(nugget.request) as BlueprintPlannerRequest,
 //     { attempts: 1, localEvaluations: 50_000, width: 30, height: 40, startVariant: 0,
-//       candidateSeconds: 120, verificationSeconds: 180, engineKind: "dense-v2", diagnostics: true });
+//       candidateSeconds: 120, verificationSeconds: 180, engineKind: "factorio-dense", diagnostics: true });
 //   const record = report.records[0]!;
 //   expect(record.outcome).toBe("success");
 //   expect(record.artifactPath).toBeTruthy();

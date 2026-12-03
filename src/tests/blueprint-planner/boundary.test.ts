@@ -139,7 +139,7 @@ it.each(["compact-portfolio-1", "compact-portfolio-2", "compact-breadth-1"])("%s
 it.each(["straight", "corner", "u-shaped"] as const)("%s：混合仓库与外接传送带在真实 Worker 生成并达到 60/min，面积和导出均不含存取线", async warehouseBus => {
   const request = structuredClone(separator.request) as BlueprintPlannerRequest;
   Object.assign(request.options, { warehouseBus, itemPolicies: [{ itemId: "item_xiranite_powder", supply: "external" }] });
-  const result = await runPlannerBatch(request, { engineKind: "dense-v2", attempts: 3, localEvaluations: 30_000,
+  const result = await runPlannerBatch(request, { engineKind: "factorio-dense", attempts: 3, localEvaluations: 30_000,
     width: 16, height: 16, candidateSeconds: 45 });
   const success = result.records.find(record => record.outcome === "success");
   expect(success, result.records.map(record => record.error).join("\n")).toBeDefined();

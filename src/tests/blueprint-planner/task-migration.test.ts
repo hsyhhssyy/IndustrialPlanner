@@ -11,7 +11,7 @@ import { createWorkspaceState } from "@/domain/document/workspace-state";
 import { createRegistryContract } from "@/registry";
 import { createBlueprintPlannerHost } from "@/blueprint-planner/blueprint-planner-host";
 import { parsePlannerTaskFile, PLANNER_ALGORITHM_VERSION, type PlannerCheckpoint } from "@/blueprint-planner/task-checkpoint";
-import { restorePlannerTaskFile } from "@/blueprint-planner/task-migration";
+import { migrateTaskBlueprintSchemas, restorePlannerTaskFile } from "@/blueprint-planner/task-migration";
 import { plannerRequestKey } from "@/blueprint-planner/search-seed";
 // AI-REMOVED 2026-10-15:
 // Reason: 算法更新不再迁移搜索种子。
@@ -27,6 +27,27 @@ import { restorePlannerOutputRequest, resolveVerifiedPlannerOutputRequest } from
 // AI-CORRECTION 2026-10-29：恢复后的真实搜索按完整 X 领取；旧累计消费、新消费和未派发尾额分别验证。
 
 const taskFile = () => structuredClone(legacy.file) as unknown as BlueprintPlannerTaskFile & { request: BlueprintPlannerRequest; checkpoint: PlannerCheckpoint };
+
+it("历史执行引擎更名保留候选蓝图自定义配置与续算进度", () => {
+  const file = taskFile();
+  const best = file.checkpoint.best!;
+  const customEngine = { kind: "dense-v2", ticksPerSecond: 2 };
+  Object.assign(best.candidate.execution, { engine: { ...customEngine } });
+  Object.assign(best.report, { engineKind: "dense-v2" });
+  const blueprint = best.candidate.execution.blueprint;
+  const entityId = blueprint.entityOrder[0]!;
+  Object.assign(blueprint.entities[entityId]!.config, { engine: { ...customEngine } });
+  const original = structuredClone(file);
+
+  const migrated = migrateTaskBlueprintSchemas(file);
+  const normalized = (migrated.checkpoint as PlannerCheckpoint).best!;
+  expect(normalized.candidate.execution.engine).toEqual({ kind: "factorio-dense", ticksPerSecond: 2 });
+  expect(normalized.report.engineKind).toBe("factorio-dense");
+  expect(normalized.candidate.execution.blueprint.entities[entityId]!.config.engine).toEqual(customEngine);
+  expect(migrated.progress).toEqual(original.progress);
+  expect(migrateTaskBlueprintSchemas(JSON.parse(JSON.stringify(migrated)))).toEqual(migrated);
+  expect(file).toEqual(original);
+});
 
 it.each(["startup-search-units-1", "hierarchical-module-routing-2"])("%s 的 auto 成果在迁移时重建具体种子，重复恢复不再迁移", async algorithmVersion => {
   const session = new PlannerBatchSession();
@@ -131,7 +152,7 @@ it.each(["compact-portfolio-1", "compact-portfolio-2", "compact-breadth-1", "unk
     ]);
     const best = migrated.checkpoint.best!;
     expect(best.candidate.metrics).toMatchObject({ width: 6, height: 10, area: 60, entityCount: 9 });
-    expect(best.report).toMatchObject({ status: "completed", engineKind: "dense-v2" });
+    expect(best.report).toMatchObject({ status: "completed", engineKind: "factorio-dense" });
     expect(best.report.probes[0]!.perMinute).toBeGreaterThanOrEqual(60);
     expect(Object.values(best.candidate.execution.blueprint.entities).some(entity => entity.definitionId.startsWith("log_hongs_bus"))).toBe(false);
     expect(best.candidate.execution.scene.externalEntities.some(entity => entity.definitionId === "log_hongs_bus")).toBe(true);
@@ -182,7 +203,7 @@ it.each(["compact-portfolio-1", "compact-portfolio-2", "compact-breadth-1", "unk
       } finally { host.dispose(); }
     }
     await saveSuccessfulPlanning(session.workspace.registry, `历史进度迁移-${algorithmVersion}`, best.candidate.execution.blueprint,
-      file.request, { originalProgress: file.progress, migrated, engineKind: "dense-v2", ticksPerSecond: 2 });
+      file.request, { originalProgress: file.progress, migrated, engineKind: "factorio-dense", ticksPerSecond: 2 });
   } finally { await session.dispose(); }
 }, 60_000);
 

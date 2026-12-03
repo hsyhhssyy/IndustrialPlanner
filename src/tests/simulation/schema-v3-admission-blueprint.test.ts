@@ -7,6 +7,7 @@ import { createRegistryContract } from "@/registry";
 import { runBlueprintSimulation } from "./blueprint-runner";
 import {
   getDevice,
+  getFirstTickAtSimulationMilliseconds,
   loadBlueprintFromFile,
 } from "./blueprint-test-helpers";
 
@@ -47,7 +48,7 @@ describe("schema 3 admission blueprint migration", () => {
     const report = await runBlueprintSimulation({
       blueprint,
       registry,
-      maxTickNumber: 260,
+      maxDurationSeconds: 13.25,
     });
     const admissionOutputTicks = report.ticks.flatMap((tick) =>
       tick.transfers
@@ -58,8 +59,10 @@ describe("schema 3 admission blueprint migration", () => {
         .map(() => tick.tickNumber)
     );
 
-    expect(admissionOutputTicks).toEqual([41, 81, 241]);
-    expect(getDevice(report, 260, "admission").admissionCounters?.["item_input:in_w"])
+    expect(admissionOutputTicks).toEqual([2_000, 4_000, 12_000].map(milliseconds =>
+      getFirstTickAtSimulationMilliseconds(report, milliseconds).tickNumber));
+    const final = getFirstTickAtSimulationMilliseconds(report, 13_000);
+    expect(getDevice(report, final.tickNumber, "admission").admissionCounters?.["item_input:in_w"])
       .toMatchObject({
         count: 3,
         perMinuteLimit: 12,

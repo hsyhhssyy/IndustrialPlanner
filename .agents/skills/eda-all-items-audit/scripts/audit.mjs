@@ -43,7 +43,7 @@ async function assertManualEvidence(input, row, directory, registry, automaticTa
       const snapshot = await readJson(resolve(directory, `automatic-${kind}.json`));
       assert.equal(snapshot.evaluatedProposals, row[`${kind}Attempts`], "自动任务发现次数与来源快照不一致。");
       assert.equal(snapshot.result.metrics.area, automaticTask.progress.areaHistory[kind === "first" ? 0 : 1].bestArea);
-      assert.equal(snapshot.best.report.engineKind, "dense-v2");
+      assert.equal(snapshot.best.report.engineKind, "factorio-dense");
       assert(snapshot.result.measuredOutputs.some(flow => flow.itemId === row.itemId && flow.perMinute >= input.perMinute - 1e-6));
     }
     const source = await readJson(resolve(directory, "automatic-second.json"));
@@ -92,7 +92,7 @@ async function assertManualEvidence(input, row, directory, registry, automaticTa
     if (manual[`${kind}Attempts`] === null) { assert.equal(manual[`${kind}PosePassed`], false); continue; }
     const snapshot = await readJson(resolve(directory, `manual-${kind}.json`));
     assert.equal(snapshot.evaluatedProposals, manual[`${kind}Attempts`]);
-    assert.equal(snapshot.best.report.engineKind, "dense-v2");
+    assert.equal(snapshot.best.report.engineKind, "factorio-dense");
     assert(snapshot.result.measuredOutputs.some(flow => flow.itemId === row.itemId && flow.perMinute >= input.perMinute - 1e-6));
     assert.equal(snapshot.result.metrics.area, task.progress.areaHistory[kind === "first" ? 0 : 1].bestArea);
     assertManualDevicePoses(prepared.selection.blueprint, snapshot.result.blueprint, prepared.mapping, prepared.orientation, prepared.footprints, prepared.request.manualLayout?.mode);
@@ -249,7 +249,7 @@ export function assertNativeResult(manifest, input, row, task) {
   else assert.equal(task.progress.initialArea, row.area.area);
   const best = task.checkpoint.best;
   if (best) {
-    assert.equal(best.report.engineKind, "dense-v2");
+    assert.equal(best.report.engineKind, "factorio-dense");
     const result = task.checkpoint.result;
     assert(result.measuredOutputs.some(flow => flow.itemId === row.itemId && flow.perMinute >= input.perMinute - 1e-6));
     assert.equal(result.metrics.area, task.progress.bestArea);

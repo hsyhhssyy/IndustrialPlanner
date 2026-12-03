@@ -291,7 +291,7 @@ class Supervisor:
             filename, width, height = CASES[case]
             trial_dir = self.directory / "trials" / identifier
             trial_dir.mkdir(parents=True, exist_ok=False)
-            request = dict(engineKind="dense-v2", attempts=1, localEvaluations=evaluations,
+            request = dict(engineKind="factorio-dense", attempts=1, localEvaluations=evaluations,
                            width=width, height=height, startVariant=seed, candidateSeconds=self.args.candidate_seconds,
                            verificationSeconds=120, profile=profile)
             atomic_json(trial_dir / "request.json", dict(case=case, seed=seed, options=request))

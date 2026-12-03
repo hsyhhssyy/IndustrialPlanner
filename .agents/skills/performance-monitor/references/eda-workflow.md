@@ -14,7 +14,7 @@ EDA perf 只测吞吐和阶段耗时，不替代 `npm run test:eda` 的面积、
 | `cuprium-browser-200k` | `cuprium-canister-30-2s` | GPU browser | 真实硬件 WebGPU |
 | `amethyst-browser-200k` | `amethyst-cuprium-solution-30-2s` | GPU browser | 含反应池的真实 GPU 场景 |
 
-场景固定 `dense-v2` / 2 TPS。新增场景优先复用现有 EDA case；不要为 perf 新造任务文件，也不要把 perf 预算改成质量门槛。
+场景固定 `factorio-dense` / 2 TPS。新增场景优先复用现有 EDA case；不要为 perf 新造任务文件，也不要把 perf 预算改成质量门槛。
 
 ## CPU 单核基线
 

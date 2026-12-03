@@ -8,9 +8,8 @@ import { normalizeWorldDocument } from "@/shared/storage/world-document-storage"
 import { CONSUMPTION_CHANNEL_IDS, CONSUMPTION_SLOT_ID, CONSUMPTION_STORAGE_GROUP_ID } from "@/shared/consumption-channel";
 import { resolveLocalRangeGridRect } from "@/shared/geometry/entity-range";
 import { compileSimulationTopology } from "@/simulation/topology";
-import { compileDenseTopologyLayout } from "@/simulation/dense/dense-topology";
-import { DenseSimulationKernel } from "@/simulation/dense/dense-simulation-kernel";
-import { SimulationWorkerRuntime } from "@/simulation/legacy/worker-runtime";
+import { compileFactorioDenseTopologyLayout } from "@/simulation/factorio-dense/factorio-dense-topology";
+import { FactorioDenseSimulationKernel } from "@/simulation/factorio-dense/factorio-dense-simulation-kernel";
 import { compilePeriodicEnvironment } from "@/simulation/environment";
 
 const registry = createRegistryContract();
@@ -56,35 +55,22 @@ describe("内置分影明晦炉", () => {
       .toEqual({ east: ming, south: hui });
   });
 
-  it.each(["dense", "legacy"])("%s 两口同相且只运行一个气耗通道", engine => {
+  it("两口同相且只运行一个气耗通道", () => {
     const doc = layout({ east: ming, south: ming });
-    const rate = engine === "dense" ? 4 : 20;
+    const rate = 4;
     const topology = compileSimulationTopology({ document: doc, registry, simulationMode: "single-base",
       standardTickRate: rate, poweredEntityIds: new Set(doc.entityOrder) });
     const patch = { entityId: "forge", storageGroupId: CONSUMPTION_STORAGE_GROUP_ID, slotId: CONSUMPTION_SLOT_ID,
       itemType: "item_gas_xiranite", count: 2, ignoreStock: false };
-    if (engine === "dense") {
-      const kernel = new DenseSimulationKernel(topology, compileDenseTopologyLayout(topology, registry), registry);
-      kernel.patchRuntimeSlot(patch);
-      kernel.advanceToTick(1 + rate * 6);
-      expect(kernel.periodicRegionSnapshots.map(region => [region.effect, region.layers, region.progressTimeUnits]))
-        .toEqual([["ming", 1, 18000], ["ming", 1, 18000]]);
-      const index = kernel.layout.dictionary.deviceIds.indexOf("device:forge");
-      expect(kernel.createDeviceSnapshot(index).channelRecipes).toMatchObject({
-        east: { recipeId: ming }, south: { recipeId: ming }, [CONSUMPTION_CHANNEL_IDS[0]]: { isProgressing: true },
-      });
-    } else {
-      const runtime = new SimulationWorkerRuntime(registry);
-      try {
-        runtime.initializeIsolated(topology, "infinite", [patch]);
-        runtime.advanceToTick(1 + rate * 6);
-        const state = runtime.exportRuntimeState(1 + rate * 6)!;
-        expect(state.snapshot.devices["device:forge"]!.channelRecipes).toMatchObject({
-          east: { recipeId: ming }, south: { recipeId: ming }, [CONSUMPTION_CHANNEL_IDS[0]]: { isProgressing: true },
-        });
-        expect(state.snapshot.periodicRegions).toHaveLength(2);
-      } finally { runtime.disposeIsolated(); }
-    }
+    const kernel = new FactorioDenseSimulationKernel(topology, compileFactorioDenseTopologyLayout(topology, registry), registry);
+    kernel.patchRuntimeSlot(patch);
+    kernel.advanceToTick(1 + rate * 6);
+    expect(kernel.periodicRegionSnapshots.map(region => [region.effect, region.layers, region.progressTimeUnits]))
+      .toEqual([["ming", 1, 18000], ["ming", 1, 18000]]);
+    const index = kernel.layout.dictionary.deviceIds.indexOf("device:forge");
+    expect(kernel.createDeviceSnapshot(index).channelRecipes).toMatchObject({
+      east: { recipeId: ming }, south: { recipeId: ming }, [CONSUMPTION_CHANNEL_IDS[0]]: { isProgressing: true },
+    });
     expect(topology.devices["device:forge"]!.recipeChannels.filter(ch => ch.type === "consumption-channel")).toHaveLength(1);
   });
 
@@ -110,7 +96,7 @@ describe("内置分影明晦炉", () => {
     expect(new Set(hits.map(slot => slot.split("/")[0])).size).toBe(2);
   });
 
-  it("真实一层阵列覆盖 25 个满载带格，两套引擎连续十跳每跳在相同的 5 格转化", () => {
+  it("真实一层阵列覆盖 25 个满载带格，连续十跳每跳转化 5 格", () => {
     const doc = layout({ east: ming, south: hui });
     const east = collectPeriodicRangeRegions({ document: doc, registry, activeActivityIds: [] })
       .find(region => region.sources[0]?.channelId === "east")!.gridRect;
@@ -124,44 +110,35 @@ describe("内置分影明晦炉", () => {
     }
     const topology = compileSimulationTopology({ document: doc, registry, simulationMode: "single-base", standardTickRate: 4,
       poweredEntityIds: new Set(doc.entityOrder) });
-    const denseLayout = compileDenseTopologyLayout(topology, registry);
-    const dense = new DenseSimulationKernel(topology, denseLayout, registry);
-    const legacy = new SimulationWorkerRuntime(registry);
+    const denseLayout = compileFactorioDenseTopologyLayout(topology, registry);
+    const dense = new FactorioDenseSimulationKernel(topology, denseLayout, registry);
     const gas = { entityId: "forge", storageGroupId: CONSUMPTION_STORAGE_GROUP_ID, slotId: CONSUMPTION_SLOT_ID,
       itemType: "item_gas_xiranite", count: 1, ignoreStock: true };
     const cells = belts.map(id => topology.devices["device:" + id]!.nodeIds.flatMap(node => topology.nodes[node]!.slotIds));
     const indexes = new Map(cells.flat().map(slot => [slot, denseLayout.slotStorageIndexes[denseLayout.dictionary.slotIds.indexOf(slot)]!]));
     const productIndex = denseLayout.dictionary.itemIds.indexOf(product);
     const inputIndex = denseLayout.dictionary.itemIds.indexOf(raw);
-    try {
-      dense.patchRuntimeSlot(gas);
-      legacy.initializeIsolated(topology, "infinite", [gas]);
-      for (let cycle = 1; cycle <= 10; cycle++) {
-        const tick = 1 + cycle * 10 * topology.standardTickRate;
-        dense.advanceToTick(tick - 1);
-        expect(cells.filter(views => views.some(slot => {
-          const stock = dense.state.readSlot(indexes.get(slot)!);
-          return stock.count === 1 && stock.itemIndex === inputIndex;
-        }))).toHaveLength(25);
-        dense.advanceToTick(tick);
-        legacy.advanceToTick(tick);
-        const frame = legacy.exportRuntimeState(tick)!.snapshot;
-        const denseHits = cells.map(views => views.find(slot => {
-          const stock = dense.state.readSlot(indexes.get(slot)!);
-          return stock.count === 1 && stock.itemIndex === productIndex;
-        }));
-        const legacyHits = cells.map(views => views.find(slot => frame.slots[slot]?.count === 1 && frame.slots[slot]?.itemType === product));
-        expect(denseHits.filter(Boolean)).toHaveLength(5);
-        expect(legacyHits).toEqual(denseHits);
-        for (const [i, slot] of denseHits.entries()) {
-          if (!slot) continue;
-          const view = topology.slots[slot]!;
-          const patch = { entityId: belts[i]!, storageGroupId: view.sourceStorageSlotGroupId!, slotId: view.sourceSlotId!, itemType: raw, count: 1, ignoreStock: false };
-          dense.patchRuntimeSlot(patch);
-          legacy.patchIsolatedSlot(patch);
-        }
+    dense.patchRuntimeSlot(gas);
+    for (let cycle = 1; cycle <= 10; cycle++) {
+      const tick = 1 + cycle * 10 * topology.standardTickRate;
+      dense.advanceToTick(tick - 1);
+      expect(cells.filter(views => views.some(slot => {
+        const stock = dense.state.readSlot(indexes.get(slot)!);
+        return stock.count === 1 && stock.itemIndex === inputIndex;
+      }))).toHaveLength(25);
+      dense.advanceToTick(tick);
+      const denseHits = cells.map(views => views.find(slot => {
+        const stock = dense.state.readSlot(indexes.get(slot)!);
+        return stock.count === 1 && stock.itemIndex === productIndex;
+      }));
+      expect(denseHits.filter(Boolean)).toHaveLength(5);
+      for (const [i, slot] of denseHits.entries()) {
+        if (!slot) continue;
+        const view = topology.slots[slot]!;
+        const patch = { entityId: belts[i]!, storageGroupId: view.sourceStorageSlotGroupId!, slotId: view.sourceSlotId!, itemType: raw, count: 1, ignoreStock: false };
+        dense.patchRuntimeSlot(patch);
       }
-    } finally { legacy.disposeIsolated(); }
+    }
   });
 
   it("真实四层明阵在十秒时将混带上的两种原料各转化一次，分影炉南口保持一层晦", () => {
@@ -185,8 +162,8 @@ describe("内置分影明晦炉", () => {
     }
     const topology = compileSimulationTopology({ document: doc, registry, simulationMode: "single-base",
       standardTickRate: 4, poweredEntityIds: new Set(doc.entityOrder) });
-    const denseLayout = compileDenseTopologyLayout(topology, registry);
-    const kernel = new DenseSimulationKernel(topology, denseLayout, registry, undefined, { next() { throw Error("四层明不抽样"); } });
+    const denseLayout = compileFactorioDenseTopologyLayout(topology, registry);
+    const kernel = new FactorioDenseSimulationKernel(topology, denseLayout, registry, undefined, { next() { throw Error("四层明不抽样"); } });
     for (const [i] of rotations.entries()) kernel.patchRuntimeSlot({ entityId: "forge" + i, storageGroupId: CONSUMPTION_STORAGE_GROUP_ID,
       slotId: CONSUMPTION_SLOT_ID, itemType: "item_gas_xiranite", count: 2, ignoreStock: false });
     const initial = kernel.createCheckpoint();
@@ -208,8 +185,8 @@ describe("内置分影明晦炉", () => {
     const doc = layout({ east: ming, south: ming });
     const topology = compileSimulationTopology({ document: doc, registry, simulationMode: "single-base",
       standardTickRate: 4, poweredEntityIds: new Set(doc.entityOrder) });
-    const denseLayout = compileDenseTopologyLayout(topology, registry);
-    const kernel = new DenseSimulationKernel(topology, denseLayout, registry);
+    const denseLayout = compileFactorioDenseTopologyLayout(topology, registry);
+    const kernel = new FactorioDenseSimulationKernel(topology, denseLayout, registry);
     kernel.patchRuntimeSlot({ entityId: "forge", storageGroupId: CONSUMPTION_STORAGE_GROUP_ID, slotId: CONSUMPTION_SLOT_ID,
       itemType: "item_gas_xiranite", count: 3, ignoreStock: false });
     kernel.advanceToTick(25);
@@ -227,36 +204,12 @@ describe("内置分影明晦炉", () => {
       channelReservations: [curr.channelReservations[0]!, curr.channelReservations[0]!, null, null, null, curr.channelReservations[1]!],
       channelInputItems: indexes.map(i => curr.channelInputItems[i] ?? null),
     };
-    const resumed = new DenseSimulationKernel(topology, denseLayout, registry);
+    const resumed = new FactorioDenseSimulationKernel(topology, denseLayout, registry);
     resumed.restoreCheckpoint(old);
     expect(resumed.createCheckpoint().slotReserved).toEqual(curr.slotReserved);
     expect(resumed.periodicRegionSnapshots.map(r => [r.effect, r.progressTimeUnits])).toEqual([["ming", 18000], ["ming", 18000]]);
   });
 
-  it("Legacy 导入旧拓扑和运行帧后两个投影继续计时", () => {
-    const doc = layout({ east: hui, south: hui });
-    const topology = compileSimulationTopology({ document: doc, registry, simulationMode: "single-base", standardTickRate: 20,
-      poweredEntityIds: new Set(doc.entityOrder) });
-    const runtime = new SimulationWorkerRuntime(registry);
-    try {
-      runtime.initializeIsolated(topology, "infinite", [{ entityId: "forge", storageGroupId: CONSUMPTION_STORAGE_GROUP_ID,
-        slotId: CONSUMPTION_SLOT_ID, itemType: "item_gas_xiranite", count: 2, ignoreStock: false }]);
-      runtime.advanceToTick(121);
-      const saved = runtime.exportRuntimeState(121)!;
-      const id = "device:forge";
-      const device = saved.topology.devices[id]!;
-      const shared = { ...device.recipeChannels[1]!, id: "custom_periodic_phase", projectionRangeIds: undefined };
-      const oldDevice = { ...device, recipeChannels: [...CONSUMPTION_CHANNEL_IDS.map(key => ({ ...device.recipeChannels[0]!, id: key })), shared] };
-      const oldState = saved.runtimeState.persistent.devices[id]!;
-      oldState.channelRecipes = { consumption_1: oldState.channelRecipes.consumption_1!, custom_periodic_phase: oldState.channelRecipes.east! };
-      runtime.importRuntimeState({ ...saved, topology: { ...saved.topology, devices: { ...saved.topology.devices, [id]: oldDevice } } },
-        { scheduleBackgroundFill: false });
-      runtime.advanceToTick(141);
-      const result = runtime.exportRuntimeState(141)!;
-      expect(result.snapshot.periodicRegions.map(region => [region.effect, region.progressTimeUnits])).toEqual([["hui", 21000], ["hui", 21000]]);
-      expect(result.snapshot.devices[id]!.channelRecipes).not.toHaveProperty("custom_periodic_phase");
-    } finally { runtime.disposeIsolated(); }
-  });
 
   it("两个投影均从世界时间的六秒处继续", () => {
     const doc = layout({ east: hui, south: hui });

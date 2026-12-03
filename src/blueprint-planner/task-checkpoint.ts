@@ -14,6 +14,7 @@ import { validateManualLayout } from "./manual-constraints";
 import { PlannerItemRules, collectPlannerItemBoundaries, invalidBlueprintWarehouseSupplies } from "@/shared/planner-item-policy";
 import { PlannerSupplyRules } from "@/shared/planner-supply";
 import { clonePlannerTask } from "./task-memory";
+import { normalizePlannerTaskEngineKinds } from "@/shared/planner-task-memory";
 import { assertPlannerFailureSummary, type PlannerFailureSummary } from "./failure-summary";
 import { restorePlannerOutputRequest, MAX_PLANNER_OUTPUT_MODES, plannerOutputModeKey, resolvePlannerOutputAttempt } from "./output-policy";
 import type { BlueprintPlannerRequest, BlueprintPlannerResult, BlueprintPlannerTaskFile, BlueprintPlannerOptions } from "@/domain/blueprint-planner";
@@ -436,7 +437,7 @@ export function emptyPlannerCheckpoint(): PlannerCheckpoint {
 /** JSON 边界验证失败时拒绝导入，不能悄悄丢弃检查点后从头计算。 */
 export function parsePlannerTaskFile(value: unknown, registry: RegistryContract): BlueprintPlannerTaskFile & { request: BlueprintPlannerRequest; checkpoint: PlannerCheckpoint } {
   try {
-    const file = clonePlannerTask(value, registry) as BlueprintPlannerTaskFile & { request: BlueprintPlannerRequest; checkpoint: PlannerCheckpoint };
+    const file = normalizePlannerTaskEngineKinds(clonePlannerTask(value, registry)) as BlueprintPlannerTaskFile & { request: BlueprintPlannerRequest; checkpoint: PlannerCheckpoint };
     if (file?.formatVersion !== 1 || file.algorithmVersion !== PLANNER_ALGORITHM_VERSION) throw new Error("任务格式或算法版本不兼容。");
     if (typeof file.taskId !== "string" || !file.taskId || file.taskId.length > 200) throw new Error("任务编号无效。");
     Object.assign(file, { title: normalizePlannerTaskTitle(file.title) });

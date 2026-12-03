@@ -16,7 +16,7 @@ import fixture from "./fixtures/power-no-space.json";
 it("完整批次与整数尾额经过真实搜索和多次导出导入后准确守恒，不拆批或超额", async () => {
   const workspace: WorkspaceContract = { state: createWorkspaceState(), registry: createRegistryContract(),
     app: null, editor: null, render: null, sync: null, audio: null, simulation: null, blueprintPlanner: null };
-  const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+  const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
   workspace.simulation = simulation;
   const client = new NodePlannerClient();
   const worker: NonNullable<PlannerHostOptions["worker"]> = {
@@ -80,7 +80,7 @@ it("完整批次与整数尾额经过真实搜索和多次导出导入后准确�
 // it("任意整数尾额经过真实搜索和多次导出导入后准确累计，不取整或超额", async () => {
 //   const workspace: WorkspaceContract = { state: createWorkspaceState(), registry: createRegistryContract(),
 //     app: null, editor: null, render: null, sync: null, audio: null, simulation: null, blueprintPlanner: null };
-//   const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+//   const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
 //   workspace.simulation = simulation;
 //   const client = new NodePlannerClient();
 //   const worker: NonNullable<PlannerHostOptions["worker"]> = {

@@ -205,7 +205,7 @@ function listDeviceSlotIds(
 // Reason: 通用 topology migration 不再接受当前基地切换产生的跨实体／设备 ID 映射。
 // Trigger: ST2-RQ-036 将基地切换定义为展示投影替换，规范执行 ID 不发生变化。
 // Evidence: Dense Host 仅在真实执行文档变化时调用 createSimulationTopologyMigration。
-// Replacement: DensePresentationIdentity + DenseEngineBridge.switchPresentation
+// Replacement: FactorioDensePresentationIdentity + FactorioDenseEngineBridge.switchPresentation
 // Risk: Low
 // Human Review: Required
 //

@@ -17,6 +17,7 @@ import type { SimulationStateReadWrite } from "./state";
 import type { SimulationInternalAction } from "./internal-action";
 
 export interface SimulationHost extends SimulationContract {
+  readonly engineKind: SimulationEngineKind;
   workspace: WorkspaceContract;
   topology: SnapshotStoreReadWrite<CompiledSimulationTopology | null>;
   internalState: SimulationStateReadWrite;
@@ -24,15 +25,33 @@ export interface SimulationHost extends SimulationContract {
   dispose: () => void;
 }
 
+export interface MapSimulationSession extends SimulationContract {
+  readonly internalActions?: SimulationInternalAction;
+  dispose(): void;
+}
+
+export interface MapSimulationHost extends MapSimulationSession {
+  readonly workspace: WorkspaceContract;
+  readonly internalActions: SimulationInternalAction;
+}
+
+export type MapSimulationHostFactory = (
+  workspace: WorkspaceContract,
+  options: CreateSimulationHostOptions,
+  runBlueprint: SimulationContract["actions"]["runBlueprint"],
+) => MapSimulationSession;
+
 export type SimulationHostWorkerMode = "auto" | "runtime";
 
 export interface CreateSimulationHostOptions {
   readonly engineKind?: SimulationEngineKind;
+  /** 测试可按地区装配独立会话，与生产引擎注册表隔离。 */
+  readonly resolveMapEngine?: (regionTag: string, baseId: string) => MapSimulationHostFactory | null;
   readonly workerMode?: SimulationHostWorkerMode;
   /** 实时 Dense 会话的初始 tick 频率；默认 4，后续仍使用既有动态调频。 */
-  readonly initialDenseTickRate?: 2 | 4;
+  readonly initialFactorioDenseTickRate?: 2 | 4;
   /** 独立 Dense 蓝图验证的真实 tick 频率；默认沿用 Dense 引擎频率。 */
-  readonly blueprintDenseTickRate?: 2 | 4;
+  readonly blueprintFactorioDenseTickRate?: 2 | 4;
   /** 调试模式下的轻量性能统计开关。 */
   readonly getPerfEnabled?: () => boolean;
   /** 完整 Worker debugData 快照开关；应由调用方同时应用调试模式总开关。 */
@@ -67,4 +86,8 @@ export interface CreateSimulationHostOptions {
 //   readonly getRegionalDarkPipeLinks?: (regionTag: string) => readonly RegionalDarkPipeLink[];
 }
 
-export type SimulationHostFactory = (workspace: WorkspaceContract, options: CreateSimulationHostOptions) => SimulationHost;
+export type SimulationHostFactory = (
+  workspace: WorkspaceContract,
+  options: CreateSimulationHostOptions,
+  runBlueprint: SimulationContract["actions"]["runBlueprint"],
+) => SimulationHost;

@@ -4,8 +4,7 @@ import type { AppContract } from "@/domain/app";
 import { createWorldDocument } from "@/domain/document/world-document";
 import { createRegistryContract } from "@/registry";
 import { createSnapshotStore } from "@/shared/snapshot/snapshot-store";
-import { createDenseBlueprintEngine } from "@/simulation/dense";
-import { SimulationWorkerRuntime } from "@/simulation/legacy/worker-runtime";
+import { createFactorioDenseBlueprintEngine } from "@/simulation/factorio-dense";
 import { createSimulationHost, type CreateSimulationHostOptions, type SimulationHost } from "@/simulation/simulation-host";
 import { compileSimulationTopology } from "@/simulation/topology";
 import { createHeadlessWorkspace } from "./blueprint-runner";
@@ -33,7 +32,7 @@ function createSession(name: string, options: CreateSimulationHostOptions) {
   const workspace = createHeadlessWorkspace(document, createRegistryContract());
   const documentStore = createSnapshotStore(document);
   workspace.editor = { ...workspace.editor!, document: documentStore };
-  const host = createSimulationHost(workspace, { workerMode: "runtime", ...options });
+  const host = createSimulationHost(workspace, { ...options, workerMode: "runtime", engineKind: "factorio-dense" });
   return { host, document, documentStore };
 }
 
@@ -165,67 +164,6 @@ describe.each(SIMULATION_ENGINE_MATRIX)("武陵重建仓 · 单基地 [%s]", (en
   });
 });
 
-it("Legacy 粗步长走过相同周期时，中间回放与直接推进得到同一运输和扣料结果", () => {
-  const registry = createRegistryContract();
-  const topology = compileSimulationTopology({
-    document: loadScene("cycle"), registry, simulationMode: "single-base", poweredEntityIds: new Set(),
-  });
-  const tickAt = (milliseconds: number) =>
-    resolveFirstTickNumberAtSimulationMilliseconds(topology.standardTickRate, milliseconds);
-  const depotSlots = topology.regionalRebuildingDepot!.inputs.map(({ slotId }) => slotId);
-  const direct = new SimulationWorkerRuntime(registry);
-  const seeking = new SimulationWorkerRuntime(registry);
-  const restored = new SimulationWorkerRuntime(registry);
-  try {
-    direct.initializeIsolated(topology, "real", []);
-    direct.setFixedDynamicTickRate(2);
-    const before = direct.createSparseTickSnapshot(tickAt(9_000))!;
-    expect(before.tickRate).toBe(2);
-    expect(depotSlots.map((slotId) => before.slots[slotId]?.count)).toEqual([5, 5, 9]);
-    direct.patchIsolatedSlot(beltStock("extra-cube-belt", cube));
-    const checkpoint = direct.exportRuntimeState(tickAt(9_000))!;
-    seeking.importRuntimeState(checkpoint, { scheduleBackgroundFill: false });
-    seeking.setFixedDynamicTickRate(2);
-
-    const inBetween = seeking.createSparseTickSnapshot(tickAt(9_750))!;
-    expect(inBetween.tickNumber).toBe(tickAt(9_750));
-    expect(inBetween.transfers).toEqual([]);
-    expect(depotSlots.map((slotId) => inBetween.slots[slotId]?.count)).toEqual([5, 5, 9]);
-    const presentationCheckpoint = seeking.exportRuntimeState(tickAt(9_750))!;
-    expect(presentationCheckpoint.runtimeState.lastAdvancedTickNumber).toBe(tickAt(9_500));
-    expect(restored.importRuntimeState(presentationCheckpoint, { scheduleBackgroundFill: false }).currentTick)
-      .toEqual(inBetween);
-    restored.setFixedDynamicTickRate(2);
-
-    expect(direct.advanceIsolated().tickNumber).toBe(tickAt(9_500));
-    const directBoundary = direct.advanceIsolated();
-    const soughtBoundary = seeking.advanceIsolated();
-    const restoredBoundary = restored.advanceIsolated();
-    expect(directBoundary.tickNumber).toBe(tickAt(10_000));
-    expect(soughtBoundary.tickNumber).toBe(directBoundary.tickNumber);
-    expect(restoredBoundary.tickNumber).toBe(directBoundary.tickNumber);
-    expect(restoredBoundary.tickRate).toBe(2);
-    expect(depotSlots.map((slotId) => directBoundary.slots[slotId]?.count)).toEqual([0, 0, 0]);
-    expect(depotSlots.map((slotId) => soughtBoundary.slots[slotId]?.count)).toEqual([0, 0, 0]);
-    expect(depotSlots.map((slotId) => restoredBoundary.slots[slotId]?.count)).toEqual([0, 0, 0]);
-    expect(directBoundary.transfers).toEqual([expect.objectContaining({
-      sourceSlotId: expect.stringContaining("extra-cube-belt"), itemType: cube, amount: 1,
-    })]);
-    expect(soughtBoundary.transfers).toEqual(directBoundary.transfers);
-    expect(restoredBoundary.transfers).toEqual(directBoundary.transfers);
-
-    const directStats = direct.createSparseTickSnapshot(tickAt(60_000))?.warehouseStats;
-    const soughtStats = seeking.createSparseTickSnapshot(tickAt(60_000))?.warehouseStats;
-    expect(items.map((itemId) => directStats?.items[itemId]?.consumedPerMinute)).toEqual([5, 5, 10]);
-    expect(soughtStats).toEqual(directStats);
-    expect(restored.createSparseTickSnapshot(tickAt(60_000))?.warehouseStats).toEqual(directStats);
-  } finally {
-    direct.disposeIsolated();
-    seeking.disposeIsolated();
-    restored.disposeIsolated();
-  }
-});
-
 describe("武陵重建仓 · Dense 会话", () => {
   it("真实上游送达 7,999 后，两个入口争夺最后一个位置，另一种物料仍可入仓", () => {
     const registry = createRegistryContract();
@@ -234,7 +172,7 @@ describe("武陵重建仓 · Dense 会话", () => {
       standardTickRate: 4, poweredEntityIds: new Set(),
     });
     const [mingSlot, huiSlot] = topology.regionalRebuildingDepot!.inputs;
-    const engine = createDenseBlueprintEngine(registry, { topology, powerMode: "real", initialSlots: [{
+    const engine = createFactorioDenseBlueprintEngine(registry, { topology, powerMode: "real", initialSlots: [{
       entityId: "first-ming-source", storageGroupId: "infinite_output_buffer", slotId: "infinite_output_slot_1",
       itemType: ming, count: 50, ignoreStock: true,
     }] });
@@ -277,15 +215,14 @@ describe("武陵重建仓 · Dense 会话", () => {
   });
 
   it.each([
-    { engineKind: "legacy" },
-    { engineKind: "dense-v2", initialDenseTickRate: 2 },
-    { engineKind: "dense-v2", initialDenseTickRate: 4 },
-  ] as const)("在 $engineKind / $initialDenseTickRate TPS 暂停热重编，零端口连续两轮扣料，回放不重复结算", async (options) => {
+    { engineKind: "factorio-dense", initialFactorioDenseTickRate: 2 },
+    { engineKind: "factorio-dense", initialFactorioDenseTickRate: 4 },
+  ] as const)("在 $engineKind / $initialFactorioDenseTickRate TPS 暂停热重编，零端口连续两轮扣料，回放不重复结算", async (options) => {
     const { host, document, documentStore } = createSession("lifecycle", options);
     try {
       await host.actions.start();
       host.actions.pause();
-      const switchesTickRate = "initialDenseTickRate" in options && options.initialDenseTickRate === 2;
+      const switchesTickRate = "initialFactorioDenseTickRate" in options && options.initialFactorioDenseTickRate === 2;
       const pauseTick = switchesTickRate ? time(host, 9_000) : time(host, 10_000) - 1;
       await seek(host, pauseTick);
       expectDepot(host, [10, 10, 20]);
@@ -319,7 +256,7 @@ describe("武陵重建仓 · Dense 会话", () => {
       const secondBoundary = time(host, 20_000);
       await seek(host, secondBoundary);
       expectDepot(host, [0, 0, 0]);
-      if (options.engineKind === "dense-v2") {
+      if (options.engineKind === "factorio-dense") {
         await seek(host, secondBoundary + 1);
         await host.actions.enableTimeline();
         const tickDuration = host.state.timeline.tickDurationSeconds;
@@ -354,7 +291,7 @@ describe("武陵重建仓 · Dense 会话", () => {
         baseId === first.baseId ? first : baseId === second.baseId ? second : createWorldDocument({ baseId })),
     } };
     workspace.app = { state: { settings: { regionalMultiBaseEnabled: true } } } as AppContract;
-    const host = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime" });
+    const host = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime" });
 
     try {
       await host.actions.start();

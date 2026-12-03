@@ -99,7 +99,7 @@
     "maxWallTimeMs": 30000,
     "activeActivityIds": [],
     "engine": {
-      "kind": "dense-v2",
+      "kind": "factorio-dense",
       "ticksPerSecond": 2
     },
     "collectAnalysis": true

@@ -10,7 +10,7 @@
     "scene-01": [
       {
         "parameters": {
-          "engineKind": "legacy",
+          "engineKind": "factorio-dense",
           "recipeCase": {
             "name": "惰性壤晶废液提纯",
             "recipeId": "r_liquid_purifier_water_and_xiranite_poly_from_xiranite_lowpoly_basic",
@@ -25,37 +25,7 @@
       },
       {
         "parameters": {
-          "engineKind": "legacy",
-          "recipeCase": {
-            "name": "赤铜溶液提纯",
-            "recipeId": "r_liquid_purifier_acid_and_copper_enr_from_copper_basic",
-            "inputItemId": "item_liquid_copper",
-            "leftOutputItemId": "item_liquid_acid",
-            "rightOutputItemId": "item_liquid_copper_enr"
-          }
-        },
-        "file": "scene-01-liquid-purifier-output-filter-item-liquid-copper-53e7c2dc.schema7.json",
-        "blueprintId": "req-076-liquid-purifier-output-filter-item_liquid_copper",
-        "version": "fixture-v1"
-      },
-      {
-        "parameters": {
-          "engineKind": "dense-v2",
-          "recipeCase": {
-            "name": "惰性壤晶废液提纯",
-            "recipeId": "r_liquid_purifier_water_and_xiranite_poly_from_xiranite_lowpoly_basic",
-            "inputItemId": "item_liquid_xiranite_lowpoly",
-            "leftOutputItemId": "item_liquid_water",
-            "rightOutputItemId": "item_liquid_xiranite_poly"
-          }
-        },
-        "file": "scene-01-liquid-purifier-output-filter-item-liquid-xiranite-lowpoly-e62c7aee.schema7.json",
-        "blueprintId": "req-076-liquid-purifier-output-filter-item_liquid_xiranite_lowpoly",
-        "version": "fixture-v1"
-      },
-      {
-        "parameters": {
-          "engineKind": "dense-v2",
+          "engineKind": "factorio-dense",
           "recipeCase": {
             "name": "赤铜溶液提纯",
             "recipeId": "r_liquid_purifier_acid_and_copper_enr_from_copper_basic",

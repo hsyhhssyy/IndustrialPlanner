@@ -9,16 +9,6 @@ test("regional multi-base mode keeps full speed controls and resolves timeline U
       selectedGroupId: "experimental",
       values: {
         "other-experimental-features": true,
-        // AI-REMOVED 2026-09-26:
-        // Reason: Dense 已是默认引擎，旧 key 不再影响启动选择。
-        // Trigger: 求解器开关反转并移入调试分组。
-        // Evidence: 新启动偏好只读取 debug-legacy-simulation-engine。
-        // Replacement: 下方显式关闭 Legacy 开关。
-        // Risk: Low。
-        // Human Review: Required
-        // Original code:
-        // "experimental-dense-simulation-engine": true,
-        "debug-legacy-simulation-engine": false,
       },
     }));
     localStorage.setItem("v3-experimental-regional-multi-base", "true");
@@ -111,50 +101,4 @@ test("regional multi-base mode keeps full speed controls and resolves timeline U
   await expect.poll(() => page.evaluate(() =>
     window.__industrialPlannerAppHost?.workspace.simulation?.state.simulationSpeed,
   )).toBe(4);
-});
-
-test("legacy keeps regional multi-base disabled and explains the limitation", async ({
-  page,
-}) => {
-  test.setTimeout(60_000);
-  await page.addInitScript(() => {
-    // 2026-10-05：Legacy 需要同时开启 App 调试模式和旧版求解器偏好。
-    localStorage.setItem("v3-app-settings", JSON.stringify({ debugMode: true }));
-    localStorage.setItem("v3-user-settings-dialog", JSON.stringify({
-      selectedGroupId: "experimental",
-      values: {
-        "other-experimental-features": true,
-        "debug-legacy-simulation-engine": true,
-      },
-    }));
-    localStorage.setItem("v3-experimental-regional-multi-base", "true");
-  });
-  await page.goto("/");
-  await page.getByRole("button", { name: "基地" }).click();
-
-  const regionalSwitch = page.getByRole("switch", { name: "同时运行所有基地" });
-  await expect(regionalSwitch).toBeDisabled();
-
-  await page.evaluate(() => {
-    window.__industrialPlannerAppHost?.regionalSettings.setMultiBaseEnabled(true);
-  });
-  await expect(regionalSwitch).toBeChecked();
-  await expect(regionalSwitch).toBeDisabled();
-
-  await page.getByRole("button", { name: "同时运行所有基地帮助" }).click();
-  await expect(page.getByRole("tooltip")).toHaveText(
-    "传统解析器不支持同时运行所有基地。",
-  );
-
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "开始仿真" }).click();
-  await expect.poll(() => page.evaluate(() => ({
-    engineKind: window.__industrialPlannerAppHost?.workspace.simulation?.engineKind,
-    runningState: window.__industrialPlannerAppHost?.workspace.simulation?.state.runningState,
-    simulationMode: window.__industrialPlannerAppHost?.workspace.simulation?.state.simulationMode,
-  }))).toEqual({
-    engineKind: "legacy",
-    runningState: "start",
-    simulationMode: "single-base",
-  });
 });

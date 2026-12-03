@@ -56,7 +56,6 @@ import {
   WORKBENCH_SETTINGS_GROUPS,
   WorkbenchSettingsDialogController,
 } from "@/app/shell/state/settings-dialog-state";
-import type { SimulationEngineLaunchPreference } from "@/app/shell/state/simulation-engine-launch-preference";
 import {
   ACTIVITY_DEFINITIONS,
   isActivityOngoing,
@@ -115,7 +114,6 @@ interface SettingsDialogProps {
   controller: WorkbenchSettingsDialogController;
   pwaController: PwaController;
   migrationController?: V2MigrationController;
-  simulationEngineLaunchPreference: SimulationEngineLaunchPreference;
 }
 
 function shouldUseImmersiveMaximizedDialog(
@@ -129,7 +127,6 @@ export const SettingsDialog = observer(function SettingsDialog({
   controller,
   migrationController,
   pwaController,
-  simulationEngineLaunchPreference,
 }: SettingsDialogProps) {
   const t = appHost.actions.translate;
   const sync = appHost.workspace.sync;
@@ -251,16 +248,6 @@ export const SettingsDialog = observer(function SettingsDialog({
     offsetX: 0,
     offsetY: 0,
     width: 420,
-    height: null,
-    activeTab: null,
-  }), []);
-
-  const reloadSimulationEngineConfirmDialogState = useMemo(() => makeAutoObservable<DialogStateReadWrite>({
-    visible: false,
-    maximized: false,
-    offsetX: 0,
-    offsetY: 0,
-    width: 460,
     height: null,
     activeTab: null,
   }), []);
@@ -853,36 +840,6 @@ export const SettingsDialog = observer(function SettingsDialog({
     });
   }, [resetAllConfirmDialogState]);
 
-  const reloadPageWithSimulationEngineSetting = useCallback(() => {
-    window.location.reload();
-  }, []);
-
-  const handleReloadSimulationEngine = useCallback(() => {
-    const runningState = appHost.workspace.simulation?.state.runningState ?? "stop";
-    if (runningState === "stop") {
-      reloadPageWithSimulationEngineSetting();
-
-      return;
-    }
-
-    runInAction(() => {
-      reloadSimulationEngineConfirmDialogState.visible = true;
-    });
-  }, [appHost, reloadPageWithSimulationEngineSetting, reloadSimulationEngineConfirmDialogState]);
-
-  const handleReloadSimulationEngineConfirm = useCallback(() => {
-    runInAction(() => {
-      reloadSimulationEngineConfirmDialogState.visible = false;
-    });
-    reloadPageWithSimulationEngineSetting();
-  }, [reloadPageWithSimulationEngineSetting, reloadSimulationEngineConfirmDialogState]);
-
-  const handleReloadSimulationEngineCancel = useCallback(() => {
-    runInAction(() => {
-      reloadSimulationEngineConfirmDialogState.visible = false;
-    });
-  }, [reloadSimulationEngineConfirmDialogState]);
-
   const handleOpenActivityDialog = useCallback(() => {
     runInAction(() => {
       activityDialogState.visible = true;
@@ -1327,23 +1284,6 @@ export const SettingsDialog = observer(function SettingsDialog({
                 )}
                 {group.id === "other" && (
                   <>
-                    {/* AI-REMOVED 2026-09-26:
-                    Reason: 求解器开关已移入调试分组，刷新入口与其同组显示。
-                    Trigger: 用户要求旧版求解器开关归属调试分组。
-                    Evidence: 调试分组始终可见，可在关闭调试模式后继续显示待刷新提示。
-                    Replacement: 下方 debug 分组的 SettingsActionCard。
-                    Risk: Low。
-                    Human Review: Required
-                    Original code:
-                    {!experimentalEnabled && simulationEngineLaunchPreference.needsRestart ? (
-                      <SettingsActionCard
-                        buttonLabel={t("settingsAction.reload-and-apply")}
-                        description={t("settingsField.experimental-dense-simulation-engine-restart-pendingDescription")}
-                        onClick={handleReloadSimulationEngine}
-                        title={t("settingsField.experimental-dense-simulation-engine-restart-pending")}
-                      />
-                    ) : null}
-                    */}
                     {/*
                       AI-REMOVED 2026-06-15:
                       Reason: 全部重置操作需要与普通设置项使用同一张卡片，避免按钮脱离设置列表。
@@ -1389,23 +1329,6 @@ export const SettingsDialog = observer(function SettingsDialog({
                 )}
                 {group.id === "experimental" && (
                   <>
-                    {/* AI-REMOVED 2026-09-26:
-                    Reason: 求解器选项不再属于实验性功能。
-                    Trigger: 用户要求移入调试分组。
-                    Evidence: 旧刷新入口在实验性分组内，与新版归属不符。
-                    Replacement: 下方 debug 分组的 SettingsActionCard。
-                    Risk: Low。
-                    Human Review: Required
-                    Original code:
-                    {simulationEngineLaunchPreference.needsRestart ? (
-                      <SettingsActionCard
-                        buttonLabel={t("settingsAction.reload-and-apply")}
-                        description={t("settingsField.experimental-dense-simulation-engine-restart-pendingDescription")}
-                        onClick={handleReloadSimulationEngine}
-                        title={t("settingsField.experimental-dense-simulation-engine-restart-pending")}
-                      />
-                    ) : null}
-                    */}
                     {controller.getValue("sync-provider") === "webdav" ? (
                       <WebDavSyncStatusCard
                         enabled={sync?.state.settings.enabled === true
@@ -1445,14 +1368,6 @@ export const SettingsDialog = observer(function SettingsDialog({
                 )}
                 {group.id === "debug" && (
                   <>
-                    {simulationEngineLaunchPreference.needsRestart ? (
-                      <SettingsActionCard
-                        buttonLabel={t("settingsAction.reload-and-apply")}
-                        description={t("settingsField.debug-legacy-simulation-engine-restart-pendingDescription")}
-                        onClick={handleReloadSimulationEngine}
-                        title={t("settingsField.debug-legacy-simulation-engine-restart-pending")}
-                      />
-                    ) : null}
                     {controller.getValue("other-debug-mode") === true
                       && migrationController !== undefined ? (
                         <V2MigrationSettingsCard controller={migrationController} />
@@ -1482,17 +1397,6 @@ export const SettingsDialog = observer(function SettingsDialog({
         onConfirm={handleResetAllConfirm}
         t={t}
         titleKey="settingsAction.resetAllSettings"
-      />
-    )}
-    {reloadSimulationEngineConfirmDialogState.visible && (
-      <ConfirmResetDialog
-        confirmDialogState={reloadSimulationEngineConfirmDialogState}
-        confirmLabelKey="settingsAction.reload-and-apply"
-        confirmMessageKey="settingsField.debug-legacy-simulation-engine-reload-confirm"
-        onCancel={handleReloadSimulationEngineCancel}
-        onConfirm={handleReloadSimulationEngineConfirm}
-        t={t}
-        titleKey="settingsField.debug-legacy-simulation-engine-restart-pending"
       />
     )}
     {clearStorageConfirmDialogState.visible && (

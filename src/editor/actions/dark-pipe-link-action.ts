@@ -49,7 +49,7 @@ export function createEditorDarkPipeLinkActions(context: EditorActionsContext): 
       // AI-REMOVED 2026-11-12: 原选点比较迁入 ownerIsCurrent；原因及风险见上方，需人工复核。
       // && (selection == null || workspace.app?.state.toolInfo.darkPipeLink === selection)
       && ownerIsCurrent()
-      && (!regional || (enabled && workspace.simulation?.engineKind === "dense-v2"
+      && (!regional || (enabled && workspace.simulation?.engineKind === "factorio-dense"
         && workspace.simulation.state.runningState === "stop"));
   };
 
@@ -140,7 +140,7 @@ export function createEditorDarkPipeLinkActions(context: EditorActionsContext): 
         const regional = local === null ? findRegionalDarkPipeLinkForEndpoint(listDocumentRegionalDarkPipeLinks(snapshots), endpoint) : null;
         if (local === null && regional === null) return false;
         const isCurrent = () => baseGuard() && document.getSnapshot() === active
-          && (regional === null || (multiBaseEnabled() && workspace.simulation?.engineKind === "dense-v2"
+          && (regional === null || (multiBaseEnabled() && workspace.simulation?.engineKind === "factorio-dense"
             && workspace.simulation.state.runningState === "stop"));
         if (!isCurrent()) return false;
         const ownerBaseId = regional?.outlet.baseId ?? active.baseId;

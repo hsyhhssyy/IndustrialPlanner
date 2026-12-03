@@ -125,11 +125,11 @@ it("真实铺带后 Dense 在反应池生产期间持续从池口送出砂叶", 
   const entities = [...devices, ...router.entities];
   const host = createSimulationHost({ state: createWorkspaceState(), registry, app: null, audio: null,
     editor: null, render: null, simulation: null, sync: null, blueprintPlanner: null },
-  { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+  { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
   try {
     const report = await host.actions.runBlueprint({ blueprint: { ...blueprint,
       entities: Object.fromEntries(entities.map(entity => [entity.id, entity])), entityOrder: entities.map(entity => entity.id) },
-      engine: { kind: "dense-v2", ticksPerSecond: 2 }, scene: { externalEntities: [], externalSlotLinks: [],
+      engine: { kind: "factorio-dense", ticksPerSecond: 2 }, scene: { externalEntities: [], externalSlotLinks: [],
         initialSlots: [], powerMode: "infinite" }, probes: [], warmupSeconds: 50, observationSeconds: 20,
       inventorySampleCount: 5, maxWallTimeMs: 10_000, activeActivityIds: [], collectAnalysis: true });
     expect(report.status).toBe("completed");
@@ -163,7 +163,7 @@ it("竞争最后的出口时枚举先后两种用途，分批重放获得相同�
 
 it("芽针真实规划中反应池自用清水并向下游供水，完整产线通过稳态验收", async () => {
   const request = structuredClone(yazhen.request) as BlueprintPlannerRequest;
-  const result = await runPlannerBatch(request, { engineKind: "dense-v2", attempts: 1, startVariant: 3,
+  const result = await runPlannerBatch(request, { engineKind: "factorio-dense", attempts: 1, startVariant: 3,
     localEvaluations: 50_000, candidateSeconds: 90, verificationSeconds: 90,
     attemptStrategy: { ...plannerAttemptStrategy(3), reactorCursor: 1 } });
   const record = result.records[0]!;

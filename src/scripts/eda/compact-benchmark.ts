@@ -39,7 +39,7 @@ async function main(): Promise<void> {
     const inputPath = "src/tests/blueprint-planner/fixtures/yazhen-syringe.json";
     const rawInput = await readFile(inputPath, "utf8");
     const request = JSON.parse(rawInput).request as BlueprintPlannerRequest;
-    const common = { engineKind: "dense-v2" as const, attempts: 4, localEvaluations: 50_000,
+    const common = { engineKind: "factorio-dense" as const, attempts: 4, localEvaluations: 50_000,
       candidateSeconds: 30, verificationSeconds: 30, diagnostics: true };
     const baseline = await runPlannerBatch(request, { ...common, strategy: "baseline" }, session);
     console.log(JSON.stringify({ phase: "baseline", successes: baseline.successes, elapsedMs: baseline.elapsedMs }));

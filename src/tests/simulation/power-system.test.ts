@@ -17,7 +17,7 @@ import { createEditorTestHost } from "@/tests/helpers/app-test-workspace";
 import { EDITOR_PERSIST_STATE_LOCAL_STORAGE_KEY } from "@/editor/storage-hook";
 import { createRegistryContract } from "@/registry";
 import { runBlueprintSimulation } from "./blueprint-runner";
-import { createSimulationHost } from "@/simulation/simulation-host";
+import { createSimulationHost, type SimulationHost } from "@/simulation/simulation-host";
 import {
   createSnapshotStore,
   type SnapshotStoreReadWrite,
@@ -680,7 +680,7 @@ function createGrinderBlueprint(
 }
 
 function readHostStandardTickRate(
-  host: ReturnType<typeof createSimulationHost>,
+  host: SimulationHost,
 ): number {
   const standardTickRate = host.topology.getSnapshot()?.standardTickRate;
   if (standardTickRate === undefined) {
@@ -748,7 +748,7 @@ async function expectReady(
 }
 
 function readGrinderProgressSeconds(
-  host: ReturnType<typeof createSimulationHost>,
+  host: SimulationHost,
 ): number {
   const status = host.queries.getDeviceRuntimeStatus("grinder");
   if (status === null) {
@@ -763,7 +763,7 @@ function readGrinderProgressSeconds(
 }
 
 function readGrinderRecipeId(
-  host: ReturnType<typeof createSimulationHost>,
+  host: SimulationHost,
 ): string | null {
   // AI-CORRECTION 2026-05-30: channel id 为 "default"，非 "grind"。
   //   null ?? null 确保 channelRecipes 为空时返回 null 而非 undefined。
@@ -771,7 +771,7 @@ function readGrinderRecipeId(
 }
 
 function readGrinderSlot(
-  host: ReturnType<typeof createSimulationHost>,
+  host: SimulationHost,
   storageGroupId: string,
   slotId: string,
 ) {

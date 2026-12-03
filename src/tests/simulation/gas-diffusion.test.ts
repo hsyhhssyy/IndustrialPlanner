@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import type { BlueprintDocument } from "@/domain/document/blueprint-document";
 import { createRegistryContract } from "@/registry";
-import { STANDARD_TICK_RATE_PER_SECOND } from "@/simulation/contracts/tick-rate";
 import { runBlueprintSimulation } from "./blueprint-runner";
 // AI-REMOVED 2026-09-14:
 // Reason: 场景构造已批量固化为带版本的蓝图文件。
@@ -66,13 +65,13 @@ describe("gas diffusion simulation", () => {
   });
 
   it("runs a covered device for exactly ten seconds from one gas, then freezes it", async () => {
-    const finalTick = 12 * STANDARD_TICK_RATE_PER_SECOND;
     const report = await runBlueprintSimulation({
       // 故意把依赖环境的烤炉排在气体散布机之前，覆盖同帧启动与设备顺序无关。
       blueprint: createPrefilledGasDiffusionBlueprint("one-gas-ten-seconds", 1, true),
       registry: createRegistryContract(),
-      maxTickNumber: finalTick,
+      maxDurationSeconds: 12,
     });
+    const finalTick = report.ticks.at(-1)!.tickNumber;
 
     const activeTicks = report.ticks.filter((tick) =>
       Object.values(tick.devices["gas-diffuser"]!.channelRecipes).some((recipe) =>
@@ -80,7 +79,7 @@ describe("gas diffusion simulation", () => {
         && recipe.state === "running"
       )
     );
-    expect(activeTicks).toHaveLength(10 * STANDARD_TICK_RATE_PER_SECOND);
+    expect(activeTicks).toHaveLength(10 * report.topology.standardTickRate);
 
     const firstActiveTick = activeTicks[0]!.tickNumber;
     const firstFrozenTick = activeTicks.at(-1)!.tickNumber + 1;

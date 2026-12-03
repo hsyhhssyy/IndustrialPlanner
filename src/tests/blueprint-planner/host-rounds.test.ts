@@ -78,7 +78,7 @@ describe("EDA Host 多轮规划", () => {
       .mockResolvedValueOnce(first).mockRejectedValueOnce(new PlanningBudgetExhausted())
       .mockResolvedValueOnce(improved).mockRejectedValueOnce(new PlanningBudgetExhausted());
     const report: SimulationBlueprintRunReport = {
-      status: "completed", engineKind: "dense-v2", simulationSeconds: 60, observationSeconds: 60, elapsedMs: 1,
+      status: "completed", engineKind: "factorio-dense", simulationSeconds: 60, observationSeconds: 60, elapsedMs: 1,
       probes: [], inventorySamples: [], deviceStatuses: [], diagnostics: [],
     };
     const simulation = { actions: { stop: vi.fn(), runBlueprint: vi.fn().mockResolvedValue(report) } };

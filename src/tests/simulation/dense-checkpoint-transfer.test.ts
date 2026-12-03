@@ -2,17 +2,17 @@ import { loadBlueprintFromFile } from "./blueprint-test-helpers";
 import { describe, expect, it } from "vitest";
 
 import { createRegistryContract } from "@/registry";
-import { DENSE_SIMULATION_PROTOCOL_VERSION } from "@/simulation/dense/dense-topology";
+import { FACTORIO_DENSE_SIMULATION_PROTOCOL_VERSION } from "@/simulation/factorio-dense/factorio-dense-topology";
 import {
-  DenseProjectionStore,
-  collectDenseFrameTransferables,
-  type DenseFrameDelta,
-} from "@/simulation/dense/dense-frame-delta";
-import { DenseWorkerRuntime } from "@/simulation/dense/dense-worker-runtime";
-import { type DenseWorkerResponse } from "@/simulation/dense/dense-worker-protocol";
+  FactorioDenseProjectionStore,
+  collectFactorioDenseFrameTransferables,
+  type FactorioDenseFrameDelta,
+} from "@/simulation/factorio-dense/factorio-dense-frame-delta";
+import { FactorioDenseWorkerRuntime } from "@/simulation/factorio-dense/factorio-dense-worker-runtime";
+import { type FactorioDenseWorkerResponse } from "@/simulation/factorio-dense/factorio-dense-worker-protocol";
 import {
-  DENSE_LOW_STANDARD_TICK_RATE_PER_SECOND,
-  DENSE_STANDARD_TICK_RATE_PER_SECOND,
+  FACTORIO_DENSE_LOW_STANDARD_TICK_RATE_PER_SECOND,
+  FACTORIO_DENSE_STANDARD_TICK_RATE_PER_SECOND,
 } from "@/simulation/contracts/tick-rate";
 import { compileSimulationTopology } from "@/simulation/topology/compiler";
 
@@ -32,7 +32,7 @@ import { compileSimulationTopology } from "@/simulation/topology/compiler";
 import { createWorldDocumentFromBlueprint } from "./blueprint-test-helpers";
 
 const SESSION = {
-  protocolVersion: DENSE_SIMULATION_PROTOCOL_VERSION,
+  protocolVersion: FACTORIO_DENSE_SIMULATION_PROTOCOL_VERSION,
   sessionId: "dense-checkpoint-transfer",
   topologyVersion: 1,
 } as const;
@@ -65,12 +65,12 @@ describe("Dense checkpoint 的传输缓冲区所有权", () => {
       registry,
       simulationMode: "single-base",
       poweredEntityIds: new Set(document.entityOrder),
-      standardTickRate: DENSE_STANDARD_TICK_RATE_PER_SECOND,
+      standardTickRate: FACTORIO_DENSE_STANDARD_TICK_RATE_PER_SECOND,
     });
     expect(topology.diagnostics.filter((diagnostic) => diagnostic.severity === "error"))
       .toEqual([]);
 
-    const runtime = new DenseWorkerRuntime(registry);
+    const runtime = new FactorioDenseWorkerRuntime(registry);
     let sequence = 1;
     const initialized = runtime.handleRequest({
       ...SESSION,
@@ -85,7 +85,7 @@ describe("Dense checkpoint 的传输缓冲区所有权", () => {
     if (initialized.type !== "topology-ready") {
       throw new Error(`Unexpected dense initialization response: ${initialized.type}.`);
     }
-    const projection = new DenseProjectionStore(initialized.layout.dictionary, SESSION);
+    const projection = new FactorioDenseProjectionStore(initialized.layout.dictionary, SESSION);
     projection.apply(initialized.initialDelta);
 
     const firstTick = transferResponseFrame(runtime.handleRequest({
@@ -118,7 +118,7 @@ describe("Dense checkpoint 的传输缓冲区所有权", () => {
       ...SESSION,
       sequence: sequence++,
       type: "advance-budget",
-      targetTickNumber: 1 + DENSE_STANDARD_TICK_RATE_PER_SECOND,
+      targetTickNumber: 1 + FACTORIO_DENSE_STANDARD_TICK_RATE_PER_SECOND,
       wallTimeBudgetMs: Number.MAX_SAFE_INTEGER,
     }));
     projection.apply(laterTick);
@@ -149,11 +149,11 @@ describe("Dense checkpoint 的传输缓冲区所有权", () => {
       poweredEntityIds: new Set(document.entityOrder),
       standardTickRate,
     });
-    const topology4 = compileAtRate(DENSE_STANDARD_TICK_RATE_PER_SECOND);
-    const topology2 = compileAtRate(DENSE_LOW_STANDARD_TICK_RATE_PER_SECOND);
-    const runtime = new DenseWorkerRuntime(registry);
+    const topology4 = compileAtRate(FACTORIO_DENSE_STANDARD_TICK_RATE_PER_SECOND);
+    const topology2 = compileAtRate(FACTORIO_DENSE_LOW_STANDARD_TICK_RATE_PER_SECOND);
+    const runtime = new FactorioDenseWorkerRuntime(registry);
     const session4 = {
-      protocolVersion: DENSE_SIMULATION_PROTOCOL_VERSION,
+      protocolVersion: FACTORIO_DENSE_SIMULATION_PROTOCOL_VERSION,
       sessionId: "dense-rate-4",
       topologyVersion: 1,
     } as const;
@@ -170,7 +170,7 @@ describe("Dense checkpoint 的传输缓冲区所有权", () => {
     if (initialized4.type !== "topology-ready") {
       throw new Error(`Unexpected Dense 4 TPS initialization: ${initialized4.type}.`);
     }
-    const projection4 = new DenseProjectionStore(initialized4.layout.dictionary, session4);
+    const projection4 = new FactorioDenseProjectionStore(initialized4.layout.dictionary, session4);
     projection4.apply(initialized4.initialDelta);
     projection4.apply(transferResponseFrame(runtime.handleRequest({
       ...session4,
@@ -182,7 +182,7 @@ describe("Dense checkpoint 的传输缓冲区所有权", () => {
     const beforeDownshift = projection4.materializeSnapshot();
 
     const session2 = {
-      protocolVersion: DENSE_SIMULATION_PROTOCOL_VERSION,
+      protocolVersion: FACTORIO_DENSE_SIMULATION_PROTOCOL_VERSION,
       sessionId: "dense-rate-2",
       topologyVersion: 2,
     } as const;
@@ -200,7 +200,7 @@ describe("Dense checkpoint 的传输缓冲区所有权", () => {
     if (initialized2.type !== "topology-ready") {
       throw new Error(`Unexpected Dense 2 TPS migration: ${initialized2.type}.`);
     }
-    const projection2 = new DenseProjectionStore(initialized2.layout.dictionary, session2);
+    const projection2 = new FactorioDenseProjectionStore(initialized2.layout.dictionary, session2);
     projection2.apply(initialized2.initialDelta);
     const afterDownshift = projection2.materializeSnapshot();
     expect(afterDownshift).toMatchObject({
@@ -222,7 +222,7 @@ describe("Dense checkpoint 的传输缓冲区所有权", () => {
     })));
     const beforeUpshift = projection2.materializeSnapshot();
     const session4Restored = {
-      protocolVersion: DENSE_SIMULATION_PROTOCOL_VERSION,
+      protocolVersion: FACTORIO_DENSE_SIMULATION_PROTOCOL_VERSION,
       sessionId: "dense-rate-4-restored",
       topologyVersion: 3,
     } as const;
@@ -240,7 +240,7 @@ describe("Dense checkpoint 的传输缓冲区所有权", () => {
     if (restored4.type !== "topology-ready") {
       throw new Error(`Unexpected Dense 4 TPS restoration: ${restored4.type}.`);
     }
-    const restoredProjection4 = new DenseProjectionStore(
+    const restoredProjection4 = new FactorioDenseProjectionStore(
       restored4.layout.dictionary,
       session4Restored,
     );
@@ -258,7 +258,7 @@ describe("Dense checkpoint 的传输缓冲区所有权", () => {
   });
 });
 
-function readRecipeProgressSeconds(snapshot: ReturnType<DenseProjectionStore["materializeSnapshot"]>) {
+function readRecipeProgressSeconds(snapshot: ReturnType<FactorioDenseProjectionStore["materializeSnapshot"]>) {
   return Object.values(snapshot.devices).flatMap((device) =>
     Object.entries(device.channelRecipes).flatMap(([channelId, recipe]) =>
       recipe === null
@@ -274,11 +274,11 @@ function readRecipeProgressSeconds(snapshot: ReturnType<DenseProjectionStore["ma
   );
 }
 
-function transferResponseFrame(response: DenseWorkerResponse): DenseFrameDelta {
+function transferResponseFrame(response: FactorioDenseWorkerResponse): FactorioDenseFrameDelta {
   if (response.type !== "frame-delta" && response.type !== "presentation-checkpoint") {
     throw new Error(`Unexpected dense frame response: ${response.type}.`);
   }
-  const buffers = collectDenseFrameTransferables(response.delta);
+  const buffers = collectFactorioDenseFrameTransferables(response.delta);
   const received = structuredClone(response, { transfer: [...buffers] });
   for (const buffer of buffers) {
     expect(buffer.byteLength).toBe(0);

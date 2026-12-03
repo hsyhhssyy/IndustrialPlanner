@@ -5,13 +5,11 @@ import type { RegistryContract } from "@/domain/registry/registry-contract";
 import { BELT_TRANSPORT_DURATION_SECONDS, PIPE_TRANSPORT_DURATION_SECONDS } from "@/domain/registry";
 import { createRegistryContract } from "@/registry";
 import { createRegistryQuery } from "@/registry/registry-query";
-import { createDenseBlueprintEngine } from "@/simulation/dense";
-import { createLegacyBlueprintEngine } from "@/simulation/legacy";
+import { createFactorioDenseBlueprintEngine } from "@/simulation/factorio-dense";
 import { compileSimulationTopology } from "@/simulation/topology";
 import { ACTIVITY_LIMITED_FORMULA_1_TAG } from "@/shared/registry/activity-availability";
 import { CONSUMPTION_RECIPE_TAG } from "@/shared/consumption-channel";
 import { createWorldDocumentFromBlueprint, loadBlueprintFromFile } from "./blueprint-test-helpers";
-import { SIMULATION_ENGINE_MATRIX } from "./simulation-engine-matrix";
 
 const RECIPE_ID = "aaa:fixture:req046:logistics";
 const families = [
@@ -21,7 +19,7 @@ const families = [
   { fixture: "pipe-splitter", definition: "pipe_splitter", item: "item_liquid_water", pipe: true },
 ] as const;
 
-describe.each(SIMULATION_ENGINE_MATRIX)("ST2-RQ-046 物流候选组合 [%s]", engineKind => {
+describe("ST2-RQ-046 Factorio 物流候选组合", () => {
   function scenario(family: typeof families[number], options: { inject?: boolean; manual?: "selected" | "unselected"; extras?: Partial<RecipeDefinition> } = {}) {
     const base = createRegistryContract();
     const fixture = options.manual === undefined ? family.fixture : `manual-${options.manual}`;
@@ -36,10 +34,10 @@ describe.each(SIMULATION_ENGINE_MATRIX)("ST2-RQ-046 物流候选组合 [%s]", en
     const recipeDefinitions = options.inject === false ? base.recipeDefinitions : [...base.recipeDefinitions, recipe];
     const registry: RegistryContract = { ...base, entityDefinitions, recipeDefinitions,
       queries: createRegistryQuery({ entityDefinitions, recipeDefinitions, itemDefinitions: base.itemDefinitions }) };
-    const topology = compileSimulationTopology({ document, registry, simulationMode: "single-base", standardTickRate: engineKind === "legacy" ? 20 : 4,
+    const topology = compileSimulationTopology({ document, registry, simulationMode: "single-base", standardTickRate: 4,
       poweredEntityIds: new Set(document.entityOrder), activeActivityIds: [] });
     expect(topology.diagnostics.filter(entry => entry.severity === "error")).toEqual([]);
-    const engine = (engineKind === "legacy" ? createLegacyBlueprintEngine : createDenseBlueprintEngine)(registry, { topology, powerMode: "infinite", initialSlots: [] });
+    const engine = createFactorioDenseBlueprintEngine(registry, { topology, powerMode: "infinite", initialSlots: [] });
     const targetId = topology.ordering.deviceOrder.find(id => topology.devices[id]!.sourceEntityId === "target")!;
     return { engine, topology, targetId,
       read: () => engine.readDevices().find(device => device.deviceId === targetId)!,

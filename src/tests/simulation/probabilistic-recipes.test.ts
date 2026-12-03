@@ -5,12 +5,12 @@ import { createRegistryContract } from "@/registry";
 import { createRegistryQuery } from "@/registry/registry-query";
 import { RECIPE_DEFINITIONS } from "@/registry/recipe-definition";
 import { compileSimulationTopology } from "@/simulation/topology";
-import { DenseSimulationKernel } from "@/simulation/dense/dense-simulation-kernel";
+import { FactorioDenseSimulationKernel } from "@/simulation/factorio-dense/factorio-dense-simulation-kernel";
 import { RecipeRandom, type RecipeRandomSource } from "@/simulation/recipe-selection";
-import { compileDenseTopologyLayout, DENSE_SIMULATION_PROTOCOL_VERSION } from "@/simulation/dense/dense-topology";
-import { DenseWorkerRuntime } from "@/simulation/dense/dense-worker-runtime";
-import { DenseProjectionStore } from "@/simulation/dense/dense-frame-delta";
-import type { DenseWorkerRequest, DenseWorkerResponse } from "@/simulation/dense/dense-worker-protocol";
+import { compileFactorioDenseTopologyLayout, FACTORIO_DENSE_SIMULATION_PROTOCOL_VERSION } from "@/simulation/factorio-dense/factorio-dense-topology";
+import { FactorioDenseWorkerRuntime } from "@/simulation/factorio-dense/factorio-dense-worker-runtime";
+import { FactorioDenseProjectionStore } from "@/simulation/factorio-dense/factorio-dense-frame-delta";
+import type { FactorioDenseWorkerRequest, FactorioDenseWorkerResponse } from "@/simulation/factorio-dense/factorio-dense-worker-protocol";
 import { createWorldDocumentFromBlueprint, loadBlueprintFromFile } from "./blueprint-test-helpers";
 
 function recipe(id: string, probability?: number, extras: Partial<RecipeDefinition> = {}): RecipeDefinition {
@@ -36,18 +36,18 @@ function scene(recipes: RecipeDefinition[], options: { twoDevices?: boolean; sib
   const document = createWorldDocumentFromBlueprint(loadBlueprintFromFile(`src/tests/fixtures/blueprints/simulation/probabilistic-recipes/${options.twoDevices ? "two-devices" : "single"}.schema7.json`));
   const topology = compileSimulationTopology({ document, registry, simulationMode: "single-base", standardTickRate: 2, poweredEntityIds: new Set(document.entityOrder) });
   expect(topology.diagnostics.filter(entry => entry.severity === "error")).toEqual([]);
-  const layout = compileDenseTopologyLayout(topology, registry);
-  const kernel = (random?: RecipeRandomSource) => new DenseSimulationKernel(topology, layout, registry, undefined, random);
+  const layout = compileFactorioDenseTopologyLayout(topology, registry);
+  const kernel = (random?: RecipeRandomSource) => new FactorioDenseSimulationKernel(topology, layout, registry, undefined, random);
   return { registry, topology, layout, kernel };
 }
 
-function machineSnapshot(kernel: DenseSimulationKernel, device = 0) {
+function machineSnapshot(kernel: FactorioDenseSimulationKernel, device = 0) {
   const index = kernel.layout.dictionary.deviceIds.findIndex(id => kernel.topology.devices[id]!.sourceEntityId === `machine-${device + 1}`);
   if (index < 0) throw new Error("Missing fixture machine");
   return kernel.createDeviceSnapshot(index);
 }
 
-function selected(kernel: DenseSimulationKernel, device = 0): string | null {
+function selected(kernel: FactorioDenseSimulationKernel, device = 0): string | null {
   // AI-REMOVED 2026-11-02:
   // Reason: 编译器补齐基地设备，字典首项并非测试设备。
   // Trigger: 新测试返回 null，装配修正已获主代理确认。
@@ -200,17 +200,17 @@ describe("ST2-RQ-046 概率选择", () => {
 
 function workerScene() {
   const test = scene([recipe("a", 1), recipe("b", 1)]);
-  const runtime = new DenseWorkerRuntime(test.registry);
+  const runtime = new FactorioDenseWorkerRuntime(test.registry);
   let sequence = 0; let topologyVersion = 1;
   const sessionId = "rq046";
-  let projection: DenseProjectionStore;
-  type Payload = DenseWorkerRequest extends infer Request ? Request extends DenseWorkerRequest ? Omit<Request, "protocolVersion" | "sessionId" | "sequence" | "topologyVersion"> : never : never;
-  const request = (payload: Payload): DenseWorkerResponse => {
-    const response = runtime.handleRequest({ protocolVersion: DENSE_SIMULATION_PROTOCOL_VERSION, sessionId, topologyVersion, sequence: ++sequence, ...payload } as DenseWorkerRequest);
+  let projection: FactorioDenseProjectionStore;
+  type Payload = FactorioDenseWorkerRequest extends infer Request ? Request extends FactorioDenseWorkerRequest ? Omit<Request, "protocolVersion" | "sessionId" | "sequence" | "topologyVersion"> : never : never;
+  const request = (payload: Payload): FactorioDenseWorkerResponse => {
+    const response = runtime.handleRequest({ protocolVersion: FACTORIO_DENSE_SIMULATION_PROTOCOL_VERSION, sessionId, topologyVersion, sequence: ++sequence, ...payload } as FactorioDenseWorkerRequest);
     if (response.type === "protocol-error") throw new Error(response.message);
     if (response.type === "frame-delta") projection.apply(response.delta);
     if (response.type === "presentation-checkpoint") {
-      if (payload.type === "switch-presentation") projection = new DenseProjectionStore(test.layout.dictionary, { sessionId, topologyVersion });
+      if (payload.type === "switch-presentation") projection = new FactorioDenseProjectionStore(test.layout.dictionary, { sessionId, topologyVersion });
       projection.replaceCheckpoint(response.delta);
     }
     return response;
@@ -219,7 +219,7 @@ function workerScene() {
     if (migration) { topologyVersion++; sequence = 0; }
     const result = request({ type: "initialize-session", topology: test.topology, powerMode: "infinite", powerConsumptionOverride: undefined, perfEnabled: false, debugDataEnabled: false, migration });
     if (result.type !== "topology-ready") throw new Error(result.type);
-    const store = new DenseProjectionStore(result.layout.dictionary, { sessionId, topologyVersion });
+    const store = new FactorioDenseProjectionStore(result.layout.dictionary, { sessionId, topologyVersion });
     store.apply(result.initialDelta);
     return store;
   };
@@ -231,7 +231,7 @@ function workerScene() {
       // AI-REMOVED 2026-11-02:
       // Reason: 真实投影必须接收 initialDelta 及所有中间帧，且不能使用自动补齐设备作为观测目标。
       // Trigger: 新测试 frame sequence 异常，装配修正已获主代理确认。
-      // Evidence: DenseProjectionStore.validateDelta 要求连续帧号。
+      // Evidence: FactorioDenseProjectionStore.validateDelta 要求连续帧号。
       // Replacement: request 中统一应用返回帧，initialize 中应用 initialDelta。
       // Risk: Low
       // Human Review: Required

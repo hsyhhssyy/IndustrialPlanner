@@ -36,7 +36,7 @@ describe("内部断连管道按支路排除", () => {
   it("旧识别任务的内部假边界在导入时排除；成功后完整原图与有效验收图分别保留", async () => {
     const workspace: WorkspaceContract = { state: createWorkspaceState(), registry, app: null, audio: null, editor: null,
       render: null, simulation: null, sync: null, blueprintPlanner: null };
-    const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+    const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
     const planner = createBlueprintPlannerHost(workspace, { storage: null });
     const blueprint = loadBlueprintFromFile(`${directory}plant-with-broken-pipe.schema7.json`), original = structuredClone(blueprint);
     try {
@@ -46,7 +46,7 @@ describe("内部断连管道按支路排除", () => {
       expect(exported.progress.message).toContain("内部管道断连");
       expect(exported.request.input.boundaries.every(boundary => !["bad1", "bad2", "bad3", "admission"].includes(boundary.entityId))).toBe(true);
       // 真实原图编译产生旧版假边界，导入必须清除其供料声明，不能因缺少物品锁住继续按钮。
-      const rawReport = await simulation.actions.runBlueprint({ blueprint, activeActivityIds: [], engine: { kind: "dense-v2", ticksPerSecond: 2 },
+      const rawReport = await simulation.actions.runBlueprint({ blueprint, activeActivityIds: [], engine: { kind: "factorio-dense", ticksPerSecond: 2 },
         scene: { externalEntities: [], externalSlotLinks: [], initialSlots: [], powerMode: "infinite" }, probes: [],
         warmupSeconds: 0, observationSeconds: .5, inventorySampleCount: 2, maxWallTimeMs: 30_000, collectAnalysis: true });
       const oldBoundaries = inspectBlueprintBoundaries(registry, blueprint, rawReport.analysis!);
@@ -83,7 +83,7 @@ describe("内部断连管道按支路排除", () => {
   it("排除后没有有效设备时明确失败并保留原图，不补成外部供料", async () => {
     const workspace: WorkspaceContract = { state: createWorkspaceState(), registry, app: null, audio: null, editor: null,
       render: null, simulation: null, sync: null, blueprintPlanner: null };
-    const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+    const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
     const planner = createBlueprintPlannerHost(workspace, { storage: null });
     const blueprint = loadBlueprintFromFile(`${directory}broken-only.schema7.json`);
     try {

@@ -63,7 +63,7 @@ import { createPlannerFailureSummary, recordPlannerSearch, recordPlannerVerifica
   type PlannerFailureReason, type PlannerSearchOutcome, type PlannerVerificationOutcome } from "./failure-summary";
 import type { PlannerSearchStatistics } from "./search-types";
 import { comparePlannerRanks } from "./quality";
-import { assertPlannerResultMatchesCandidate, assertPlannerWarehousePorts, assertPlannerCandidateBounds, meetsOperatingLimits, meetsProductionTargets, plannerOutputPerMinute } from "./verification";
+import { assertPlannerResultMatchesCandidate, assertPlannerWarehousePorts, assertPlannerCandidateBounds, meetsOperatingLimits, meetsProductionTargets, plannerOutputPerMinute, resolvePlannerVerificationEngine } from "./verification";
 import { PlannerSearchPortfolio } from "./search-portfolio";
 // AI-REMOVED 2026-11-29:
 // Reason: 输出组合由已登记的确定性身份解析。
@@ -718,7 +718,7 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         if (simulation === null) { verificationCompleted = true; throw new Error("仿真服务不可用。"); }
         publish(task, { phase: "verification", message: "正在验证产量与循环运行" }, false);
         let report = await simulation.actions.runBlueprint({ ...candidate.execution,
-          engine: { kind: "dense-v2", ticksPerSecond: 2 } }, signal);
+          engine: resolvePlannerVerificationEngine(workspace.registry, candidate.execution.blueprint.baseId) }, signal);
         if (signal.aborted || report.status === "cancelled") {
           verificationOutcome = "verificationCancelled";
           return;
@@ -755,7 +755,9 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         shard.pendingBranch = branch;
         const interrupted = () => signal.aborted;
         ({ candidate, report } = await straightenVerifiedDelivery(workspace.registry, task.file.request, { candidate, report },
-          improved => simulation.actions.runBlueprint({ ...improved.execution, engine: { kind: "dense-v2", ticksPerSecond: 2 } }, signal), interrupted, point.blueprintBaseline?.candidate.seed));
+          improved => simulation.actions.runBlueprint({ ...improved.execution,
+            engine: resolvePlannerVerificationEngine(workspace.registry, improved.execution.blueprint.baseId) }, signal),
+          interrupted, point.blueprintBaseline?.candidate.seed));
         if (interrupted()) {
           shard.pendingCandidate = verifiedCandidate;
           verificationOutcome = "verificationCancelled";
@@ -2259,7 +2261,7 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
     input = excludeDisconnectedBlueprintPipes(workspace.registry, input).input;
     if (!input.blueprint.entityOrder.length) throw new Error("排除内部断连管道后没有可识别的设备。");
     return workspace.simulation.actions.runBlueprint({ blueprint: input.blueprint, activeActivityIds: input.activeActivityIds,
-      engine: { kind: "dense-v2", ticksPerSecond: 2 },
+      engine: resolvePlannerVerificationEngine(workspace.registry, input.blueprint.baseId),
       scene: { externalEntities: [], externalSlotLinks: [], initialSlots: [], powerMode: "infinite" }, probes: [],
       warmupSeconds: 0, observationSeconds: 0.5, inventorySampleCount: 2, maxWallTimeMs: 30_000, collectAnalysis: true },
       AbortSignal.any([restorationAbort.signal, ...signal ? [signal] : []]));

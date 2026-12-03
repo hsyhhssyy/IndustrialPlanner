@@ -1,13 +1,10 @@
-import { RecipeRandom } from "@/simulation/recipe-selection";
 import type { BlueprintDocument } from "@/domain/document/blueprint-document";
 import { loadBlueprintVariantFromFile, loadBlueprintFromFile } from "./blueprint-test-helpers";
 import { describe, expect, it } from "vitest";
 
 import { createRegistryContract } from "@/registry";
-import { createSimulationMutableRuntimeState } from "@/simulation/legacy/runtime-state";
-import { advanceDevices } from "@/simulation/legacy/stage-1-advance-devices";
-import { settleRecipes } from "@/simulation/legacy/stage-5-settle-recipes";
-import { startRecipes } from "@/simulation/legacy/stage-7-start-recipes";
+import { FactorioDenseSimulationKernel } from "@/simulation/factorio-dense/factorio-dense-simulation-kernel";
+import { compileFactorioDenseTopologyLayout } from "@/simulation/factorio-dense/factorio-dense-topology";
 import { compileSimulationTopology } from "@/simulation/topology/compiler";
 import type { CompiledSimulationTopology } from "@/simulation/contracts/types";
 // AI-REMOVED 2026-09-14:
@@ -37,8 +34,6 @@ import type { CompiledSimulationTopology } from "@/simulation/contracts/types";
 import { createWorldDocumentFromBlueprint, findSlot, getDevice } from "./blueprint-test-helpers";
 import { runBlueprintSimulation } from "./blueprint-runner";
 import { describeSimulationEngineMatrix } from "./simulation-engine-matrix";
-
-const recipeRandom = new RecipeRandom();
 
 const registry = createRegistryContract();
 
@@ -147,25 +142,15 @@ describe("consumption channel device mechanism", () => {
     //       createEntity("vaporizer", "vaporizer_1", 0, 0),
     //     ])
     const topology = compilePoweredBlueprint(loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/metered-consumption/scene-03-one-consumption-item-62849b3a.schema7.json"));
-    const device = topology.devices["device:vaporizer"]!;
-    const state = createSimulationMutableRuntimeState(topology);
-    const slotId = getConsumptionSlotId(topology, device.id);
-    state.tickNumber = 1;
-    putItems(state, slotId, "item_gas_inert", 1);
-
-    settleRecipes(registry, topology, state);
-    startRecipes(registry, topology, state, recipeRandom);
-    expect(getRunningConsumptionRecipes(topology, state, device.id)).toHaveLength(1);
-    expect(state.persistent.slots[slotId]).toMatchObject({
-      itemType: "item_gas_inert",
-      count: 1,
-    });
-
-    advanceDevices(registry, topology, state, 199);
-    expect(state.persistent.slots[slotId]?.count).toBe(1);
-    advanceDevices(registry, topology, state, 1);
-    expect(state.persistent.slots[slotId]).toMatchObject({ itemType: null, count: 0 });
-    expect(state.transient.recipeStatsDelta.consumed.item_gas_inert).toBe(1);
+    const test = createConsumptionRuntime(topology, "vaporizer");
+    test.put("consume_buffer", "item_gas_inert", 1);
+    test.at(0);
+    expect(test.active()).toHaveLength(1);
+    expect(test.read("consume_buffer")).toMatchObject({ count: 1, reserved: 1 });
+    test.kernel.advanceToTick(test.kernel.tickNumber + topology.standardTickRate * 10 - 1);
+    expect(test.read("consume_buffer").count).toBe(1);
+    test.at(10);
+    expect(test.read("consume_buffer")).toMatchObject({ count: 0, reserved: 0 });
   });
 
   it("starts five recipes concurrently and leaves no capacity for a sixth item", () => {
@@ -181,22 +166,15 @@ describe("consumption channel device mechanism", () => {
     //       createEntity("vaporizer", "vaporizer_1", 0, 0),
     //     ])
     const topology = compilePoweredBlueprint(loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/metered-consumption/scene-04-five-consumption-items-d13b6eff.schema7.json"));
-    const device = topology.devices["device:vaporizer"]!;
-    const state = createSimulationMutableRuntimeState(topology);
-    const slotId = getConsumptionSlotId(topology, device.id);
-    state.tickNumber = 1;
-    putItems(state, slotId, "item_gas_inert", 5);
-
-    settleRecipes(registry, topology, state);
-    startRecipes(registry, topology, state, recipeRandom);
-    const recipes = getRunningConsumptionRecipes(topology, state, device.id);
+    const test = createConsumptionRuntime(topology, "vaporizer");
+    test.put("consume_buffer", "item_gas_inert", 5);
+    test.at(0);
+    const recipes = test.active();
     expect(recipes).toHaveLength(5);
-    expect(new Set(recipes.map((recipe) => recipe.recipeId))).toEqual(
-      new Set(["r_gas_diffuser_inert_gas_environment_basic"]),
-    );
-    expect(recipes.reduce((total, recipe) => total + recipe.reservations.length, 0)).toBe(5);
-    expect(topology.slots[slotId]!.capacity - state.persistent.slots[slotId]!.count).toBe(0);
-    expect(state.persistent.slots[slotId]?.count).toBe(5);
+    expect(new Set(recipes.map(recipe => recipe.recipeId)))
+      .toEqual(new Set(["r_gas_diffuser_inert_gas_environment_basic"]));
+    expect(test.read("consume_buffer")).toMatchObject({ count: 5, reserved: 5 });
+    expect(getStorageSlot(topology, "device:vaporizer", "consume_buffer").capacity).toBe(5);
   });
 
   it("starts and completes consumption while the device is outside every power range", () => {
@@ -212,18 +190,14 @@ describe("consumption channel device mechanism", () => {
     //       createEntity("transmuter", "transmuter_1_gastrans", 0, 0),
     //     ])
     const topology = compileBlueprint(loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/metered-consumption/scene-05-out-of-range-consumption-cd40b977.schema7.json"), false);
-    const device = topology.devices["device:transmuter"]!;
-    const state = createSimulationMutableRuntimeState(topology);
-    state.tickNumber = 1;
-    const slotId = getConsumptionSlotId(topology, device.id);
-    putItems(state, slotId, "item_liquid_xiranite", 1);
-
-    expect(device.powerStatus).toBe("out-of-power-range");
-    settleRecipes(registry, topology, state);
-    startRecipes(registry, topology, state, recipeRandom, "real", 0, topology.totalPowerDemand);
-    expect(getRunningConsumptionRecipes(topology, state, device.id)).toHaveLength(1);
-    advanceDevices(registry, topology, state, 200, "real", 0, topology.totalPowerDemand);
-    expect(state.persistent.slots[slotId]).toMatchObject({ itemType: null, count: 0 });
+    const test = createConsumptionRuntime(topology, "transmuter");
+    test.kernel.setPowerMode("real");
+    test.put("consume_buffer", "item_liquid_xiranite", 1);
+    expect(topology.devices["device:transmuter"]!.powerStatus).toBe("out-of-power-range");
+    test.at(0);
+    expect(test.active()).toHaveLength(1);
+    test.at(10);
+    expect(test.read("consume_buffer")).toMatchObject({ count: 0, reserved: 0 });
   });
 
   it("keeps staggered arrivals on independent ten-second lifetimes", () => {
@@ -239,24 +213,15 @@ describe("consumption channel device mechanism", () => {
     //       createEntity("vaporizer", "vaporizer_1", 0, 0),
     //     ])
     const topology = compilePoweredBlueprint(loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/metered-consumption/scene-06-staggered-consumption-5134c1df.schema7.json"));
-    const vaporizer = topology.devices["device:vaporizer"]!;
-    const state = createSimulationMutableRuntimeState(topology);
-    const slotId = getConsumptionSlotId(topology, vaporizer.id);
-    state.tickNumber = 1;
-    putItems(state, slotId, "item_gas_inert", 1);
-    settleRecipes(registry, topology, state);
-    startRecipes(registry, topology, state, recipeRandom);
-    advanceDevices(registry, topology, state, 100);
-
-    putItems(state, slotId, "item_gas_inert", 2);
-    settleRecipes(registry, topology, state);
-    startRecipes(registry, topology, state, recipeRandom);
-    advanceDevices(registry, topology, state, 100);
-    expect(state.persistent.slots[slotId]?.count).toBe(1);
-    expect(getRunningConsumptionRecipes(topology, state, vaporizer.id)).toHaveLength(1);
-
-    advanceDevices(registry, topology, state, 100);
-    expect(state.persistent.slots[slotId]).toMatchObject({ itemType: null, count: 0 });
+    const test = createConsumptionRuntime(topology, "vaporizer");
+    test.put("consume_buffer", "item_gas_inert", 1);
+    test.at(5);
+    test.put("consume_buffer", "item_gas_inert", 2, true);
+    test.at(10);
+    expect(test.read("consume_buffer").count).toBe(1);
+    expect(test.active()).toHaveLength(1);
+    test.at(16);
+    expect(test.read("consume_buffer")).toMatchObject({ count: 0, reserved: 0 });
   });
 
   it("starts a normal recipe in the same settle frame, then freezes and resumes it with consumption", () => {
@@ -275,39 +240,21 @@ describe("consumption channel device mechanism", () => {
     //       }),
     //     ])
     const topology = compilePoweredBlueprint(loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/metered-consumption/scene-07-consumption-gated-transmuter-db40639e.schema7.json"));
-    const device = topology.devices["device:transmuter"]!;
-    const state = createSimulationMutableRuntimeState(topology);
-    state.tickNumber = 1;
-    const slotId = getConsumptionSlotId(topology, device.id);
-    const normalInputSlotId = getStorageSlotId(topology, device.id, "liquid_input_buffer");
-    const normalChannel = device.recipeChannels.find((channel) => channel.type === "normal-channel")!;
-    state.tickNumber = 1;
-    putItems(state, slotId, "item_liquid_xiranite", 1);
-    settleRecipes(registry, topology, state);
-    startRecipes(registry, topology, state, recipeRandom);
-    advanceDevices(registry, topology, state, 100);
-
-    putItems(state, normalInputSlotId, "item_liquid_xiranite_enr", 2);
-    settleRecipes(registry, topology, state);
-    startRecipes(registry, topology, state, recipeRandom);
-    const runningRecipe = state.persistent.devices[device.id]?.channelRecipes[normalChannel.id];
-    expect(runningRecipe).toMatchObject({ recipeId, progressTicks: 0, state: "running" });
-
-    advanceDevices(registry, topology, state, 100);
-    expect(state.persistent.slots[slotId]?.count).toBe(0);
-    expect(runningRecipe?.progressTicks).toBe(100);
-
-    state.transient.activeConsumptionDeviceIds = new Set();
-    advanceDevices(registry, topology, state, 20);
-    expect(state.persistent.devices[device.id]?.channelRecipes[normalChannel.id]).toBe(runningRecipe);
-    expect(runningRecipe?.progressTicks).toBe(100);
-
-    putItems(state, slotId, "item_liquid_xiranite", 1);
-    settleRecipes(registry, topology, state);
-    startRecipes(registry, topology, state, recipeRandom);
-    advanceDevices(registry, topology, state, 20);
-    expect(state.persistent.devices[device.id]?.channelRecipes[normalChannel.id]).toBe(runningRecipe);
-    expect(runningRecipe?.progressTicks).toBe(120);
+    const test = createConsumptionRuntime(topology, "transmuter");
+    test.put("consume_buffer", "item_liquid_xiranite", 1);
+    test.at(4);
+    test.put("liquid_input_buffer", "item_liquid_xiranite_enr", 2, true);
+    test.at(5);
+    expect(test.normal()).toMatchObject({ recipeId, state: "running" });
+    test.at(10);
+    expect(test.read("consume_buffer").count).toBe(0);
+    const frozen = test.normal()?.progressTicks;
+    expect(frozen).toBeGreaterThan(0);
+    test.at(11);
+    expect(test.normal()?.progressTicks).toBe(frozen);
+    test.put("consume_buffer", "item_liquid_xiranite", 1, true);
+    test.at(13);
+    expect(test.normal()?.progressTicks).toBeGreaterThan(frozen!);
   });
 
   it("runs consumption without power and commits waiting output after power and consumption stop", () => {
@@ -329,36 +276,31 @@ describe("consumption channel device mechanism", () => {
     //       }),
     //     ])
     const topology = compilePoweredBlueprint(loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/metered-consumption/scene-08-powerless-consumption-67b7fae1.schema7.json"));
-    const device = topology.devices["device:transmuter"]!;
-    const state = createSimulationMutableRuntimeState(topology);
-    state.tickNumber = 1;
-    const consumptionSlotId = getConsumptionSlotId(topology, device.id);
-    const outputSlotId = topology.nodes[`${device.id}/node:gas_output_buffer`]!.slotIds[0]!;
-    const normalChannel = device.recipeChannels.find((channel) => channel.type === "normal-channel")!;
-    putItems(state, consumptionSlotId, "item_liquid_xiranite", 1);
-
-    settleRecipes(registry, topology, state);
-    startRecipes(registry, topology, state, recipeRandom, "real", 0, topology.totalPowerDemand);
-    expect(getRunningConsumptionRecipes(topology, state, device.id)).toHaveLength(1);
-    expect(state.persistent.devices[device.id]?.channelRecipes[normalChannel.id] ?? null).toBeNull();
-    advanceDevices(registry, topology, state, 200, "real", 0, topology.totalPowerDemand);
-    expect(state.persistent.slots[consumptionSlotId]?.count).toBe(0);
+    const test = createConsumptionRuntime(topology, "transmuter");
+    test.kernel.setPowerConsumptionOverride(1_000_000);
+    test.kernel.setPowerMode("real");
+    test.put("consume_buffer", "item_liquid_xiranite", 1);
+    test.at(0);
+    expect(test.active()).toHaveLength(1);
+    expect(test.normal() ?? null).toBeNull();
+    test.at(10);
+    expect(test.read("consume_buffer").count).toBe(0);
 
     // 先在有电且有消耗许可时把普通配方推进到 waiting-output。
-    putItems(state, consumptionSlotId, "item_liquid_xiranite", 1);
-    settleRecipes(registry, topology, state);
-    startRecipes(registry, topology, state, recipeRandom);
-    advanceDevices(registry, topology, state, 40);
-    expect(state.persistent.devices[device.id]?.channelRecipes[normalChannel.id]?.state)
-      .toBe("waiting-output");
+    test.kernel.setPowerMode("infinite");
+    test.put("consume_buffer", "item_liquid_xiranite", 1);
+    test.at(13);
+    expect(test.normal()?.state).toBe("waiting-output");
 
-    advanceDevices(registry, topology, state, 160);
-    state.transient.activeConsumptionDeviceIds = new Set();
-    state.persistent.slots[outputSlotId]!.count = 49;
-    settleRecipes(registry, topology, state);
-    startRecipes(registry, topology, state, recipeRandom, "real", 0, topology.totalPowerDemand);
-    expect(state.persistent.devices[device.id]?.channelRecipes[normalChannel.id] ?? null).toBeNull();
-    expect(state.persistent.slots[outputSlotId]?.count).toBe(50);
+    test.kernel.setPowerMode("real");
+    test.at(21);
+    const output = getStorageSlot(topology, "device:transmuter", "gas_output_buffer");
+    const outputIndex = test.kernel.layout.dictionary.slotIds.indexOf(output.id);
+    const prior = test.kernel.state.readSlot(outputIndex);
+    test.kernel.state.writeSlot(outputIndex, { ...prior, count: prior.count - 1 });
+    test.at(22);
+    expect(test.normal() ?? null).toBeNull();
+    expect(test.read("gas_output_buffer").count).toBe(50);
   });
 });
 
@@ -377,52 +319,40 @@ function compileBlueprint(
     document,
     registry,
     simulationMode: "single-base",
+    standardTickRate: 4,
     poweredEntityIds: powered ? new Set(document.entityOrder) : new Set(),
   });
 }
 
-function getConsumptionSlotId(
-  topology: CompiledSimulationTopology,
-  deviceId: string,
-): string {
-  const device = topology.devices[deviceId]!;
-  const nodeId = device.nodeIds.find(
-    (candidate) => topology.nodes[candidate]?.sourceStorageSlotGroupId === "consume_buffer",
-  )!;
-  return topology.nodes[nodeId]!.slotIds[0]!;
+function getStorageSlot(topology: CompiledSimulationTopology, deviceId: string, group: string) {
+  const nodeId = topology.devices[deviceId]!.nodeIds.find(id => topology.nodes[id]?.sourceStorageSlotGroupId === group)!;
+  return topology.slots[topology.nodes[nodeId]!.slotIds[0]!]!;
 }
 
-function getStorageSlotId(
-  topology: CompiledSimulationTopology,
-  deviceId: string,
-  storageGroupId: string,
-): string {
+function createConsumptionRuntime(topology: CompiledSimulationTopology, entityId: string) {
+  const deviceId = `device:${entityId}`;
+  const layout = compileFactorioDenseTopologyLayout(topology, registry);
+  const kernel = new FactorioDenseSimulationKernel(topology, layout, registry);
+  const deviceIndex = layout.dictionary.deviceIds.indexOf(deviceId);
   const device = topology.devices[deviceId]!;
-  const nodeId = device.nodeIds.find(
-    (candidate) => topology.nodes[candidate]?.sourceStorageSlotGroupId === storageGroupId,
-  )!;
-  return topology.nodes[nodeId]!.slotIds[0]!;
-}
-
-function putItems(
-  state: ReturnType<typeof createSimulationMutableRuntimeState>,
-  slotId: string,
-  itemType: string,
-  count: number,
-): void {
-  state.persistent.slots[slotId] = { itemType, count };
-  state.transient.reservedAmountByStorageSlotId = null;
-}
-
-function getRunningConsumptionRecipes(
-  topology: CompiledSimulationTopology,
-  state: ReturnType<typeof createSimulationMutableRuntimeState>,
-  deviceId: string,
-) {
-  const device = topology.devices[deviceId]!;
-  const deviceState = state.persistent.devices[deviceId]!;
-  return device.recipeChannels
-    .filter((channel) => channel.type === "consumption-channel")
-    .map((channel) => deviceState.channelRecipes[channel.id] ?? null)
-    .filter((recipe): recipe is NonNullable<typeof recipe> => recipe?.state === "running");
+  const recipes = () => kernel.createDeviceSnapshot(deviceIndex).channelRecipes;
+  return {
+    kernel,
+    put(group: string, itemType: string, count: number, fillRemaining = false) {
+      const slot = getStorageSlot(topology, deviceId, group);
+      kernel.patchRuntimeSlot({ entityId, storageGroupId: group, slotId: slot.sourceSlotId!,
+        itemType, count, ignoreStock: false, ...(fillRemaining ? { fillRemaining: true as const } : {}) });
+    },
+    at(seconds: number) { kernel.advanceToTick(seconds * topology.standardTickRate + 1); },
+    read(group: string) {
+      const slot = getStorageSlot(topology, deviceId, group);
+      return kernel.state.readSlot(layout.dictionary.slotIds.indexOf(slot.id));
+    },
+    active: () => device.recipeChannels.filter(channel => channel.type === "consumption-channel")
+      .flatMap(channel => {
+        const recipe = recipes()[channel.id];
+        return recipe?.state === "running" ? [recipe] : [];
+      }),
+    normal: () => recipes()[device.recipeChannels.find(channel => channel.type === "normal-channel")!.id],
+  };
 }

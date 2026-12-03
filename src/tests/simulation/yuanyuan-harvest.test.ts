@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createRegistryContract } from "@/registry";
 import { compileSimulationTopology } from "@/simulation/topology";
-import { DenseSimulationKernel } from "@/simulation/dense/dense-simulation-kernel";
-import { compileDenseTopologyLayout } from "@/simulation/dense/dense-topology";
+import { FactorioDenseSimulationKernel } from "@/simulation/factorio-dense/factorio-dense-simulation-kernel";
+import { compileFactorioDenseTopologyLayout } from "@/simulation/factorio-dense/factorio-dense-topology";
 import { compileDeviceStates } from "@/simulation/device-state";
 import { createWorldDocumentFromBlueprint, loadBlueprintFromFile } from "./blueprint-test-helpers";
 
@@ -12,8 +12,8 @@ describe("缘缘庄与旧田块的真实收获入仓", () => {
     const document = createWorldDocumentFromBlueprint(loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/dense-irrigation/yuanyuan-harvest.schema7.json"));
     const topology = compileSimulationTopology({ document, registry, simulationMode: "single-base", standardTickRate: 2, poweredEntityIds: new Set() });
     expect(topology.diagnostics.filter(entry => entry.severity === "error")).toEqual([]);
-    const layout = compileDenseTopologyLayout(topology, registry);
-    const kernel = new DenseSimulationKernel(topology, layout, registry);
+    const layout = compileFactorioDenseTopologyLayout(topology, registry);
+    const kernel = new FactorioDenseSimulationKernel(topology, layout, registry);
     const checkpoint = kernel.createCheckpoint();
     const statePrograms = compileDeviceStates(topology, registry);
     const plotIndexes: number[] = [];

@@ -41,7 +41,7 @@ export async function runHeadlessPlanner(args: readonly string[]): Promise<void>
   try {
     const workspace: WorkspaceContract = { state: createWorkspaceState(), registry: createRegistryContract(), app: null,
       editor: null, render: null, simulation: null, sync: null, audio: null, blueprintPlanner: null };
-    const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+    const simulation = createSimulationHost(workspace, { workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
     const session = { workspace, planners: new Set<NodePlannerClient>(),
       async dispose() { try { await Promise.all([...this.planners].map(planner => planner.dispose())); } finally { simulation.dispose(); } } };
     try {
@@ -125,8 +125,11 @@ export async function runHeadlessPlanner(args: readonly string[]): Promise<void>
         } finally { await unlink(staging).catch(() => undefined); }
         const result = host.queries.getResult(id);
         if (result && !isBlueprintRecognitionRequest(file.request) && savedBlueprintId !== result.blueprint.blueprintId) {
+          const best = (file.checkpoint as PlannerCheckpoint).best;
+          const engineKind = best?.report.engineKind;
           const path = await saveSuccessfulPlanning(session.workspace.registry, file.request.plan.name,
-            result.blueprint, file.request, { result, checkpoint: file.checkpoint, engineKind: "dense-v2", ticksPerSecond: 2 });
+            result.blueprint, file.request, { result, checkpoint: file.checkpoint, engineKind,
+              ...(engineKind === "factorio-dense" ? { ticksPerSecond: 2 } : {}) });
           savedBlueprintId = result.blueprint.blueprintId;
           console.log(`最优蓝图：${path}`);
         }

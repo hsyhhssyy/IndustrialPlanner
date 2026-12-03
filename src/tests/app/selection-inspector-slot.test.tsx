@@ -131,7 +131,7 @@ function attachSimulationStub(
   const getDeviceRuntimeStatus = vi.fn(() => options.runtimeStatus);
 
   workspace.simulation = {
-    engineKind: "legacy",
+    engineKind: "factorio-dense",
     state: {
       runningState: options.state,
       simulationMode: "single-base",
@@ -301,7 +301,7 @@ describe("SelectionInspectorSlot", () => {
     const editor = editorHost;
     const currentAppHost = createAppTestHost(workspace);
     appHost = currentAppHost;
-    const simulation = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime" });
+    const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime" });
     workspace.simulation = simulation;
     const panel = () => container.querySelector<HTMLElement>("[data-inspector-key='regional-rebuilding-depot']");
     const rows = () => [...(panel()?.querySelectorAll("dl > div") ?? [])].map((row) => ({

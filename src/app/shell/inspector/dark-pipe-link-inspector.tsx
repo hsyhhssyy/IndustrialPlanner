@@ -102,7 +102,7 @@ export const DarkPipeLinkInspector = observer(function DarkPipeLinkInspector({
     && selectingState?.sourceBaseId === documentSnapshot?.baseId
     && selectingState?.sourceEntityId === entity.id;
   const canCreateRegionalLink = appHost.state.settings.regionalMultiBaseEnabled
-    && appHost.workspace.simulation?.engineKind === "dense-v2";
+    && appHost.workspace.simulation?.engineKind === "factorio-dense";
   const activeRegionalLink = canCreateRegionalLink ? currentRegionalLink : null;
 
   const currentBase = documentSnapshot === null

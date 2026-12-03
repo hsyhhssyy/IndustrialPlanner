@@ -251,7 +251,6 @@ describe("WorkbenchSettingsDialogController", () => {
         "other-debug-mode": true,
         "other-experimental-features": false,
         "experimental-blueprint-production-planning": false,
-        "debug-legacy-simulation-engine": false,
         "debug-simulation-worker-detailed-report": true,
         ...(FORCE_FLATTEN_BLUEPRINT_VERSION_DEBUG_OPTION_ENABLED
           ? { "debug-force-flatten-blueprint-version": false }
@@ -529,7 +528,6 @@ describe("WorkbenchSettingsDialogController", () => {
       values: {
         "other-experimental-features": false,
         "other-debug-mode": true,
-        "debug-legacy-simulation-engine": true,
       },
     }));
 
@@ -576,7 +574,6 @@ describe("WorkbenchSettingsDialogController", () => {
       expect(controller.getValue(setting.id)).toBe(setting.defaultValue);
       expect(controller.isSettingEditable(setting.id)).toBe(false);
     }
-    expect(controller.getValue("debug-legacy-simulation-engine")).toBe(true);
 
     controller.updateSelectValue("sync-provider", "cloudflare");
     expect(syncProvider).toBe("none");
@@ -587,7 +584,6 @@ describe("WorkbenchSettingsDialogController", () => {
     controller.updateSwitchValue("experimental-regional-multi-base", true);
     controller.updateSwitchValue("experimental-virtual-mouse-pointer", true);
 
-    expect(controller.getValue("debug-legacy-simulation-engine")).toBe(true);
     expect(gamePlayDeviceAnimations).toBe(true);
     expect(syncProvider).toBe("cloudflare");
     expect(regionalMultiBase).toBe(true);
@@ -603,29 +599,19 @@ describe("WorkbenchSettingsDialogController", () => {
     expect(syncProvider).toBe("none");
     expect(regionalMultiBase).toBe(false);
     expect(virtualMousePointer).toBe(false);
-    expect(controller.getValue("debug-legacy-simulation-engine")).toBe(true);
   });
 
-  it("places the legacy solver switch under debug mode, independent of experimental features", () => {
+
+  it.each([false, true])("忽略旧求解器布尔设置 %s，同时恢复调试模式", (legacyValue) => {
+    localStorage.setItem(USER_SETTINGS_DIALOG_LOCAL_STORAGE_KEY, JSON.stringify({
+      selectedGroupId: "debug",
+      values: { "other-debug-mode": true, "debug-legacy-simulation-engine": legacyValue },
+    }));
     const controller = new WorkbenchSettingsDialogController();
-    const experimentalGroup = WORKBENCH_SETTINGS_GROUPS.find((group) => group.id === "experimental");
-    const debugGroup = WORKBENCH_SETTINGS_GROUPS.find((group) => group.id === "debug");
-
-    expect(experimentalGroup?.items.some((setting) => setting.id === "debug-legacy-simulation-engine")).toBe(false);
-    expect(debugGroup?.items.some((setting) => setting.id === "debug-legacy-simulation-engine")).toBe(true);
-    expect(controller.getValue("debug-legacy-simulation-engine")).toBe(false);
-    expect(controller.isSettingEditable("debug-legacy-simulation-engine")).toBe(false);
-
-    controller.updateSwitchValue("debug-legacy-simulation-engine", true);
-    expect(controller.getValue("debug-legacy-simulation-engine")).toBe(false);
-
-    controller.updateSwitchValue("other-debug-mode", true);
-    expect(controller.isSettingEditable("debug-legacy-simulation-engine")).toBe(true);
-    controller.updateSwitchValue("debug-legacy-simulation-engine", true);
-    expect(controller.getValue("debug-legacy-simulation-engine")).toBe(true);
-    controller.updateSwitchValue("other-debug-mode", false);
-    expect(controller.isSettingEditable("debug-legacy-simulation-engine")).toBe(false);
-    expect(controller.getValue("debug-legacy-simulation-engine")).toBe(true);
+    expect(controller.getValue("other-debug-mode")).toBe(true);
+    expect(controller.getValue("debug-legacy-simulation-engine")).toBeUndefined();
+    expect(WORKBENCH_SETTINGS_GROUPS.flatMap(group => group.items).map(item => item.id))
+      .not.toContain("debug-legacy-simulation-engine");
   });
 
   it("locks device icons on when simplified device icons are enabled", () => {
@@ -779,7 +765,6 @@ describe("WorkbenchSettingsDialogController", () => {
         "other-debug-mode": true,
         "other-experimental-features": false,
         "experimental-blueprint-production-planning": false,
-        "debug-legacy-simulation-engine": false,
         "debug-simulation-worker-detailed-report": false,
         ...(FORCE_FLATTEN_BLUEPRINT_VERSION_DEBUG_OPTION_ENABLED
           ? { "debug-force-flatten-blueprint-version": false }

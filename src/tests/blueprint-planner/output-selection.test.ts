@@ -15,7 +15,7 @@ it("自动输出按完整有效面积择优，两种拓扑分别续搜并共享�
   const request = { ...input, options: { ...input.options, solidOutput: "auto" as const } };
   const before = JSON.stringify(request);
   try {
-    const result = await runPlannerBatch(request, { engineKind: "dense-v2", attempts: 4, localEvaluations: 50_000 }, session);
+    const result = await runPlannerBatch(request, { engineKind: "factorio-dense", attempts: 4, localEvaluations: 50_000 }, session);
     // AI-CORRECTION 2026-10-11：输出方式独立随机抽样；固定种子的本组搜索覆盖两种方式，不再要求交替顺序。
     expect(result.records).toHaveLength(4);
     expect(new Set(result.records.map(record => record.solidOutput))).toEqual(new Set(["stash", "warehouse"]));
@@ -45,7 +45,7 @@ it("自动输出按完整有效面积择优，两种拓扑分别续搜并共享�
     expect(result.localEvaluations).toBe(result.records.reduce((sum, record) => sum + record.search!.evaluations, 0));
     // 独立功能回归不混入上面自动搜索的五万次预算或选优成绩。
     const warehouse = await runPlannerBatch({ ...request, options: { ...request.options, solidOutput: "warehouse" } },
-      { engineKind: "dense-v2", attempts: 1, localEvaluations: 12_500 }, session);
+      { engineKind: "factorio-dense", attempts: 1, localEvaluations: 12_500 }, session);
     expect(warehouse.successes).toBe(1);
     const verified = [...successes, ...warehouse.records];
     expect(new Set(verified.map(record => record.solidOutput))).toEqual(new Set(["stash", "warehouse"]));

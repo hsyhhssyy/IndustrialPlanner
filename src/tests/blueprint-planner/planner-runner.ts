@@ -37,7 +37,7 @@
 //   readonly startVariant?: number;
 //   readonly candidateSeconds?: number;
 //   readonly verificationSeconds?: number;
-//   readonly engineKind: Extract<SimulationEngineKind, "dense-v2">;
+//   readonly engineKind: Extract<SimulationEngineKind, "factorio-dense">;
 //   readonly profile?: Partial<PlannerSearchProfile>;
 // }
 // 
@@ -58,7 +58,7 @@
 // }
 // 
 // export async function runPlannerBatch(request: BlueprintPlannerRequest, options: PlannerBatchOptions) {
-//   if (options.engineKind !== "dense-v2") throw new Error("EDA 测试固定使用 dense-v2 引擎。");
+//   if (options.engineKind !== "factorio-dense") throw new Error("EDA 测试固定使用 dense-v2 引擎。");
 //   if ((options.attempts === undefined) === (options.seconds === undefined)) throw new Error("必须且只能指定 attempts 或 seconds。");
 //   if (options.attempts !== undefined && (!Number.isInteger(options.attempts) || options.attempts <= 0)) throw new Error("attempts 必须是正整数。");
 //   if (options.seconds !== undefined && (!Number.isFinite(options.seconds) || options.seconds <= 0)) throw new Error("seconds 必须大于零。");
@@ -70,7 +70,7 @@
 //   const workspace: WorkspaceContract = { state: createWorkspaceState(), registry: createRegistryContract(), app: null,
 //     editor: null, render: null, simulation: null, sync: null, blueprintPlanner: null };
 //   validatePlannerRequest(workspace.registry, request);
-//   const simulation = createSimulationHost(workspace, { engineKind: options.engineKind, workerMode: "runtime", blueprintDenseTickRate: 2 });
+//   const simulation = createSimulationHost(workspace, { engineKind: options.engineKind, workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
 //   const planner = new NodePlannerClient();
 //   const startedAt = performance.now(), deadline = startedAt + (options.seconds ?? Infinity) * 1000;
 //   const records: PlannerAttemptRecord[] = [];

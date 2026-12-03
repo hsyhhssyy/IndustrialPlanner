@@ -967,13 +967,6 @@
       ]
     },
     {
-      "file": "src/tests/fixtures/blueprints/collections/simulation/dense-host-regressions/scene-01-variant-1.schema7.json",
-      "role": "test-scene",
-      "schemaVersion": 7,
-      "version": "fixture-v1",
-      "unknownDefinitionIds": []
-    },
-    {
       "file": "src/tests/fixtures/blueprints/collections/simulation/dense-host-regressions/scene-01-variant-2.schema7.json",
       "role": "test-scene",
       "schemaVersion": 7,
@@ -981,21 +974,7 @@
       "unknownDefinitionIds": []
     },
     {
-      "file": "src/tests/fixtures/blueprints/collections/simulation/dense-host-regressions/scene-02-variant-1.schema7.json",
-      "role": "test-scene",
-      "schemaVersion": 7,
-      "version": "fixture-v1",
-      "unknownDefinitionIds": []
-    },
-    {
       "file": "src/tests/fixtures/blueprints/collections/simulation/dense-host-regressions/scene-02-variant-2.schema7.json",
-      "role": "test-scene",
-      "schemaVersion": 7,
-      "version": "fixture-v1",
-      "unknownDefinitionIds": []
-    },
-    {
-      "file": "src/tests/fixtures/blueprints/collections/simulation/dense-host-regressions/scene-03-variant-1.schema7.json",
       "role": "test-scene",
       "schemaVersion": 7,
       "version": "fixture-v1",
@@ -2276,6 +2255,27 @@
       "unknownDefinitionIds": []
     },
     {
+      "file": "src/tests/fixtures/blueprints/simulation/blockage-auto-clearance/scene-01-variant-1.schema7.json",
+      "role": "test-scene",
+      "schemaVersion": 7,
+      "version": "fixture-v1",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "src/tests/fixtures/blueprints/simulation/blockage-auto-clearance/scene-01-variant-2.schema7.json",
+      "role": "test-scene",
+      "schemaVersion": 7,
+      "version": "fixture-v1",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "src/tests/fixtures/blueprints/simulation/blockage-auto-clearance/scene-01-variant-3.schema7.json",
+      "role": "test-scene",
+      "schemaVersion": 7,
+      "version": "fixture-v1",
+      "unknownDefinitionIds": []
+    },
+    {
       "file": "src/tests/fixtures/blueprints/simulation/bridge-direction/scene-01-bridge-direction-verify-a1e0eae4.schema7.json",
       "role": "test-scene",
       "schemaVersion": 7,
@@ -2381,13 +2381,6 @@
       "unknownDefinitionIds": []
     },
     {
-      "file": "src/tests/fixtures/blueprints/simulation/dense-host-regressions/scene-01-topology-add-legacy-4b6fffb4.schema7.json",
-      "role": "test-scene",
-      "schemaVersion": 7,
-      "version": "fixture-v1",
-      "unknownDefinitionIds": []
-    },
-    {
       "file": "src/tests/fixtures/blueprints/simulation/dense-host-regressions/scene-02-topology-local-reset-dense-v2-0382d199.schema7.json",
       "role": "test-scene",
       "schemaVersion": 7,
@@ -2395,21 +2388,7 @@
       "unknownDefinitionIds": []
     },
     {
-      "file": "src/tests/fixtures/blueprints/simulation/dense-host-regressions/scene-02-topology-local-reset-legacy-e4d06974.schema7.json",
-      "role": "test-scene",
-      "schemaVersion": 7,
-      "version": "fixture-v1",
-      "unknownDefinitionIds": []
-    },
-    {
       "file": "src/tests/fixtures/blueprints/simulation/dense-host-regressions/scene-03-topology-reservation-dense-v2-e5e8b5f7.schema7.json",
-      "role": "test-scene",
-      "schemaVersion": 7,
-      "version": "fixture-v1",
-      "unknownDefinitionIds": []
-    },
-    {
-      "file": "src/tests/fixtures/blueprints/simulation/dense-host-regressions/scene-03-topology-reservation-legacy-3e673a2a.schema7.json",
       "role": "test-scene",
       "schemaVersion": 7,
       "version": "fixture-v1",
@@ -2543,13 +2522,6 @@
     },
     {
       "file": "src/tests/fixtures/blueprints/simulation/metered-consumption/scene-01-empty-consumption-dense-v2-928596dd.schema7.json",
-      "role": "test-scene",
-      "schemaVersion": 7,
-      "version": "fixture-v1",
-      "unknownDefinitionIds": []
-    },
-    {
-      "file": "src/tests/fixtures/blueprints/simulation/metered-consumption/scene-01-empty-consumption-legacy-6bfde71d.schema7.json",
       "role": "test-scene",
       "schemaVersion": 7,
       "version": "fixture-v1",
@@ -4952,6 +4924,7 @@
     "src/tests/fixtures/blueprints/simulation/belt-phase-sync/index.json",
     "src/tests/fixtures/blueprints/simulation/belt-transport/index.json",
     "src/tests/fixtures/blueprints/simulation/blockage-auto-clearance-ignore-stock-e2e/index.json",
+    "src/tests/fixtures/blueprints/simulation/blockage-auto-clearance/index.json",
     "src/tests/fixtures/blueprints/simulation/bridge-direction/index.json",
     "src/tests/fixtures/blueprints/simulation/cheat-infinite-device/index.json",
     "src/tests/fixtures/blueprints/simulation/config-override/index.json",

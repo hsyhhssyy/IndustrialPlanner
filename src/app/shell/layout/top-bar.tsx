@@ -74,7 +74,9 @@ export const SimulationControlButton = observer(function SimulationControlButton
   appHost: AppHost;
   className: string;
 }) {
-  const simulationState = appHost.workspace.simulation?.state.runningState ?? "stop";
+  const simulation = appHost.workspace.simulation;
+  const simulationState = simulation?.state.runningState ?? "stop";
+  const unavailable = simulation?.engineKind == null;
   const isStarting = simulationState === "starting";
   const isRunning = simulationState === "start";
   const iconKind = simulationState === "start"
@@ -83,11 +85,8 @@ export const SimulationControlButton = observer(function SimulationControlButton
       ? "resume"
       : "play";
   const label = appHost.actions.translate(
-    isRunning
-      ? "action.pause"
-      : simulationState === "pause"
-        ? "action.resume"
-        : "action.start",
+    unavailable ? "action.simulationUnavailable"
+      : isRunning ? "action.pause" : simulationState === "pause" ? "action.resume" : "action.start",
   );
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -138,7 +137,7 @@ export const SimulationControlButton = observer(function SimulationControlButton
       aria-pressed={isRunning}
       className={cm(styles, className)}
       data-ui-button-id={SIMULATION_CONTROL_BUTTON_ID}
-      disabled={isStarting}
+      disabled={unavailable || isStarting}
       onClick={handleClick}
       onPointerDown={preventTouchPointerCompatibilityMouseEvents}
       onPointerUp={handlePointerUp}
@@ -176,6 +175,7 @@ export const SimulationSpeedButtons = observer(function SimulationSpeedButtons({
   appHost: AppHost;
 }) {
   const simulation = appHost.workspace.simulation;
+  const unavailable = simulation?.engineKind == null;
   const currentSpeed = simulation?.state.simulationSpeed ?? 1;
   const isStarting = simulation?.state.runningState === "starting";
   const t = appHost.actions.translate;
@@ -214,7 +214,7 @@ export const SimulationSpeedButtons = observer(function SimulationSpeedButtons({
           key={speed}
           aria-label={`${t("statusBar.speed")} ${formatSimulationSpeedLabel(speed)}`}
           aria-pressed={currentSpeed === speed}
-          disabled={isStarting}
+          disabled={unavailable || isStarting}
           className={cm(styles, currentSpeed === speed
             ? "top-bar-speed-button top-bar-speed-active"
             : "top-bar-speed-button")}
@@ -230,7 +230,7 @@ export const SimulationSpeedButtons = observer(function SimulationSpeedButtons({
         aria-label={t("action.stop")}
         className={cm(styles, "top-bar-icon-button")}
         data-ui-button-id="top-bar-simulation-stop"
-        disabled={isStarting}
+        disabled={unavailable || isStarting}
         onClick={handleStopClick}
         title={t("action.stop")}
         type="button"
@@ -255,8 +255,7 @@ export const TimelineButton = observer(function TimelineButton({
   const active = appHost.internalState.workbench.dialogState.timeline.visible;
   const simulation = appHost.workspace.simulation;
   // AI-CORRECTION 2026-09-20: 停止态时间轴入口属于下一次会话配置，不能读取上一次会话的 SimulationMode。
-  const disabled = simulation?.engineKind === "dense-v2"
-    && (simulation.state.runningState === "stop"
+  const disabled = simulation?.engineKind == null || (simulation.state.runningState === "stop"
       ? appHost.state.settings.regionalMultiBaseEnabled
       : simulation.state.simulationMode === SIMULATION_MODE.regionalMultiBase);
 

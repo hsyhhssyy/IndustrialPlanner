@@ -53,7 +53,7 @@ it("芽针固定生产方案从可行解缩边续搜，保持输入与种子不�
   const request = structuredClone(yazhen.request) as BlueprintPlannerRequest;
   const before = JSON.stringify(request);
   try {
-    const first = await runPlannerBatch(request, { engineKind: "dense-v2", attempts: 1, localEvaluations: 12_500 }, session);
+    const first = await runPlannerBatch(request, { engineKind: "factorio-dense", attempts: 1, localEvaluations: 12_500 }, session);
     const record = first.records[0]!;
     expect(record.outcome).toBe("success");
     expect(record.area).toBeLessThanOrEqual(528);
@@ -66,7 +66,7 @@ it("芽针固定生产方案从可行解缩边续搜，保持输入与种子不�
     const originalSeed = JSON.stringify(seed);
     expect(() => restorePlannerSeed(session.workspace.registry, { ...request, options: { ...request.options, plantStartup: "warehouse" } }, seed)).toThrow("不一致");
     // AI-CORRECTION 2026-10-11：本例验证固定的缩宽续搜，显式指定该分支，随机策略覆盖另有回归。
-    const resumed = await runPlannerBatch(request, { engineKind: "dense-v2", attempts: 1, startVariant: 1, localEvaluations: 12_500, seed,
+    const resumed = await runPlannerBatch(request, { engineKind: "factorio-dense", attempts: 1, startVariant: 1, localEvaluations: 12_500, seed,
       attemptStrategy: { ...plannerAttemptStrategy(1), restart: false, outlineSeed: 1, layoutSeed: 1 } }, session);
     const result = resumed.records[0]!;
     expect(result.outcome).toBe("success");

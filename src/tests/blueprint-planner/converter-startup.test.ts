@@ -10,7 +10,7 @@ import { plannerRequestKey } from "@/blueprint-planner/search-seed";
 import { createPlannerCandidate } from "@/blueprint-planner/candidate";
 import { meetsOperatingLimits, meetsProductionTargets } from "@/blueprint-planner/verification";
 import { BlueprintExecutionClient } from "@/simulation/blueprint";
-import { createDenseBlueprintEngine } from "@/simulation/dense/blueprint-engine";
+import { executeFactorioDenseBlueprint } from "@/simulation/factorio-dense/blueprint-execution";
 import { saveSuccessfulPlanning } from "@/scripts/eda/artifacts";
 import liquid from "./fixtures/converter-startup-liquid.json";
 import gas from "./fixtures/converter-startup-gas.json";
@@ -63,12 +63,12 @@ describe("转化设备真实回流启动", () => {
   for (const [kind, input] of [["liquid", liquid], ["gas", gas]] as const) {
     it.each(["manual", "tank"] as const)(`${kind} %s：有限库存启动，Dense 2 TPS 自持并达到净产量`, async mode => {
       const registry = createRegistryContract(), current = request(mode, input as BlueprintPlannerRequest);
-      const executor = new BlueprintExecutionClient(registry, "dense-v2", "runtime", options => createDenseBlueprintEngine(registry, options), 2);
+      const executor = new BlueprintExecutionClient(registry, "runtime", { "factorio-dense": executeFactorioDenseBlueprint }, 2);
       const started = performance.now();
       try {
         const candidate = await createPlannerCandidate(registry, current, 0, () => undefined, () => undefined, { maxEvaluations: 50_000 });
         const report = await executor.run({ ...candidate.execution, maxWallTimeMs: 30_000 });
-        expect(report.engineKind).toBe("dense-v2");
+        expect(report.engineKind).toBe("factorio-dense");
         expect(meetsProductionTargets(current, report)).toBe(true);
         expect(meetsOperatingLimits(candidate.supplyAudit, report)).toBe(true);
         const tank = Object.values(candidate.execution.blueprint.entities).find(entity => entity.definitionId === (kind === "gas" ? "gas_storager_1" : "liquid_storager_1"));

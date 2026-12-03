@@ -82,7 +82,7 @@ it("搜索和真实验证共用并发上限，乱序结束后计数与最优产�
     expect(test.stats.verified).toBe(4);
     expect(test.stats.peakVerifiers).toBe(4);
     expect(point.parallel!.shards.every(shard => shard.pendingCandidate === null)).toBe(true);
-    expect(point.best?.report.engineKind).toBe("dense-v2");
+    expect(point.best?.report.engineKind).toBe("factorio-dense");
     expect(point.result).not.toBeNull();
     await saveSuccessfulPlanning(test.session.workspace.registry, "cpu-shared-scheduling", point.result!.blueprint,
       file.request, { report: point.best!.report, progress: file.progress, concurrency: test.stats });

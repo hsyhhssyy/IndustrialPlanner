@@ -85,7 +85,7 @@ describe("环境供料交付验证", () => {
       state: createWorkspaceState(), registry: createRegistryContract(), app: null, editor: null, render: null,
       simulation: null, sync: null, audio: null, blueprintPlanner: null,
     };
-    const host = createSimulationHost(workspace, { engineKind: "dense-v2", workerMode: "runtime", blueprintDenseTickRate: 2 });
+    const host = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime", blueprintFactorioDenseTickRate: 2 });
     const started = performance.now();
     try {
       const candidate = await createPlannerCandidate(workspace.registry, current, 0,
@@ -100,7 +100,7 @@ describe("环境供料交付验证", () => {
       expect(running).toHaveLength(mode === "production" ? 2 : 1);
       expect(running.every(probe => probe.perMinute === 6)).toBe(true);
       await saveSuccessfulPlanning(workspace.registry, `environment-${mode}`, candidate.execution.blueprint, current,
-        { elapsedMs: performance.now() - started, engineKind: "dense-v2", ticksPerSecond: 2, report, metrics: candidate.metrics });
+        { elapsedMs: performance.now() - started, engineKind: "factorio-dense", ticksPerSecond: 2, report, metrics: candidate.metrics });
     } finally { host.dispose(); }
   }, 360_000);
 });

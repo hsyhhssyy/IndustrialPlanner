@@ -31,9 +31,21 @@
       "rotation": 0,
       "config": {},
       "tags": []
+    },
+    "bus_src": {
+      "id": "bus_src",
+      "definitionId": "log_hongs_bus_source",
+      "position": {
+        "x": 47,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
     }
   },
   "entityOrder": [
+    "bus_src",
     "unloader",
     "belt_0"
   ],
@@ -49,7 +61,7 @@
       "target": {
         "entityId": "warehouse",
         "storageSlotGroupId": "warehouse",
-        "slotId": "item_copper_ore"
+        "slotId": "item_iron_nugget"
       }
     }
   ],
@@ -57,4 +69,3 @@
   "createdAt": "1970-01-01T00:00:00.000Z",
   "updatedAt": "1970-01-01T00:00:00.000Z"
 }
-

@@ -98,7 +98,7 @@ export const TimelineDialog = observer(function TimelineDialog({ appHost }: { ap
   const timelineEnabled = simulation?.state.timeline.enabled ?? false;
   const simulationRunningState = simulation?.state.runningState ?? "stop";
   // AI-CORRECTION 2026-09-20: 停止态使用 AppSettings 预判下一次会话，运行态使用已经固化的会话事实。
-  const regionalMultiBaseEnabled = simulation?.engineKind === "dense-v2"
+  const regionalMultiBaseEnabled = simulation?.engineKind === "factorio-dense"
     && (simulationRunningState === "stop"
       ? appHost.state.settings.regionalMultiBaseEnabled
       : simulation.state.simulationMode === SIMULATION_MODE.regionalMultiBase);
@@ -402,7 +402,7 @@ const TimelineRuler = observer(function TimelineRuler({ appHost }: { appHost: Ap
   const simulation = appHost.workspace.simulation;
   const timeline = simulation?.state.timeline ?? null;
   const debugMode = appHost.state.settings.debugMode;
-  const regionalMultiBaseEnabled = simulation?.engineKind === "dense-v2"
+  const regionalMultiBaseEnabled = simulation?.engineKind === "factorio-dense"
     && (simulation.state.runningState === "stop"
       ? appHost.state.settings.regionalMultiBaseEnabled
       : simulation.state.simulationMode === SIMULATION_MODE.regionalMultiBase);

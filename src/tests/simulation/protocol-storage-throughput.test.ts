@@ -98,7 +98,7 @@ const BALANCED_STORAGE_DEVICE_IDS = ["storage"] as const;
 // AI-CORRECTION 2026-09-08: 上述临时退出矩阵的决定已撤销，当前恢复双引擎执行。
 // AI-CORRECTION 2026-09-09: 同门禁 tick 瞬时穿透是游戏行为；Legacy 会把同 tick 新入库存错误滞留到下一门禁，故本契约仅运行 Dense。
 describe.each(SIMULATION_ENGINE_MATRIX)("协议储存箱持续吞吐 [%s]", (engineKind) => {
-  it.runIf(engineKind === "dense-v2")(
+  it.runIf(engineKind === "factorio-dense")(
     "三路传送带应在同一 1000ms 门禁 tick 穿透第一槽并保持每路 30/min",
     async () => {
       // AI-REMOVED 2026-09-14:

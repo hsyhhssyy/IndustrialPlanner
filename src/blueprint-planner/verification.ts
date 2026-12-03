@@ -14,10 +14,19 @@ import { PlannerBoundary } from "./boundary";
 import { createPlainNode } from "./placement";
 import { assertPlannerOutline } from "./search-outline";
 import type { BlueprintPlannerRequest } from "@/domain/blueprint-planner";
-import type { SimulationBlueprintRunReport } from "@/domain/simulation";
+import type { SimulationBlueprintRunReport, SimulationBlueprintRunRequest } from "@/domain/simulation";
 import type { PlannerSupplyAudit } from "./supply-audit";
 import { meetsStashSubmission } from "./stash-submission";
 import { matchesPlannerDimensionConstraint, resolvePlannerDimensionConstraint } from "@/shared/planner-dimension-limits";
+
+import { resolveSimulationEngineForBase } from "@/shared/simulation-engine";
+
+/** Factorio 的 EDA 验收沿用每仿真秒两个真实 tick。 */
+export function resolvePlannerVerificationEngine(registry: RegistryContract, baseId: string): SimulationBlueprintRunRequest["engine"] {
+  return resolveSimulationEngineForBase(registry.baseDefinitions, baseId) === "factorio-dense"
+    ? { kind: "factorio-dense", ticksPerSecond: 2 }
+    : undefined;
+}
 
 /** 原图任务按净产率交付；识别、验收、复制和迁移使用同一输入扣除规则。 */
 export function plannerOutputPerMinute(request: Pick<BlueprintPlannerRequest, "blueprintSource">,

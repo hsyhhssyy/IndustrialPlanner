@@ -11,7 +11,7 @@ import { meetsOperatingLimits, meetsProductionTargets, plannerOutputPerMinute } 
 import type { BlueprintPlannerRequest } from "@/domain/blueprint-planner";
 import { createRegistryContract } from "@/registry";
 import { BlueprintExecutionClient } from "@/simulation/blueprint";
-import { createDenseBlueprintEngine } from "@/simulation/dense/blueprint-engine";
+import { executeFactorioDenseBlueprint } from "@/simulation/factorio-dense/blueprint-execution";
 import { loadBlueprintFromFile } from "../simulation/blueprint-test-helpers";
 import { coveredPowerCandidate } from "./covered-power-candidate";
 import powerFixture from "./fixtures/power-validation.json";
@@ -431,7 +431,7 @@ describe("确定性分支调度", () => {
     }
     scheduler.select();
     scheduler.select();
-    const executor = new BlueprintExecutionClient(registry, "dense-v2", "runtime", options => createDenseBlueprintEngine(registry, options), 2);
+    const executor = new BlueprintExecutionClient(registry, "runtime", { "factorio-dense": executeFactorioDenseBlueprint }, 2);
     const target = request.plan.targets[0]!;
     try {
       // 夹具提供搜索候选，额度和回执经过调度器，场景及产率交给正式 Dense 和验收规则。
@@ -441,8 +441,8 @@ describe("确定性分支调度", () => {
         expect(lease).toMatchObject({ quota: 100,
           selection: { cycle: 20, sequence: 39 + index, values: { converter: String(index) } } });
         expect(scheduler.settle(lease, { used: lease.quota, outcome: "candidate" })).toBe(true);
-        const report = await executor.run({ ...covered.execution, blueprint, engine: { kind: "dense-v2", ticksPerSecond: 2 } });
-        expect(report).toMatchObject({ status: "completed", engineKind: "dense-v2" });
+        const report = await executor.run({ ...covered.execution, blueprint, engine: { kind: "factorio-dense", ticksPerSecond: 2 } });
+        expect(report).toMatchObject({ status: "completed", engineKind: "factorio-dense" });
         const measured = plannerOutputPerMinute(request, report, target.itemId);
         const verified = meetsProductionTargets(request, report) && meetsOperatingLimits(covered.supplyAudit, report);
         if (verified) {

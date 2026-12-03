@@ -44,12 +44,14 @@ import { listBlueprintDirectory } from "@/shared/storage";
 import { createDummyWorldDocument } from "@/tests/helpers/dummy-document";
 import { createEditorTestHost } from "@/tests/helpers/app-test-workspace";
 import { createInitialSimulationTimelineState } from "@/simulation/contracts";
+import { createSimulationHost } from "@/simulation/simulation-host";
 import { createFakeIndexedDbFactory } from "@/tests/shared/fake-indexed-db";
 import { createWorldDocument } from "@/domain/document/world-document";
 import { createSceneAttachmentReference, resolvePeriodicRangeRegions } from "@/app/canvas";
 import { loadPeriodicRangeConversionFixture } from "@/tests/simulation/periodic-range-conversion-fixture";
 
 const placementEditors = new Set<ReturnType<typeof createEditorTestHost>>();
+const simulations = new Set<ReturnType<typeof createSimulationHost>>();
 
 async function createPlacementWorkspace(): Promise<WorkspaceContract> {
   const workspace = createWorkspace();
@@ -578,6 +580,8 @@ describe("WorkbenchApp", () => {
     });
 
     vi.useRealTimers();
+    for (const simulation of simulations) simulation.dispose();
+    simulations.clear();
     try {
       for (const editor of placementEditors) {
         await editor.internalHistory.flush();
@@ -1339,7 +1343,7 @@ describe("WorkbenchApp", () => {
 
     const workspace = createWorkspace();
     workspace.simulation = {
-      engineKind: "legacy",
+      engineKind: "factorio-dense",
       state: {
         runningState: "stop",
         simulationMode: "single-base",
@@ -3597,9 +3601,12 @@ describe("WorkbenchApp", () => {
       });
     */
 
-  it("keeps timeline height fixed in floating and bottom dock modes", () => {
-    const workspace = createWorkspace();
+  it("keeps timeline height fixed in floating and bottom dock modes", async () => {
+    const workspace = await createPlacementWorkspace();
     const appHost = createAppTestHost(workspace);
+    const simulation = createSimulationHost(workspace, { workerMode: "runtime" });
+    simulations.add(simulation);
+    expect(simulation.state.runningState).toBe("stop");
 
     runInAction(() => {
       appHost.internalState.workbench.dialogState.timeline.height = 480;
@@ -3615,8 +3622,9 @@ describe("WorkbenchApp", () => {
       'button[title="时间轴"]',
     ) as HTMLButtonElement | null;
 
-    act(() => {
+    await act(async () => {
       timelineButton?.click();
+      await vi.waitFor(() => expect(simulation.state.timeline.readiness).toBe("ready"));
     });
 
     const timelineDialog = container.querySelector(".timeline-dialog") as HTMLElement | null;

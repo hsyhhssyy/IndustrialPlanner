@@ -307,7 +307,7 @@ describeSimulationEngineMatrix("地区普通仓库单物品上限", (engineKind)
 });
 
 it("Dense ∞ 仓库达到 Number.MAX_SAFE_INTEGER 后仍能持续操作真实物流入口和取货", async () => {
-  const fixture = createCapacityFixture("dense-v2", REGIONS[1]);
+  const fixture = createCapacityFixture("factorio-dense", REGIONS[1]);
   const { host, setCapacity } = fixture;
   try {
     setCapacity(true);
@@ -332,7 +332,7 @@ it("Dense ∞ 仓库达到 Number.MAX_SAFE_INTEGER 后仍能持续操作真实�
 
 it("切换 Dense 区域仿真的当前基地后仍读写同一个武陵仓库", async () => {
   const region = REGIONS[1];
-  const fixture = createCapacityFixture("dense-v2", region, "browser");
+  const fixture = createCapacityFixture("factorio-dense", region, "browser");
   const { app, editor, host, setCapacity } = fixture;
   const previousExperimental = regionalSimulationUiState.experimentalEnabled;
   try {

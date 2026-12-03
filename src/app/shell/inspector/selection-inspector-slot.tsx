@@ -388,7 +388,7 @@ function isWarehouseItemLinkSuppressedByDarkPipeLink(options: {
 
   return findDarkPipeSlotLinkForEntity(documentSnapshot, options.entity.id) !== null
     || (options.appHost.state.settings.regionalMultiBaseEnabled
-      && options.appHost.workspace.simulation?.engineKind === "dense-v2"
+      && options.appHost.workspace.simulation?.engineKind === "factorio-dense"
       && findRegionalDarkPipeLinkForEndpoint(options.appHost.workspace.editor?.queries.getRegionalDarkPipeLinks() ?? [], {
         baseId: documentSnapshot.baseId,
         entityId: options.entity.id,

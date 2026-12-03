@@ -1,3 +1,3 @@
 export { BlueprintExecutionClient } from "./client";
-export { executeBlueprint } from "./execute";
+export type { BlueprintRunner } from "./client";
 export type { BlueprintWorkerRequest, BlueprintWorkerResponse } from "./protocol";

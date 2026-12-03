@@ -4,7 +4,7 @@ import type { BlueprintPlannerRequest } from "@/domain/blueprint-planner";
 import type { SimulationBlueprintRunRequest } from "@/domain/simulation";
 import { createRegistryContract } from "@/registry";
 import { BlueprintExecutionClient } from "@/simulation/blueprint";
-import { createDenseBlueprintEngine } from "@/simulation/dense/blueprint-engine";
+import { executeFactorioDenseBlueprint } from "@/simulation/factorio-dense/blueprint-execution";
 import { assertPlannerCandidateBounds, meetsProductionTargets } from "@/blueprint-planner/verification";
 import type { PlannerCandidate } from "@/blueprint-planner/candidate";
 import { loadBlueprintFromFile } from "../simulation/blueprint-test-helpers";
@@ -14,11 +14,11 @@ const directory = "src/tests/fixtures/blueprints/blueprint-planner/power-validat
 
 it.each(["covered", "no-pylon", "stash-outside"])("Dense 2 TPS 真实检查机器与协议储存箱供电：%s", async name => {
   const registry = createRegistryContract();
-  const executor = new BlueprintExecutionClient(registry, "dense-v2", "runtime", options => createDenseBlueprintEngine(registry, options), 2);
+  const executor = new BlueprintExecutionClient(registry, "runtime", { "factorio-dense": executeFactorioDenseBlueprint }, 2);
   try {
     const blueprint = loadBlueprintFromFile(`${directory}${name}.schema7.json`);
     const report = await executor.run({ ...fixture.execution, blueprint } as SimulationBlueprintRunRequest);
-    expect(report.engineKind).toBe("dense-v2");
+    expect(report.engineKind).toBe("factorio-dense");
     expect(report.status).toBe("completed");
     const unpowered = report.deviceStatuses.filter(entry => entry.status === "no-power" || entry.status === "not-in-power-net")
       .map(entry => entry.entityId);
