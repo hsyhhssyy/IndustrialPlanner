@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import LucideArrowLeft from "~icons/lucide/arrow-left";
@@ -548,15 +548,24 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
     }, closeCustomModuleForm);
   };
 
-  const handleConfirmQuantity = () => {
+  const handleConfirmQuantity = (quantity: number) => {
     if (activeCanvas === null || quantityDraft === null) {
       return;
     }
 
-    const quantity = normalizeQuantity(quantityDraft.quantity);
-    if (quantity === null) {
-      return;
-    }
+    // AI-REMOVED 2026-12-02:
+    // Reason: 显示、确认状态与写入共用编辑器给出的规范值。
+    // Trigger: ST3-RQ-011。
+    // Evidence: 父组件曾独立解析 NumberInput 原始文本，和失焦显示分离。
+    // Replacement: QuantityEditor 的 quantity 与 onConfirm(quantity)。
+    // Risk: Low。
+    // Human Review: Required
+    //
+    // Original code:
+    // const quantity = normalizeQuantity(quantityDraft.quantity);
+    // if (quantity === null) {
+    //   return;
+    // }
 
     runInAction(() => {
       const stage = activeCanvas.stages.find((item) => item.id === quantityDraft.stageId);
@@ -1513,6 +1522,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
         <QuantityEditor
           draft={quantityDraft}
           index={index}
+          isMobile={appHost.state.screenProfile.deviceClass === "mobile"}
           onCancel={() => setQuantityDraft(null)}
           onConfirm={handleConfirmQuantity}
           onDelete={deleteQuantityDraftEntry}
@@ -3563,6 +3573,7 @@ function PortListEditor({
 function QuantityEditor({
   draft,
   index,
+  isMobile,
   onCancel,
   onConfirm,
   onDelete,
@@ -3571,23 +3582,39 @@ function QuantityEditor({
 }: {
   draft: QuantityDraft;
   index: ModuleBalancingIndex;
+  isMobile: boolean;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: (quantity: number) => void;
   onDelete: () => void;
   onUpdate: (draft: QuantityDraft) => void;
   t: (key: string) => string;
 }) {
+  const inputId = useId();
+  const quantityOnFocus = useRef<string | null>(null);
   const module = resolveModule(draft.moduleId, index);
-  const quantity = normalizeQuantity(draft.quantity) ?? 0;
+  const quantity = normalizeQuantity(draft.quantity);
 
   if (module === null) {
     return null;
   }
 
   const stepQuantity = (delta: number) => {
-    const nextQuantity = Math.max(0.01, Math.round((quantity + delta) * 100) / 100);
-    onUpdate({ ...draft, quantity: nextQuantity.toFixed(2) });
+    const nextQuantity = normalizeQuantity(Math.max(MIN_STAGE_QUANTITY, (quantity ?? 0) + delta));
+    if (nextQuantity !== null) {
+      onUpdate({ ...draft, quantity: nextQuantity.toFixed(2) });
+    }
   };
+
+  const renderStep = (delta: number) => (
+    <button
+      key={delta}
+      className={cm(styles, delta < 0 ? "is-decrement" : "is-increment")}
+      type="button"
+      onClick={() => stepQuantity(delta)}
+    >
+      {delta > 0 ? `+${delta}` : delta}
+    </button>
+  );
 
   return (
     <OverlayStackLayer layerId={`module-balancing:quantity:${draft.stageId}:${draft.moduleId}`} visible>
@@ -3611,14 +3638,55 @@ function QuantityEditor({
             <span>{formatModuleTooltip(module, index, t)}</span>
           </div>
         </div>
-        <label className={cm(styles, "module-balancing-form-field")}>
-          <span>{t("moduleBalancing.quantity")}</span>
-          <NumberInput min={0.01} value={draft.quantity} onRawChange={(raw) => onUpdate({ ...draft, quantity: raw })} />
-        </label>
-        <div className={cm(styles, "module-balancing-step-row")}>
-          {[-1, -0.1, 0.1, 1, 10].map((delta) => (
-            <button key={delta} type="button" onClick={() => stepQuantity(delta)}>{delta > 0 ? `+${delta}` : delta}</button>
-          ))}
+        <div className={cm(styles, "module-balancing-form-field")}>
+          <label htmlFor={inputId}>{t("moduleBalancing.quantity")}</label>
+          <div className={cm(styles, "module-balancing-step-row")}>
+            {isMobile ? null : [-1, -0.1].map(renderStep)}
+            {/* AI-REMOVED 2026-12-02:
+                Reason: 数量窗需保留无效草稿并同步步进结果与显示。
+                Trigger: ST3-RQ-011。
+                Evidence: NumberInput 内部草稿与失焦回退独立于阶段草稿。
+                Replacement: 下方受控输入。
+                Risk: Low。
+                Human Review: Required
+
+                Original code:
+                <NumberInput min={0.01} value={draft.quantity} onRawChange={(raw) => onUpdate({ ...draft, quantity: raw })} />
+            */}
+            <input
+              id={inputId}
+              aria-invalid={quantity === null}
+              inputMode="decimal"
+              type="text"
+              value={draft.quantity}
+              onChange={(event) => onUpdate({ ...draft, quantity: event.currentTarget.value })}
+              onFocus={() => { quantityOnFocus.current = draft.quantity; }}
+              onBlur={() => {
+                if (quantityOnFocus.current !== null && quantity !== null) {
+                  const display = quantity.toFixed(2);
+                  if (display !== draft.quantity) {
+                    onUpdate({ ...draft, quantity: display });
+                  }
+                }
+                quantityOnFocus.current = null;
+              }}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) {
+                  return;
+                }
+                if (event.key === "Escape" && quantityOnFocus.current !== null) {
+                  event.preventDefault();
+                  onUpdate({ ...draft, quantity: quantityOnFocus.current });
+                  quantityOnFocus.current = null;
+                  event.currentTarget.blur();
+                } else if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+            {(isMobile ? [0.1] : [0.1, 1, 10]).map(renderStep)}
+          </div>
         </div>
         <footer className={cm(styles, "module-balancing-form-actions")}>
           {draft.mode === "edit" ? (
@@ -3631,7 +3699,11 @@ function QuantityEditor({
             <LucideX aria-hidden="true" />
             <span>{t("action.close")}</span>
           </button>
-          <button className={cm(styles, "module-balancing-primary-button")} disabled={normalizeQuantity(draft.quantity) === null} type="button" onClick={onConfirm}>
+          <button className={cm(styles, "module-balancing-primary-button")} disabled={quantity === null} type="button" onClick={() => {
+            if (quantity !== null) {
+              onConfirm(quantity);
+            }
+          }}>
             <LucideSave aria-hidden="true" />
             <span>{draft.mode === "add" ? t("moduleBalancing.confirmAdd") : t("moduleBalancing.confirmEdit")}</span>
           </button>
@@ -3700,13 +3772,19 @@ function resolveBalanceClassName(netDelta: number): string {
   return "is-balanced";
 }
 
-function normalizeQuantity(value: string): number | null {
+const MIN_STAGE_QUANTITY = 0.01;
+
+function normalizeQuantity(value: string | number): number | null {
   const quantity = Number(value);
   if (!Number.isFinite(quantity) || quantity <= 0) {
     return null;
   }
 
-  return Math.round(quantity * 100) / 100;
+  if (quantity >= Number.MAX_SAFE_INTEGER / 100) {
+    return quantity;
+  }
+
+  return Math.max(MIN_STAGE_QUANTITY, Math.round(quantity * 100) / 100);
 }
 
 function moveStageEntry(stage: ModuleBalancingStageReadWrite, fromIndex: number, toIndex: number) {
