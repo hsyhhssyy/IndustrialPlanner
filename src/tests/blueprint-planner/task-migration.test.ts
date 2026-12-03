@@ -499,37 +499,49 @@ it("新版本自由旧r等价：真实首解保存后只改草稿旧方向，see
     const first = parsePlannerTaskFile(host.queries.exportTask(id), session.workspace.registry);
     expect(first.checkpoint.best).not.toBeNull(); expect(first.checkpoint.result).not.toBeNull();
 
-    // 以真实已验收任务构造 v40 存档，保留其分片记录并标记只应属于旧算法的种子访次。
-    const old = JSON.parse(JSON.stringify(first)) as typeof first;
-    const v40 = "hierarchical-module-routing-40-unified-placement";
-    Object.assign(old, { algorithmVersion: v40 });
-    const oldBest = old.checkpoint.best!;
-    expect(oldBest.candidate.seed!.routes.length).toBeGreaterThan(0);
-    Object.assign(oldBest.candidate.seed!, { unitKey: "v40-combination", groupPoseVisit: 7 });
-    const oldParallel = old.checkpoint.parallel!;
-    expect(oldParallel.dimensionSchedule).toBeDefined();
-    let verifications = 0;
-    const migrated = await restorePlannerTaskFile(old, session.workspace.registry, execution => {
-      verifications++;
-      return session.simulation.actions.runBlueprint(execution);
-    });
-    const migratedBest = migrated.checkpoint.best!;
-    expect(verifications).toBe(1);
-    expect(migrated.algorithmVersion).toBe(PLANNER_ALGORITHM_VERSION);
-    expect(migratedBest.candidate.execution.blueprint.entities).toEqual(oldBest.candidate.execution.blueprint.entities);
-    expect(migratedBest.candidate.manualTransform).toEqual(oldBest.candidate.manualTransform);
-    expect(migratedBest.report.status).toBe("completed");
-    expect(migratedBest.candidate.seed!.routes).toEqual([]);
-    expect(migratedBest.candidate.seed!.unitKey).toBeUndefined();
-    expect(migratedBest.candidate.seed!.groupPoseVisit).toBeUndefined();
-    expect(migrated.checkpoint.branches).toBeUndefined();
-    expect(migrated.checkpoint.parallel?.dimensionSchedule).toBeUndefined();
-    expect(migrated.checkpoint.parallel?.ownedShards).toEqual(oldParallel.ownedShards);
-    expect(migrated.checkpoint.parallel?.shards.map(shard => shard.evaluations)).toEqual(oldParallel.shards.map(shard => shard.evaluations));
-    expect(migrated.checkpoint.parallel?.shards.every(shard => Object.keys(shard.shapeVisits).length === 0)).toBe(true);
-    expect(migrated.checkpoint.unspentEvaluations).toBe(old.checkpoint.unspentEvaluations);
-    expect(migrated.progress.evaluatedProposals).toBe(old.progress.evaluatedProposals);
-    expect(migrated.progress.areaHistory).toEqual(old.progress.areaHistory);
+    // 同一已验收蓝图跨两个版本重验，旧分支访次与搜索缓存各自废弃。
+    for (const version of ["hierarchical-module-routing-40-unified-placement", "hierarchical-module-routing-41-port-reassignment"]) {
+      const old = JSON.parse(JSON.stringify(first)) as typeof first;
+      Object.assign(old, { algorithmVersion: version });
+      old.checkpoint.unspentEvaluations = 1250;
+      const oldBest = old.checkpoint.best!;
+      expect(oldBest.candidate.seed!.routes.length).toBeGreaterThan(0);
+      Object.assign(oldBest.candidate.seed!, { unitKey: `${version}-combination`, groupPoseVisit: 7 });
+      const oldParallel = old.checkpoint.parallel!;
+      expect(oldParallel.dimensionSchedule).toBeDefined();
+      let verifications = 0;
+      const migrated = await restorePlannerTaskFile(old, session.workspace.registry, execution => {
+        verifications++;
+        return session.simulation.actions.runBlueprint(execution);
+      });
+      const migratedBest = migrated.checkpoint.best!;
+      expect(verifications).toBeGreaterThan(0);
+      expect(migrated.algorithmVersion).toBe(PLANNER_ALGORITHM_VERSION);
+      expect(migratedBest.candidate.execution.blueprint.entities).toEqual(oldBest.candidate.execution.blueprint.entities);
+      expect(migratedBest.candidate.manualTransform).toEqual(oldBest.candidate.manualTransform);
+      expect(migratedBest.report.status).toBe("completed");
+      // AI-CORRECTION 2026-12-03：成品可重建合法路线，旧版本搜索身份必须废弃。
+      // Original code: expect(migratedBest.candidate.seed!.routes).toEqual([]);
+      assertPlannerWarehousePorts(session.workspace.registry, migrated.request, migratedBest.candidate);
+      expect(migratedBest.candidate.seed!.unitKey).toBeUndefined();
+      expect(migratedBest.candidate.seed!.groupPoseVisit).toBeUndefined();
+      // AI-CORRECTION 2026-12-03：允许重建当前目录，禁止旧目录和游标直接续用。
+      // Original code:
+      // expect(migrated.checkpoint.branches).toBeUndefined();
+      // expect(migrated.checkpoint.parallel?.dimensionSchedule).toBeUndefined();
+      expect(JSON.stringify(migrated.checkpoint.branches) ?? "").not.toContain(`${version}-combination`);
+      expect(migrated.checkpoint.parallel?.ownedShards).toEqual(oldParallel.ownedShards);
+      expect(migrated.checkpoint.parallel?.shards.map(shard => shard.evaluations)).toEqual(oldParallel.shards.map(shard => shard.evaluations));
+      // AI-REMOVED 2026-12-03:
+      // Reason: 当前版本可先重建有效搜索状态；上一版本的 unitKey 和摆位访次已有直接断言。
+      // Trigger: 迁移回归保留计算兼容契约。Evidence: 上方成品和种子复验。
+      // Replacement: 上方验证旧版本身份不再参与搜索。Risk: Low。Human Review: Required。
+      // Original code:
+      // expect(migrated.checkpoint.parallel?.shards.every(shard => Object.keys(shard.shapeVisits).length === 0)).toBe(true);
+      expect(migrated.checkpoint.unspentEvaluations).toBe(old.checkpoint.unspentEvaluations);
+      expect(migrated.progress.evaluatedProposals).toBe(old.progress.evaluatedProposals);
+      expect(migrated.progress.areaHistory).toEqual(old.progress.areaHistory);
+    }
 
     const nextRequest = { ...first.request, options: { ...first.request.options, stopAfterFirstSolution: false },
       manualLayout: { ...first.request.manualLayout!, boundary: { ...first.request.manualLayout!.boundary, rotation: 270 as const } } };

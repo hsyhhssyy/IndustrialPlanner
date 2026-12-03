@@ -39,9 +39,9 @@ function LegacyDimensionInputs({ draft, mode, disabled, t }: {
 }
 
 export const BlueprintPlannerAdvanced = observer(function BlueprintPlannerAdvanced({ draft, mode, disabled, t, conflict = false,
-  allowExact = true, shape = "straight", implicitBaseLength, onReleaseFixedWidth, onAxisModeChange }: {
+  allowExact = true, shape = "straight", compactCanvas = false, implicitBaseLength, onReleaseFixedWidth, onAxisModeChange }: {
   draft: PlannerWizardDraft; mode: PlannerDimensionMode; disabled: boolean; conflict?: boolean; allowExact?: boolean;
-  shape?: "straight" | "corner" | "u-shaped"; implicitBaseLength?: number; onReleaseFixedWidth?: () => void;
+  shape?: "straight" | "corner" | "u-shaped"; compactCanvas?: boolean; implicitBaseLength?: number; onReleaseFixedWidth?: () => void;
   onAxisModeChange?: (axis: PlannerDimensionAxis, mode: PlannerAxisMode) => void; t: (key: string) => string;
 }) {
   const caption = (axis: PlannerDimensionAxis) => {
@@ -53,15 +53,15 @@ export const BlueprintPlannerAdvanced = observer(function BlueprintPlannerAdvanc
     <fieldset className={styles.dimensionControls} disabled={disabled}>
       <legend>{t("eda.advanced.dimensions")}</legend>
       {allowExact ? <>
-        <div className={styles.dimensionContent}>
-          <svg className={styles.dimensionDiagram} viewBox="0 0 260 180" role="img" aria-label={t("eda.dimensions.diagram")} data-dimension-shape={shape}>
+        <div className={styles.dimensionContent} data-canvas={compactCanvas}>
+          {!compactCanvas ? <svg className={styles.dimensionDiagram} viewBox="0 0 260 180" role="img" aria-label={t("eda.dimensions.diagram")} data-dimension-shape={shape}>
             <rect x="35" y="25" width="160" height="100" rx="3" className={styles.diagramBox} />
             <path data-dimension-bus="" d={shape === "u-shaped" ? "M35 25V125H195V25" : shape === "corner" ? "M35 25V125H195" : "M35 125H195"} className={styles.diagramBus} />
             <path data-dimension-axis="base" d="M35 146H195m-152-5-8 5 8 5m144-10 8 5-8 5" className={styles.diagramEdge} />
             <path data-dimension-axis="side" d="M218 25V125m-5-92 5-8 5 8m-10 84 5 8 5-8" className={styles.diagramSide} />
             <text aria-label={`${t("eda.dimensions.baseAxis")}: ${draft.axisModes.base === "none" ? t("eda.dimensions.mode.none") : draft.axisValue("base")}`} data-dimension-value="base" x="115" y="170" textAnchor="middle" className={styles.diagramBaseText}>{caption("base")}</text>
             <text aria-label={`${t("eda.dimensions.sideAxis")}: ${draft.axisModes.side === "none" ? t("eda.dimensions.mode.none") : draft.axisValue("side")}`} data-dimension-value="side" x="238" y="75" textAnchor="middle" transform="rotate(-90 238 75)" textLength={caption("side").length > 14 ? 100 : undefined} lengthAdjust="spacingAndGlyphs" className={styles.diagramSideText}>{caption("side")}</text>
-          </svg>
+          </svg> : null}
         <div className={styles.axisDimensions}>
           {(["base", "side"] as const).map(axis => {
             const oppositeExact = draft.axisModes[axis === "base" ? "side" : "base"] === "exact";
@@ -69,7 +69,7 @@ export const BlueprintPlannerAdvanced = observer(function BlueprintPlannerAdvanc
             const label = t(`eda.dimensions.${axis}`), axisMode = draft.axisModes[axis];
             const valueLabel = t(`eda.dimensions.${axis}.${axisMode === "exact" ? "exact" : "max"}`);
             return <div className={styles.axisCard} key={axis}>
-              <span className={styles.axisColorKey} data-dimension-key={axis}><i className={axis === "base" ? styles.edgeKey : styles.sideKey} />{t(`eda.dimensions.${axis}Axis`)}</span>
+              <span className={styles.axisColorKey} data-dimension-key={axis}><i className={axis === "base" ? styles.edgeKey : styles.sideKey} />{t(compactCanvas ? `eda.dimensions.canvasAxis.${axis}` : `eda.dimensions.${axis}Axis`)}</span>
               <BlueprintPlannerChoice label={label} ariaLabel={label} hideLabel disabled={disabled} disabledReason={t("eda.manual.reasonBusy")} value={axisMode}
                 choices={(["none", "max", "exact"] as const).map(value => ({ value, label: t(`eda.dimensions.mode.${value}`),
                   disabled: value === "exact" && (oppositeExact || implicit),

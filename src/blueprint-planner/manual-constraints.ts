@@ -1,6 +1,6 @@
 import { assertPlannerManualDimensionCompatibility } from "@/shared/planner-dimension-limits";
 import { assertManualBoundaryPositionReady, getManualBoundaryPosition, isRectWithinManualBoundary, manualBoundarySceneBounds } from "@/shared/geometry/manual-boundary-position";
-import { manualBindingKey, manualNeedsPreparation, matchManualPlacements } from "@/shared/planner-manual-binding";
+import { manualBindingKey, manualNeedsPreparation, matchManualPlacements, matchesManualWarehousePort } from "@/shared/planner-manual-binding";
 import { isPlannerManualDeviceSupported, isPlannerManualBoundaryDevice, manualBoundarySides, assertManualBusEdges } from "@/shared/planner-manual-devices";
 export { matchManualPlacements } from "@/shared/planner-manual-binding";
 import type {
@@ -198,10 +198,29 @@ export function validateManualLayout(registry: RegistryContract, request: Bluepr
   }
 }
 
+type ManualConstraint = BlueprintPlannerManualPlacement | BlueprintPlannerManualLayout["boundary"]["assignments"][number];
+
+export function matchManualLayoutNodes(nodes: readonly BlueprintPlannerManualNode[], constraints: readonly ManualConstraint[],
+  mode: BlueprintPlannerManualLayout["mode"], variant = 0): ReturnType<typeof matchManualPlacements> {
+  const nodesById = new Map(nodes.map(node => [node.id, node]));
+  const portReferences = new Map(constraints.filter(constraint => "side" in constraint)
+    .map(({ referenceNode }) => [referenceNode.id, referenceNode]));
+  const matching = matchManualPlacements(nodes.filter(node => !portReferences.has(node.id)),
+    constraints.filter(constraint => !portReferences.has(constraint.referenceNode.id)), mode, variant);
+  for (const reference of portReferences.values()) {
+    const node = nodesById.get(reference.id);
+    if (node && matchesManualWarehousePort(node, reference)) matching.assignments.set(reference.id, node);
+    else matching.issues.push({ kind: "incompatible", nodeIds: [reference.id] });
+  }
+  return matching;
+}
+
 export function manualPlacementIssues(request: BlueprintPlannerRequest, nodes = request.manualLayout?.preparation.nodes ?? []) {
   const manual = request.manualLayout;
   if (!manual) return [];
-  const issues = matchManualPlacements(nodes, [...manual.placements, ...manual.boundary.assignments], manual.mode).issues;
+  // AI-CORRECTION 2026-12-03：供排条件变化时，其他同型设备不能替代已选口。
+  // Original code: const issues = matchManualPlacements(nodes, [...manual.placements, ...manual.boundary.assignments], manual.mode).issues;
+  const issues = matchManualLayoutNodes(nodes, [...manual.placements, ...manual.boundary.assignments], manual.mode).issues;
   const invalid = manual.boundary.assignments.filter(assignment => !manualBoundarySides(request.options.warehouseBus).includes(assignment.side));
   if (invalid.length) issues.push({ kind: "boundary-side-unavailable", nodeIds: invalid.map(assignment => assignment.referenceNode.id) });
   return issues;
@@ -292,9 +311,16 @@ export function bindManualPositions(registry: RegistryContract, network: Planner
   if (manual.placements.length && !network.manualTransform) configureManualFrame(registry, network);
   const nodes = [...network.nodes.filter(node => isManualNode(registry, node)), ...reserved];
   const views = nodes.map(manualNodeView);
+  const portIds = new Set(manual.boundary.assignments.map(assignment => assignment.referenceNode.id));
   const constraints = [...manual.placements, ...manual.boundary.assignments].filter(constraint => complete || views.some(node =>
-    manualBindingKey(node, manual.mode) === manualBindingKey(constraint.referenceNode, manual.mode)));
-  const { assignments, issues } = matchManualPlacements(views, constraints, manual.mode, variant);
+    portIds.has(constraint.referenceNode.id) ? node.id === constraint.referenceNode.id
+      : manualBindingKey(node, manual.mode) === manualBindingKey(constraint.referenceNode, manual.mode)));
+  // AI-CORRECTION 2026-12-03：预摆组的轮换只适用于普通设备。显式仓库口按实例固定。
+  // Original code:
+  // const constraints = [...manual.placements, ...manual.boundary.assignments].filter(constraint => complete || views.some(node =>
+  //   manualBindingKey(node, manual.mode) === manualBindingKey(constraint.referenceNode, manual.mode)));
+  // const { assignments, issues } = matchManualPlacements(views, constraints, manual.mode, variant);
+  const { assignments, issues } = matchManualLayoutNodes(views, constraints, manual.mode, variant);
   if (issues.length) throw new PlannerCandidateError("当前候选无法满足人工设备绑定。");
   for (const node of nodes) { node.manualPlacement = undefined; node.manualBoundarySide = undefined; node.manualBoundaryReference = undefined; }
   for (const constraint of constraints) {

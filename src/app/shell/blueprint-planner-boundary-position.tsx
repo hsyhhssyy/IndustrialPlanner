@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { observer } from "mobx-react-lite";
 import { isPlannerManualBoundaryWidthFeasible } from "@/shared/planner-dimension-limits";
 import type { AppHost } from "../host";
@@ -30,13 +31,14 @@ export const BlueprintPlannerBoundaryPositionModeOptions = observer(function Blu
   </>;
 });
 
-export const BlueprintPlannerBoundaryPositionControls = observer(function BlueprintPlannerBoundaryPositionControls({ appHost, disabled, onFocus, onSelectAll, onClearSelection, onMoveSelection }: {
-  appHost: AppHost; disabled: boolean; onFocus?: () => void; onSelectAll?: () => void; onClearSelection?: () => void; onMoveSelection?: (pointer: "mouse" | "touch") => void;
+export const BlueprintPlannerBoundaryPositionControls = observer(function BlueprintPlannerBoundaryPositionControls({ appHost, disabled, portAction, onFocus, onSelectAll, onClearSelection, onMoveSelection }: {
+  appHost: AppHost; disabled: boolean; portAction?: ReactNode; onFocus?: () => void; onSelectAll?: () => void; onClearSelection?: () => void; onMoveSelection?: (pointer: "mouse" | "touch") => void;
 }) {
   const state = appHost.blueprintPlannerDialog.manual, layout = state.layout, t = appHost.actions.translate;
   if (!layout || !layout.boundary.position && !onSelectAll) return null;
   const position = layout.boundary.position, distances = state.selectedDeviceBoundaryDistances();
   return <div className={styles.boundaryPositionControls}>
+    {portAction}
     {position && onFocus ? <button type="button" disabled={disabled} onClick={onFocus}>{t("eda.manual.focusBoundary")}</button> : null}
     {onSelectAll ? <button type="button" disabled={disabled || layout.placements.length === 0} onClick={onSelectAll}>{t("eda.manual.selectAll")}</button> : null}
     {onMoveSelection ? <button type="button" disabled={disabled || state.selectedCount === 0}

@@ -9,7 +9,7 @@ import { getPlannerPorts } from "./geometry";
 import type { PlannerNetwork, PlannerNode, PlannerWire } from "./model";
 import type { PlannerRouter } from "./router";
 import { transformManualPlacement } from "@/shared/geometry/manual-layout-transform";
-import { manualBindingKey } from "@/shared/planner-manual-binding";
+import { manualBindingKey, matchesManualWarehousePort } from "@/shared/planner-manual-binding";
 import { assertManualFrameOutline, hasManualWarehouseEdges, manualFrameAnchor, manualWarehouseSide } from "./manual-frame";
 import { assertManualEntities, isManualNode, manualNodeView } from "./manual-constraints";
 import { preparePlantPreload } from "./support";
@@ -234,7 +234,11 @@ export function restorePlannerSeed(registry: RegistryContract, request: Blueprin
       node.manualBoundarySide = undefined;
       if (!reference) continue;
       const assignment = manual.boundary.assignments.find(entry => entry.referenceNode.id === reference.id);
-      if (!assignment || used.has(reference.id) || !isManualNode(registry, node) || !compatible(node, assignment.referenceNode)
+      // AI-CORRECTION 2026-12-03：逐口同时校验种子引用和实际实体。普通预摆继续按模式匹配。
+      // Original code: if (!assignment || used.has(reference.id) || !isManualNode(registry, node) || !compatible(node, assignment.referenceNode)
+      if (!assignment || used.has(reference.id) || !isManualNode(registry, node)
+        || !matchesManualWarehousePort(reference, assignment.referenceNode)
+        || !matchesManualWarehousePort(manualNodeView(node), assignment.referenceNode)
         || placed.size && [...placed.values()].some(pose => pose.referenceNode.id === reference.id)
           && node.manualPlacement?.referenceNode.id !== reference.id) throw new Error("续搜存取口职责与高级约束不一致。");
       used.add(reference.id);

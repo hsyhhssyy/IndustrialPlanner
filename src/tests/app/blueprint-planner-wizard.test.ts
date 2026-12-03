@@ -2,9 +2,11 @@ import { expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PlannerWizardDraft, PLANNER_STEPS, visiblePlannerSteps } from "@/app/shell/blueprint-planner-wizard-state";
+import { BlueprintPlannerBoundaryPorts } from "@/app/shell/blueprint-planner-boundary";
 import { BlueprintPlannerManualPalette, groupManualPaletteNodes, visibleManualFacilityTemplates } from "@/app/shell/blueprint-planner-manual-palette";
 import { createBlueprintPlannerHost } from "@/blueprint-planner/blueprint-planner-host";
 import type { BlueprintPlannerManualLayout, BlueprintPlannerManualNode, BlueprintPlannerRequest } from "@/domain/blueprint-planner";
+import { PlannerItemRules } from "@/shared/planner-item-policy";
 import { createAppTestWorkspace } from "../helpers/app-test-workspace";
 import separator from "../blueprint-planner/fixtures/separator-core.json";
 import environment from "../blueprint-planner/fixtures/environment-supply.json";
@@ -112,6 +114,7 @@ it("返回不撤销已访问资格，失效只撤销确认状态，预算与标�
   try {
     await controller.open((separator.request as BlueprintPlannerRequest).plan);
     const draft = controller.wizard.draft;
+    controller.manual.setEnabled(true);
     expect(draft.canVisit("name")).toBe(false);
     for (const step of PLANNER_STEPS) { draft.setStep(step); draft.confirmStep(step); }
     draft.setStep("production");
@@ -121,7 +124,10 @@ it("返回不撤销已访问资格，失效只撤销确认状态，预算与标�
     await controller.renameTask("独立命名");
     expect(draft.reviewSteps.size).toBe(0);
     controller.updateOptions({ warehouseBus: "corner" });
-    expect([...draft.reviewSteps]).toEqual(["boundary", "manual", "result"]);
+    // AI-REMOVED 2026-12-02: 边界与设备共用一步。Trigger: ST3-RQ-015；Evidence: PLANNER_STEPS。
+    // Replacement: 下方两步复核。Risk: Low。Human Review: Required。Original code:
+    // expect([...draft.reviewSteps]).toEqual(["boundary", "manual", "result"]);
+    expect([...draft.reviewSteps]).toEqual(["manual", "result"]);
     expect(draft.completedSteps.has("manual")).toBe(false);
     expect(draft.canVisit("result")).toBe(true);
     draft.confirmStep("manual");
@@ -153,7 +159,7 @@ it("同类计数扣除兼容固定位置，取货口单独在所属边列表分�
   app.dispose();
 });
 
-it("生产选择使后序单面规则失效时保留人工位置并恢复默认排列", async () => {
+it("固体外供与满边冲突时保留人工位置和模式，恢复仓库供给后可以继续", async () => {
   const { app, workspace } = createAppTestWorkspace();
   const planner = createBlueprintPlannerHost(workspace, { storage: null });
   const controller = app.blueprintPlannerDialog;
@@ -166,13 +172,24 @@ it("生产选择使后序单面规则失效时保留人工位置并恢复默认�
     controller.updateOptions({ warehousePortPlacement: "full-side" });
     controller.wizard.draft.setStep("result");
     controller.wizard.draft.setStep("production");
-    controller.updateItemPolicy({ itemId: separator.request.plan.externalSupplies[0]!.itemId, supply: "external" });
-    expect(controller.options.warehousePortPlacement).toBe("continuous");
-    expect(controller.wizard.draft.resetFields.has("eda.warehousePortPlacement")).toBe(true);
+    const itemId = separator.request.plan.externalSupplies[0]!.itemId;
+    controller.updateItemPolicy({ itemId, supply: "external" });
+    // AI-REMOVED 2026-12-02: 满边为显式选项，冲突时要求用户修正供料或手动改模式。
+    // Trigger: ST3-RQ-015。Evidence: 布局步骤显示固体外供冲突且禁用下一步。
+    // Replacement: 下方验证状态、供料冲突与复核。Risk: Low。Human Review: Required。Original code:
+    // expect(controller.options.warehousePortPlacement).toBe("continuous");
+    // expect(controller.wizard.draft.resetFields.has("eda.warehousePortPlacement")).toBe(true);
+    expect(controller.options.warehousePortPlacement).toBe("full-side");
+    expect(controller.wizard.draft.resetFields.has("eda.warehousePortPlacement")).toBe(false);
     expect(controller.wizard.draft.reviewSteps.has("manual")).toBe(true);
     expect(controller.manual.layout!.placements[0]!.position).toEqual({ x: 5, y: 6 });
+    const hasSupplyConflict = () => new PlannerItemRules(workspace.registry, controller.getRequest().options).requiresWarehouseSupply(itemId);
+    expect(hasSupplyConflict()).toBe(true);
+    controller.updateItemPolicy({ itemId, supply: "warehouse" });
+    expect(hasSupplyConflict()).toBe(false);
     await controller.manual.prepare(controller.getRequest());
     expect(controller.manual.error).toBeNull();
+    expect(controller.options.warehousePortPlacement).toBe("full-side");
     expect(controller.manual.layout!.placements[0]!.position).toEqual({ x: 5, y: 6 });
   } finally { planner.dispose(); app.dispose(); }
 });
@@ -191,7 +208,66 @@ it("生产选择使后序单面规则失效时保留人工位置并恢复默认�
 //     expect(manual.layout!.facilities).toHaveLength(0);
 //     expect(resolveManualFacilitySelection(manual.layout!, template)).toEqual({ template });
 
-it("存取线方向只在启用人工摆放后出现，步骤身份不随显隐改变", () => {
+it("边界和摆放共用画布步骤，关闭高级模式时保留公共布局步骤", () => {
   expect(visiblePlannerSteps(false)).toEqual(["confirm", "name", "production", "layout", "manual-options", "result"]);
-  expect(visiblePlannerSteps(true)).toEqual(PLANNER_STEPS);
+  expect(visiblePlannerSteps(true)).toEqual(["confirm", "name", "production", "layout", "manual-options", "manual", "result"]);
+});
+
+it("允许八种双轴模式，拒绝显式双固定以及旧双侧锚定叠加 B 轴固定", () => {
+  const modes = ["none", "max", "exact"] as const;
+  for (const base of modes) {
+    for (const side of modes) {
+      const draft = new PlannerWizardDraft();
+      draft.setAxisMode("base", base);
+      draft.setAxisMode("side", side);
+      if (base !== "none") draft.setAxisValue("base", "30");
+      if (side !== "none") draft.setAxisValue("side", "16");
+      expect(draft.isDimensionsValid("straight")).toBe(!(base === "exact" && side === "exact"));
+      if (base === "none" && side === "exact") expect(draft.isDimensionsValid("straight", true)).toBe(false);
+    }
+  }
+});
+
+it("仓库口按物品与实例显示，历史镜像和 U 支边只随视角映射显示", () => {
+  const { app, workspace } = createAppTestWorkspace();
+  const state = app.blueprintPlannerDialog.manual;
+  const item = { itemId: "item_copper_jar", perMinute: 15 };
+  const pickup: BlueprintPlannerManualNode = { id: "pickup-1", definitionId: "unloader_1", recipeId: null,
+    purpose: "supply", inputs: [], outputs: [item] };
+  const sibling = { ...pickup, id: "pickup-2" };
+  const storage: BlueprintPlannerManualNode = { id: "storage-1", definitionId: "loader_1", recipeId: null,
+    purpose: "product", inputs: [item], outputs: [] };
+  const layout: BlueprintPlannerManualLayout = { enabled: true, mode: "device", orientation: "fixed",
+    boundary: { rotation: 0, assignments: [], position: null }, facilities: [], placements: [],
+    preparation: { sourceKey: "test", nodes: [pickup, sibling, storage], connections: [], facilityTemplates: [], placementIssues: [] } };
+  const render = (shape: "straight" | "corner" | "u-shaped", viewRotation: 0 | 90) => {
+    const section = document.createElement("div");
+    section.innerHTML = renderToStaticMarkup(createElement(BlueprintPlannerBoundaryPorts, {
+      appHost: app, shape, disabled: false, viewRotation, onSelectPort: () => undefined,
+    }));
+    return section;
+  };
+  const port = (section: HTMLElement, nodeId: string) => section.querySelector<HTMLSelectElement>(`[data-port-select="${nodeId}"]`)!;
+  const selectedLabel = (section: HTMLElement, nodeId: string) => port(section, nodeId).selectedOptions[0]!.textContent;
+  try {
+    state.load({ ...layout, boundary: { ...layout.boundary, busEdges: { base: "bottom", left: "right" },
+      assignments: [{ referenceNode: sibling, side: "left" }] } });
+    const before = structuredClone(state.layout);
+    const mirrored = render("corner", 0);
+    expect([...mirrored.querySelectorAll("[data-port-row]")].map(row => row.getAttribute("data-port-row")))
+      .toEqual([pickup.id, sibling.id, storage.id]);
+    expect(mirrored.querySelector(`[data-port-row="${pickup.id}"]`)!.textContent).toContain(app.actions.translate(workspace.registry.queries.findItemDefinition(item.itemId)!.nameKey));
+    expect(port(mirrored, pickup.id).value).toBe("auto");
+    expect(port(mirrored, sibling.id).value).toBe("left");
+    expect(selectedLabel(mirrored, sibling.id)).toBe(app.actions.translate("eda.manual.busEdge.right"));
+    expect(selectedLabel(render("corner", 90), sibling.id)).toBe(app.actions.translate("eda.manual.busEdge.bottom"));
+    expect(port(render("straight", 0), sibling.id).getAttribute("aria-invalid")).toBe("true");
+    expect(state.layout).toEqual(before);
+    state.load({ ...layout, boundary: { ...layout.boundary, busEdges: { base: "top", left: "left", right: "right" },
+      assignments: [{ referenceNode: pickup, side: "left" }, { referenceNode: sibling, side: "right" }, { referenceNode: storage, side: "base" }] } });
+    const rotated = render("u-shaped", 90);
+    expect([pickup, sibling, storage].map(node => port(rotated, node.id).value)).toEqual(["left", "right", "base"]);
+    expect([pickup, sibling, storage].map(node => selectedLabel(rotated, node.id)))
+      .toEqual(["top", "bottom", "right"].map(edge => app.actions.translate(`eda.manual.busEdge.${edge}`)));
+  } finally { app.dispose(); }
 });

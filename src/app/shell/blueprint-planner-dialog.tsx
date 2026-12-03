@@ -1,5 +1,8 @@
 import { isPlannerExactBaseLengthFeasible } from "@/shared/planner-dimension-limits";
-import { BlueprintPlannerBoundary } from "./blueprint-planner-boundary";
+// AI-REMOVED 2026-12-02: 独立存取口步骤合并入画布。Trigger: ST3-RQ-015。
+// Evidence: BlueprintPlannerManual 提供逐实例仓库口列表。Replacement: BlueprintPlannerBoundaryPorts。Risk: Low。Human Review: Required
+// Original code:
+// import { BlueprintPlannerBoundary } from "./blueprint-planner-boundary";
 import { BlueprintPlannerManual, BlueprintPlannerManualOptions } from "./blueprint-planner-manual";
 import { BlueprintPlannerAdvanced, PlannerStopControls } from "./blueprint-planner-advanced";
 import { BlueprintPlannerSummary } from "./blueprint-planner-summary";
@@ -314,8 +317,9 @@ export const BlueprintPlannerDialog = observer(function BlueprintPlannerDialog({
   const itemRules = new PlannerItemRules(appHost.workspace.registry, controller.options);
   const blueprintInput = recognition?.input ?? controller.blueprintRequest?.blueprintSource;
   const invalidBlueprintSupply = !!blueprintInput && invalidBlueprintWarehouseSupplies(appHost.workspace.registry, blueprintInput, controller.options).length > 0;
-  const invalidWarehouseSupply = invalidBlueprintSupply || !!(plan && supply.view && !controller.blueprintRequest
-    && collectPlannerItemBoundaries(appHost.workspace.registry, plan, supply.view).some(row => row.supply && itemRules.requiresWarehouseSupply(row.itemId)));
+  const boundaryRows = plan && supply.view && !controller.blueprintRequest
+    ? collectPlannerItemBoundaries(appHost.workspace.registry, plan, supply.view) : [];
+  const invalidWarehouseSupply = invalidBlueprintSupply || boundaryRows.some(row => row.supply && itemRules.requiresWarehouseSupply(row.itemId));
   const validRoundSettings = Number.isSafeInteger(controller.options.evaluationsPerRound) && controller.options.evaluationsPerRound >= 10_000
     && controller.options.evaluationsPerRound % 10_000 === 0;
   const warnLowBudget = controller.options.evaluationsPerRound > 0
@@ -573,20 +577,31 @@ const getConfiguredRequest = () => controller.getRequest();
   };
   const draft = controller.wizard.draft;
   const home = controller.wizard.home;
-  const visibleSteps = visiblePlannerSteps(controller.manual.layout?.enabled === true);
+  const advancedEnabled = !controller.blueprintRequest && controller.manual.layout?.enabled === true;
+  const visibleSteps = visiblePlannerSteps(advancedEnabled);
   const requestedStep: PlannerStep = planningStarted ? "result" : recognition ? "confirm"
-    : (draft.step === "boundary" || draft.step === "manual") && !controller.manual.layout?.enabled ? "manual-options" : draft.step;
+    : draft.step === "manual" && !advancedEnabled ? "manual-options" : draft.step;
   const step: PlannerStep = !planningStarted && requestedStep === "manual" && controller.manual.absoluteOrientationIncomplete
     ? "manual-options" : requestedStep;
   const stepIndex = visibleSteps.indexOf(step);
-  const boundaryRows = plan && supply.view && !controller.blueprintRequest
-    ? collectPlannerItemBoundaries(appHost.workspace.registry, plan, supply.view) : [];
   const hasWarehouseSupply = boundaryRows.some(row => row.supply && itemRules.supply(row.itemId) === "warehouse")
     || !!blueprintInput?.boundaries.some(boundary => boundary.direction === "input" && boundary.kind === "facility"
       && boundary.itemId !== null && itemRules.isSolid(boundary.itemId));
   const dimensionMode = plannerDimensionMode(hasWarehouseSupply, controller.options.warehouseBus);
   const exactLengthFeasible = !!blueprintInput || !plan || !controller.manual.hasCurrentLayoutFormat
     || isPlannerExactBaseLengthFeasible(appHost.workspace.registry, controller.getRequest());
+  const position = advancedEnabled ? controller.manual.layout?.boundary?.position : null;
+  const implicitBaseLength = controller.options.dimensionLimits?.exactBaseLength === undefined && position?.left != null && position.right != null
+    ? position.right - position.left : undefined;
+  const invalidBoundary = invalidWarehouseSupply || !exactLengthFeasible
+    || !draft.isDimensionsValid(dimensionMode, implicitBaseLength !== undefined);
+  const dimensionOptions = (compactCanvas: boolean) => <BlueprintPlannerAdvanced draft={draft} mode={dimensionMode}
+    disabled={busy} t={t} conflict={!exactLengthFeasible} allowExact={!blueprintInput} shape={controller.options.warehouseBus}
+    compactCanvas={compactCanvas} implicitBaseLength={implicitBaseLength} onReleaseFixedWidth={controller.manual.releaseFixedBaseSide}
+    onAxisModeChange={(axis, mode) => {
+      if (advancedEnabled && axis === "base" && mode !== "exact") controller.manual.releaseFixedBaseSide();
+      draft.setAxisMode(axis, mode);
+    }} />;
   const invalidInput = Boolean(supply.error) || Boolean(supply.view?.issues.length) || !!plan?.containsModules;
   const stepKeys = visibleSteps.map(id => ({ id, key: `eda.wizard.${id === "confirm" ? "plan" : id === "name" ? "naming" : id}` }));
   const returnHome = () => act(async () => {
@@ -633,18 +648,18 @@ const getConfiguredRequest = () => controller.getRequest();
   const canConfirmStep = () => !!plan && step !== "result"
     && !(step === "confirm" && plan.containsModules)
     && !((step === "production" || step === "layout") && invalidInput)
-    && !(step === "layout" && (invalidWarehouseSupply || !exactLengthFeasible || !draft.isDimensionsValid(dimensionMode)))
+    && !(step === "layout" && invalidBoundary)
     && !(step === "manual-options" && controller.manual.absoluteOrientationIncomplete)
-    && !(step === "boundary" && !controller.manual.canEnterManualCanvas)
-    && !(step === "manual" && controller.manual.blocked(appHost.workspace.registry));
+    && !(step === "manual" && (invalidBoundary || controller.manual.blocked(appHost.workspace.registry)));
   const visitStep = (id: PlannerStep, advancing = false) => act(async () => {
     if (busy || id === step || (!advancing && !draft.canVisit(id))) return;
-    const destination = (id === "manual" || id === "result") && !controller.manual.canEnterManualCanvas
-      ? controller.manual.absoluteOrientationIncomplete ? "manual-options" : "boundary" : id;
+    const destination = (id === "manual" || id === "result") && controller.manual.absoluteOrientationIncomplete
+      ? "manual-options"
+      : id === "result" && advancedEnabled && !controller.manual.canEnterManualCanvas ? "manual" : id;
     if (destination === step) return;
     setFileBusy(true);
     try {
-      const manualStep = step === "manual-options" || step === "boundary" || step === "manual";
+      const manualStep = step === "manual-options" || step === "manual";
       if (plan && !controller.blueprintRequest && controller.manual.layout?.enabled
         && (destination === "result" ? controller.manual.needsPreparation : manualStep && canConfirmStep())) {
         await controller.manual.prepare(getConfiguredRequest());
@@ -779,7 +794,12 @@ const getConfiguredRequest = () => controller.getRequest();
                 </> : <p>{t("eda.wizard.blueprintProduction")}</p>}
               </section>
               <section hidden={step !== "layout"} className={wizardStyles.stepPanel} aria-label={t("eda.wizard.layout")}>
-                {blueprintInput ? blueprintPlacementOptions : layoutOptions}
+                {step === "layout" ? <>{blueprintInput ? blueprintPlacementOptions : layoutOptions}
+                  {dimensionOptions(false)}</> : null}
+                {/* AI-REMOVED 2026-12-02:
+                  Reason: 两轴配置在布局页和高级画布共用组件。Trigger: ST3-RQ-015。
+                  Evidence: dimensionOptions 复用控制项。Replacement: 上方调用。
+                  Risk: 定位轴模式需校验。Human Review: Required。Original code:
                 <BlueprintPlannerAdvanced draft={draft} mode={dimensionMode} disabled={busy} t={t} conflict={!exactLengthFeasible} allowExact={!blueprintInput} shape={controller.options.warehouseBus}
                   implicitBaseLength={controller.manual.layout?.enabled && controller.options.dimensionLimits?.exactBaseLength === undefined
                     && controller.manual.layout.boundary?.position?.left !== null && controller.manual.layout.boundary?.position?.left !== undefined
@@ -790,6 +810,7 @@ const getConfiguredRequest = () => controller.getRequest();
                     if (axis === "base" && mode !== "exact") controller.manual.releaseFixedBaseSide();
                     draft.setAxisMode(axis, mode);
                   }} />
+                */}
               </section>
               {/* AI-REMOVED 2026-11-11:
                 Reason: 人工步骤从占位升级为真实设备约束编辑。
@@ -803,8 +824,14 @@ const getConfiguredRequest = () => controller.getRequest();
                 </section> : null}
               */}
               {step === "manual-options" && !controller.blueprintRequest ? <BlueprintPlannerManualOptions appHost={appHost} disabled={busy} /> : null}
-              {step === "manual" && !controller.blueprintRequest ? <BlueprintPlannerManual appHost={appHost} request={getConfiguredRequest()} disabled={busy} /> : null}
-              {step === "boundary" && !controller.blueprintRequest ? <BlueprintPlannerBoundary appHost={appHost} request={getConfiguredRequest()} disabled={busy} /> : null}
+              {step === "manual" && !controller.blueprintRequest ? <BlueprintPlannerManual appHost={appHost} request={getConfiguredRequest()} disabled={busy}
+                boundaryOptions={<div className={`${wizardStyles.canvasBoundaryOptions} ${styles.canvasPlacementRules}`}>{layoutOptions}{dimensionOptions(true)}</div>} /> : null}
+              {/* AI-REMOVED 2026-12-02:
+                Reason: 独立存取口步骤合并至画布。Trigger: ST3-RQ-015。
+                Evidence: 逐口选择和边界控制与 BlueprintPlannerManual 共享任务。Replacement: 上方画布。
+                Risk: 导航与条件变更需验收。Human Review: Required。Original code:
+                {step === "boundary" && !controller.blueprintRequest ? <BlueprintPlannerBoundary appHost={appHost} request={getConfiguredRequest()} disabled={busy} /> : null}
+              */}
             </> : <BlueprintPlannerSummary appHost={appHost} supply={supply.view} mode={dimensionMode} />}
 
             {invalidWarehouseSupply ? <p role="alert" className={styles.error}>{t("eda.portsSupplyInvalid")}</p> : null}
@@ -967,7 +994,7 @@ const getConfiguredRequest = () => controller.getRequest();
               <button type="button" onPointerUp={event => place(event.pointerType === "mouse" ? "mouse" : "touch")}
                 onClick={event => { if (event.detail === 0) place("mouse"); }}>{t("eda.place")}</button>
             </> : null}
-            {progress !== null && plan !== null && step === "result" && !busy ? <button type="button" className={styles.primary} disabled={!validRoundSettings || !exactLengthFeasible || !draft.isValid(dimensionMode) || !planningStarted && controller.manual.blocked(appHost.workspace.registry) || anyBusy || invalidWarehouseSupply || Boolean(supply.error) || Boolean(supply.view?.issues.length) || plan.containsModules}
+            {progress !== null && plan !== null && step === "result" && !busy ? <button type="button" className={styles.primary} disabled={!validRoundSettings || invalidBoundary || !draft.isValid(dimensionMode) || !planningStarted && controller.manual.blocked(appHost.workspace.registry) || anyBusy || Boolean(supply.error) || Boolean(supply.view?.issues.length) || plan.containsModules}
               onClick={() => act(async () => {
                 if (!planner || busy || anyBusy) return;
                 const options = toJS(controller.options);
@@ -987,7 +1014,20 @@ const getConfiguredRequest = () => controller.getRequest();
                   try {
                     if (controller.manual.needsPreparation) await controller.manual.prepare(getConfiguredRequest());
                     if (controller.manual.blocked(appHost.workspace.registry)) { draft.setStep("manual"); return; }
-                    await controller.saveProductionTask(getConfiguredRequest());
+                    const request = getConfiguredRequest();
+                    if (options.warehousePortPlacement === "full-side") {
+                      // 从实际网表确认仓库口。自动输出按可选存货口准备，启动和辅助供料也计入。
+                      const preparation = await planner.actions.prepareManualLayout({ ...request, options: {
+                        ...request.options,
+                        solidOutput: request.options.solidOutput === "auto" ? "warehouse" : request.options.solidOutput,
+                        itemPolicies: request.options.itemPolicies?.map(policy => policy.output === "auto"
+                          ? { ...policy, output: "warehouse" } : policy),
+                      } });
+                      if (!preparation.nodes.some(node => node.definitionId === "loader_1" || node.definitionId === "unloader_1")) {
+                        throw new Error(t("eda.portsMissing"));
+                      }
+                    }
+                    await controller.saveProductionTask(request);
                     await controller.selectTask(progress.taskId, planner.queries.getLastRequest(progress.taskId) ?? undefined);
                     planner.actions.continuePlanning(progress.taskId, options.evaluationsPerRound, options.concurrency, options.gpu);
                   } finally { setFileBusy(false); }

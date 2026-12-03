@@ -544,7 +544,8 @@ async function createPlannerAttempt(
         seedRoutes = seedRoutes.filter(route => !moved.has(route.source) && !moved.has(route.target));
       }
     }
-    const placement = new PlannerPlacement(registry, Math.max(1, outline.width - 2), 1, 1, profile.initialClearance, 1);
+    // 旧内侧候选仍优先，只有放不下自由设备才枚举真实外框边缘。
+    const placement = new PlannerPlacement(registry, Math.max(1, outline.width - 2), 1, 1, profile.initialClearance, 1, true);
     placement.maximumX = outline.width;
     let startups: MaterialCycleStartup[] = [];
     update("layout", "正在安排设备与环境设施");

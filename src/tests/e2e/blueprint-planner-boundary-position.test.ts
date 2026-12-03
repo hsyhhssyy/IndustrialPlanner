@@ -12,9 +12,24 @@ for (const profile of SCREEN_PROFILES) {
       await page.goto(${JSON.stringify(baseURL)});
       await page.waitForFunction(()=>window.__test__?.readiness().viewportValid);
       await page.evaluate(async request=>{const c=window.__industrialPlannerAppHost.blueprintPlannerDialog;await c.open(request.plan);c.updateOptions(request.options);},${JSON.stringify(separator.request)});
-      const dialog=page.locator('[data-dialog-key="blueprint-planner"]'),next=async()=>{const before=await page.evaluate(()=>window.__industrialPlannerAppHost.blueprintPlannerDialog.wizard.draft.step);await dialog.getByRole('button',{name:'下一步',exact:true}).click();await page.waitForFunction(before=>window.__industrialPlannerAppHost.blueprintPlannerDialog.wizard.draft.step!==before,before);};
-      for(let i=0;i<3;i++)await next();
-      const layout=dialog.getByRole('region',{name:'布局设置',exact:true});
+      // AI-REMOVED 2026-12-02:
+      // Reason: 使用公开步骤区域确认向导前进。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面用相同配置编辑尺寸并在画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
+      // Original code:
+      // const dialog=page.locator('[data-dialog-key="blueprint-planner"]'),next=async()=>{const before=await page.evaluate(()=>window.__industrialPlannerAppHost.blueprintPlannerDialog.wizard.draft.step);await dialog.getByRole('button',{name:'下一步',exact:true}).click();await page.waitForFunction(before=>window.__industrialPlannerAppHost.blueprintPlannerDialog.wizard.draft.step!==before,before);};
+      // for(let i=0;i<3;i++)await next();
+      // const layout=dialog.getByRole('region',{name:'布局设置',exact:true});
+      const dialog=page.locator('[data-dialog-key="blueprint-planner"]');
+      const region=name=>dialog.getByRole('region',{name,exact:true});
+      const nextTo=async name=>{
+        await dialog.getByRole('button',{name:'下一步',exact:true}).click();
+        await region(name).waitFor();
+      };
+      await region('确认方案').waitFor();
+      for(const step of ['任务命名','生产设置','布局设置'])await nextTo(step);
+      const layout=region('布局设置');
       // 2026-11-21：新生产任务先选择底边轴模式；所有存取线形态共用同一两轴设置。
       await layout.getByRole('radiogroup',{name:'底边尺寸模式',exact:true}).getByRole('radio',{name:'精确值',exact:true}).check();
       const length=layout.getByRole('spinbutton',{name:'底边精确长度（格）',exact:true});
@@ -23,7 +38,14 @@ for (const profile of SCREEN_PROFILES) {
         if(!a||!b||a.closest('details'))return false;
         const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return x.width>0&&Math.abs(x.left-y.left)<=1&&Math.abs(x.right-y.right)<=1;
       });
-      await length.fill('24');await next();
+      // AI-REMOVED 2026-12-02:
+      // Reason: 用已实际渲染的高级模式页面确认推进。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面用相同配置编辑尺寸并在画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
+      // Original code:
+      // await length.fill('24');await next();
+      await length.fill('24');await nextTo('高级模式');
       const options=dialog.getByRole('region',{name:'高级模式',exact:true});
       await options.getByRole('switch',{name:'开启高级模式',exact:true}).check();
       // AI-REMOVED 2026-11-21:
@@ -34,13 +56,31 @@ for (const profile of SCREEN_PROFILES) {
       // await options.getByRole('radio',{name:'绝对定位（有边界）',exact:true}).check();
       await options.getByRole('radiogroup',{name:'摆放模式',exact:true}).getByRole('radio',{name:'按边界定位',exact:true}).check();
       await options.getByRole('radiogroup',{name:'X 方向',exact:true}).getByRole('radio',{name:'锁定位置',exact:true}).check();
-      await options.getByRole('radiogroup',{name:'Y 方向',exact:true}).getByRole('radio',{name:'固定底边距',exact:true}).check();await next();
-      const boundary=dialog.getByRole('region',{name:'存取口与边界设置',exact:true});
-      await next();
-      const manual=dialog.getByRole('region',{name:'人工摆放',exact:true}),stage=manual.getByRole('application',{name:'人工布局画布',exact:true}),canvas=stage.locator('canvas');
+      // AI-REMOVED 2026-12-02:
+      // Reason: 轴设置可在同一画布编辑，入口数值应转移为可见的实际参照。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面用相同配置编辑尺寸并在画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
+      // Original code:
+      // await options.getByRole('radiogroup',{name:'Y 方向',exact:true}).getByRole('radio',{name:'固定底边距',exact:true}).check();await next();
+      // const boundary=dialog.getByRole('region',{name:'存取口与边界设置',exact:true});
+      // await next();
+      // const manual=dialog.getByRole('region',{name:'人工摆放',exact:true}),stage=manual.getByRole('application',{name:'人工布局画布',exact:true}),canvas=stage.locator('canvas');
+      // const settled=()=>page.waitForFunction(()=>{const m=window.__industrialPlannerAppHost.blueprintPlannerDialog.manual;if(m.error)throw Error(m.error);return !m.loading&&m.layout?.preparation.nodes.length>0;});
+      // await settled();await canvas.waitFor();
+      // const readOnlyBoundary=await manual.getByRole('spinbutton').count()===0&&await boundary.getByRole('spinbutton').count()===0&&await manual.locator('[data-boundary-handle]').count()===0;
+      await options.getByRole('radiogroup',{name:'Y 方向',exact:true}).getByRole('radio',{name:'固定底边距',exact:true}).check();
+      await nextTo('边界与摆放');
+      const manual=region('边界与摆放'),stage=manual.getByRole('application',{name:'人工布局画布',exact:true}),canvas=stage.locator('canvas');
       const settled=()=>page.waitForFunction(()=>{const m=window.__industrialPlannerAppHost.blueprintPlannerDialog.manual;if(m.error)throw Error(m.error);return !m.loading&&m.layout?.preparation.nodes.length>0;});
       await settled();await canvas.waitFor();
-      const readOnlyBoundary=await manual.getByRole('spinbutton').count()===0&&await boundary.getByRole('spinbutton').count()===0&&await manual.locator('[data-boundary-handle]').count()===0;
+      const visibleWidth=()=>manual.locator('line[data-edge="bottom"]').evaluate(el=>{
+        const canvas=el.closest('section').querySelector('canvas');
+        const view=window.__test__.renderSurface(canvas).input.camera.state;
+        return Math.abs(Number(el.getAttribute('x2'))-Number(el.getAttribute('x1')))/view.gridCellPixelSize;
+      });
+      const canvasLength=manual.getByRole('spinbutton',{name:'底边精确长度（格）',exact:true});
+      const transferredWidth=Number(await canvasLength.inputValue())===24&&Math.abs(await visibleWidth()-24)<0.01;
       const nativeDrag=async(start,end)=>{
         if(!touch){await page.mouse.move(start.x,start.y);await page.mouse.down();await page.mouse.move(end.x,end.y,{steps:8});await page.mouse.up();return;}
         const cdp=await page.context().newCDPSession(page);let active=false;
@@ -62,7 +102,7 @@ for (const profile of SCREEN_PROFILES) {
         return {start:worldToClient(center),cell:v.gridCellPixelSize};
       },{kind,position,touch});
       const palette=manual.getByRole('complementary',{name:'待摆设备'});
-      for(const [index,entry,position] of [[1,palette.locator('button[aria-pressed]').first(),{x:10,y:9}],[2,palette.getByRole('button',{name:'供电桩',exact:true}),{x:4,y:5}]]){
+      for(const [index,entry,position] of [[1,palette.locator('button[aria-pressed]:not([data-port-id])').first(),{x:10,y:9}],[2,palette.getByRole('button',{name:'供电桩',exact:true}),{x:4,y:5}]]){
         if(touch)await entry.tap();else{await entry.click();const b=await stage.boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);}
         await page.waitForFunction(()=>window.__industrialPlannerAppHost.blueprintPlannerDialog.manual.ensureSession().editor.state.collections.preview.length===1);
         const p=await point('place',position);if(touch){await nativeDrag(p.start,p.end);await manual.getByRole('button',{name:'确认',exact:true}).tap();}else{await page.mouse.move(p.end.x,p.end.y);await page.mouse.click(p.end.x,p.end.y);}
@@ -84,12 +124,26 @@ for (const profile of SCREEN_PROFILES) {
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       const redPreview=await canvas.evaluate(el=>{const s=window.__test__.renderSurface(el);s.app.render();const gl=s.app.renderer.gl,pixels=new Uint8Array(gl.drawingBufferWidth*gl.drawingBufferHeight*4);gl.readPixels(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight,gl.RGBA,gl.UNSIGNED_BYTE,pixels);let count=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i]>150&&pixels[i]>pixels[i+1]*1.5&&pixels[i]>pixels[i+2]*1.5)count++;return count>20;});
       await page.screenshot({path:${JSON.stringify(resolve(cli.directory,"group-boundary-conflict.png"))},scale:'css'});
-      await stage.focus();await stage.press('Escape');await stage.press('Control+z');await settled();
+      // AI-REMOVED 2026-12-02:
+      // Reason: 独立验收失败后取消与撤销，并检查实际参照跨度。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面用相同配置编辑尺寸并在画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
+      // Original code:
+      // await stage.focus();await stage.press('Escape');await stage.press('Control+z');await settled();
+      // const restored=await snapshot(),undoRestored=restored.preview===0&&JSON.stringify(restored.placements)===JSON.stringify(before.placements);
+      // return {dimensionsAligned,readOnlyBoundary,groupMoved,gapChanged,atomicRejection,redPreview,undoRestored};
+      await stage.focus();await stage.press('Escape');await settled();
+      const canceled=await snapshot();
+      const cancelRestored=canceled.preview===0&&JSON.stringify(canceled.placements)===JSON.stringify(moved.placements)
+        &&JSON.stringify(canceled.position)===JSON.stringify(moved.position);
+      await stage.press('Control+z');await settled();
       const restored=await snapshot(),undoRestored=restored.preview===0&&JSON.stringify(restored.placements)===JSON.stringify(before.placements);
-      return {dimensionsAligned,readOnlyBoundary,groupMoved,gapChanged,atomicRejection,redPreview,undoRestored};
+      const widthHeld=Math.abs(await visibleWidth()-24)<0.01;
+      return {dimensionsAligned,transferredWidth,widthHeld,groupMoved,gapChanged,atomicRejection,redPreview,cancelRestored,undoRestored};
     }`);
-    expect(result).toEqual({ dimensionsAligned: true, readOnlyBoundary: true, groupMoved: true, gapChanged: true,
-      atomicRejection: true, redPreview: true, undoRestored: true });
+    expect(result).toEqual({ dimensionsAligned: true, transferredWidth: true, widthHeld: true, groupMoved: true, gapChanged: true,
+      atomicRejection: true, redPreview: true, cancelRestored: true, undoRestored: true });
   });
 }
 

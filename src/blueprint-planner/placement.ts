@@ -23,7 +23,8 @@ export class PlannerPlacement {
   private readonly pendingManual = new Map<string, PlannerNode>();
   private manualBindingMode: BlueprintPlannerManualBindingMode = "recipe";
 
-  constructor(readonly registry: RegistryContract, readonly rowWidth: number, readonly minimumX = 8, readonly minimumY = 0, readonly deviceClearance = 2, readonly escapeLength = 1) {}
+  constructor(readonly registry: RegistryContract, readonly rowWidth: number, readonly minimumX = 8, readonly minimumY = 0,
+    readonly deviceClearance = 2, readonly escapeLength = 1, private readonly useOutlineEdges = false) {}
 
   /** 没有下游物流的收货终点只预留入口，自动提交不产生物理出线需求。 */
   private requiredPorts(node: PlannerNode, entity = node.entity): PlannerPort[] {
@@ -42,10 +43,12 @@ export class PlannerPlacement {
     };
   }
 
-  canPlace(node: PlannerNode, position: GridPoint, rotation: GridRotation, deviceGap = this.deviceClearance): boolean {
+  canPlace(node: PlannerNode, position: GridPoint, rotation: GridRotation, deviceGap = this.deviceClearance,
+    origin?: GridPoint): boolean {
+    const minimumX = origin?.x ?? this.minimumX, minimumY = origin?.y ?? this.minimumY;
     const entity = { ...node.entity, position, rotation };
     const rect = resolveEntityGridRect({ entity, definition: node.definition });
-    if (rect.x < this.minimumX || rect.y < this.minimumY || (this.maximumX !== null && rect.x + rect.width > this.maximumX)) return false;
+    if (rect.x < minimumX || rect.y < minimumY || (this.maximumX !== null && rect.x + rect.width > this.maximumX)) return false;
     if (this.maximumY !== null && rect.y + rect.height > this.maximumY) return false;
     if (this.rectangles.some((other) => areGridRectsIntersecting(rect, other))) return false;
     if (node.purpose === "logistics" || node.purpose === "startup") {
@@ -70,7 +73,7 @@ export class PlannerPlacement {
     // const ports = ["input", "output"].flatMap((direction) => getPlannerPorts(this.registry, entity, node.definition, direction as "input" | "output"));
     const ports = this.requiredPorts(node, entity);
     // 同摆位补放设施的盒子已经固定，设备本体合法仍不足以保证端口在盒内可接。
-    if (this.maximumY !== null && ports.some(port => port.outside.x < this.minimumX || port.outside.y < this.minimumY
+    if (this.maximumY !== null && ports.some(port => port.outside.x < minimumX || port.outside.y < minimumY
       || port.outside.y >= this.maximumY! || this.maximumX !== null && port.outside.x >= this.maximumX)) return false;
     if (ports.some((port) => escapeCells(port, this.escapeLength).some((point) => this.rectangles.some((other) => containsCell(other, point))))) return false;
     for (let index = 0; index < this.placed.length; index++) {
@@ -85,8 +88,9 @@ export class PlannerPlacement {
     return true;
   }
 
-  place(node: PlannerNode, position: GridPoint, rotation: GridRotation = node.entity.rotation, deviceGap = this.deviceClearance): void {
-    if (!this.canPlace(node, position, rotation, deviceGap)) throw new PlannerCandidateError(`设备无法放置：${node.definition.id}`);
+  place(node: PlannerNode, position: GridPoint, rotation: GridRotation = node.entity.rotation, deviceGap = this.deviceClearance,
+    origin?: GridPoint): void {
+    if (!this.canPlace(node, position, rotation, deviceGap, origin)) throw new PlannerCandidateError(`设备无法放置：${node.definition.id}`);
     node.entity.position = position;
     node.entity.rotation = rotation;
     this.placed.push(node);
@@ -107,20 +111,52 @@ export class PlannerPlacement {
   placeAnywhere(node: PlannerNode, rotation: GridRotation = 0, preferred?: GridPoint, manualClaim: "compatible" | "exact" = "compatible"): void {
     if (this.claimManualNode(node, manualClaim)) return;
     if (this.auxiliaryRotation !== null && (node.purpose === "logistics" || node.purpose === "startup")) rotation = this.auxiliaryRotation;
-    const height = this.bounds().height;
-    let best: GridPoint | null = null;
-    let bestScore = Infinity;
-    for (let y = this.minimumY; y <= this.minimumY + height + node.definition.footprint.height + 16; y++) {
-      for (let x = this.minimumX; x < this.minimumX + this.rowWidth; x++) {
-        const point = { x, y };
-        if (!this.canPlace(node, point, rotation)) continue;
-        const score = preferred === undefined ? y * this.rowWidth + x : Math.abs(x - preferred.x) + Math.abs(y - preferred.y);
-        if (score < bestScore) { bestScore = score; best = point; }
+    // AI-REMOVED 2026-12-03:
+    // Reason: 首选初排为空时，固定外框的实际边缘仍可能容纳设备。
+    // Trigger: REQ-015 面粉 A 在 3×14 外框内零提案，3 格宽的箱只能放在 x=0。
+    // Evidence: flour-a-preparation-diagnosis.json 已验证同面积四线布通及 Dense 达产。
+    // Replacement: 通用首选初排及固定外框的边缘回退。
+    // Risk: 原先初排失败的外框将进入正式搜索和计费。
+    // Human Review: Required
+    //
+    // Original code:
+    // const height = this.bounds().height;
+    // let best: GridPoint | null = null;
+    // let bestScore = Infinity;
+    // for (let y = this.minimumY; y <= this.minimumY + height + node.definition.footprint.height + 16; y++) {
+    //   for (let x = this.minimumX; x < this.minimumX + this.rowWidth; x++) {
+    //     const point = { x, y };
+    //     if (!this.canPlace(node, point, rotation)) continue;
+    //     const score = preferred === undefined ? y * this.rowWidth + x : Math.abs(x - preferred.x) + Math.abs(y - preferred.y);
+    //     if (score < bestScore) { bestScore = score; best = point; }
+    //   }
+    //   if (best !== null && preferred === undefined) break;
+    // }
+    // if (best === null) throw new PlannerCandidateError(`没有找到合法设备位置：${node.definition.id}`);
+    // this.place(node, best, rotation);
+    const lastRow = this.minimumY + this.bounds().height + node.definition.footprint.height + 16;
+    const right = this.minimumX + this.rowWidth;
+    const find = (origin: GridPoint, endX: number, edgesOnly = false) => {
+      let best: GridPoint | null = null;
+      let bestScore = Infinity;
+      for (let y = origin.y; y <= lastRow; y++) {
+        for (let x = origin.x; x < endX; x++) {
+          if (edgesOnly && y >= this.minimumY && x >= this.minimumX && x < right) continue;
+          const point = { x, y };
+          if (!this.canPlace(node, point, rotation, this.deviceClearance, origin)) continue;
+          const score = preferred === undefined ? y * this.rowWidth + x : Math.abs(x - preferred.x) + Math.abs(y - preferred.y);
+          if (score < bestScore) { bestScore = score; best = point; }
+        }
+        if (best !== null && preferred === undefined) break;
       }
-      if (best !== null && preferred === undefined) break;
-    }
-    if (best === null) throw new PlannerCandidateError(`没有找到合法设备位置：${node.definition.id}`);
-    this.place(node, best, rotation);
+      return best;
+    };
+    const preferredOrigin = { x: this.minimumX, y: this.minimumY };
+    const interior = find(preferredOrigin, right);
+    const origin = interior ? preferredOrigin : { x: 0, y: 0 };
+    const position = interior ?? (this.useOutlineEdges && this.maximumX !== null ? find(origin, this.maximumX, true) : null);
+    if (position === null) throw new PlannerCandidateError(`没有找到合法设备位置：${node.definition.id}`);
+    this.place(node, position, rotation, this.deviceClearance, origin);
   }
 
   remove(nodes: readonly PlannerNode[]): void {

@@ -20,7 +20,23 @@ for (const profile of SCREEN_PROFILES) {
         await controller.open(request.plan);controller.updateOptions(request.options);
       },${JSON.stringify(separator.request)});
       const dialog=page.locator('[data-dialog-key="blueprint-planner"]');
-      for(let index=0;index<4;index++)await dialog.getByRole('button',{name:'下一步',exact:true}).click();
+      // AI-REMOVED 2026-12-02:
+      // Reason: 通过每一步的公开区域确认向导推进。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面的已验证正式控件与画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
+      // Original code:
+      // for(let index=0;index<4;index++)await dialog.getByRole('button',{name:'下一步',exact:true}).click();
+      const nextTo=async name=>{
+        await dialog.getByRole('button',{name:'下一步',exact:true}).click();
+        await dialog.getByRole('region',{name,exact:true}).waitFor();
+      };
+      await dialog.getByRole('region',{name:'确认方案',exact:true}).waitFor();
+      await nextTo('任务命名');
+      const taskName='画布原生交互回归';
+      const title=dialog.getByRole('region',{name:'任务命名',exact:true}).getByRole('textbox');
+      await title.fill(taskName);await title.press('Enter');
+      for(const step of ['生产设置','布局设置','高级模式'])await nextTo(step);
       // AI-REMOVED 2026-11-20:
       // Reason: 人工开关前置到选项页，方向页位于画布之前。
       // Trigger: REQ-051 三步人工流程与边界定位。
@@ -36,17 +52,25 @@ for (const profile of SCREEN_PROFILES) {
       // AI-CORRECTION 2026-11-21：三态控件替代独立朝向，保留相对固定场景。
       // Original code: await options.getByRole('radio',{name:'固定当前朝向',exact:true}).check();
       await options.getByRole('radiogroup',{name:'摆放模式',exact:true}).getByRole('radio',{name:'允许自由平移',exact:true}).check();
-      const optionControlsVisible=await options.locator('[role="switch"], [role="radiogroup"]').evaluateAll(controls=>
-        // AI-REMOVED 2026-11-20:
-        // Reason: 相对默认选项新增摆放方式组，原开关/绑定/朝向均继续可见。
-        // Trigger: REQ-051 相对无界与绝对有边界职责订正。
-        // Evidence: 修后三屏原生开发验证均通过。
-        // Replacement: 下方当前向导及原生交互。Risk: Low。Human Review: Required
-        // Original code:
-        // controls.length===3&&controls.every(control=>{const rect=control.getBoundingClientRect();return rect.width>0&&rect.height>0;}));
-        // AI-CORRECTION 2026-11-21：两组联动合并为单组三态，开关/绑定/摆放模式共三组。
-        // Original code: controls.length===4&&controls.every(control=>{const rect=control.getBoundingClientRect();return rect.width>0&&rect.height>0;}));
-        controls.length===3&&controls.every(control=>{const rect=control.getBoundingClientRect();return rect.width>0&&rect.height>0;}));
+      // AI-REMOVED 2026-12-02:
+      // Reason: 分别验证用户可使用的绑定和摆放控件。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面的已验证正式控件与画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
+      // Original code:
+      // const optionControlsVisible=await options.locator('[role="switch"], [role="radiogroup"]').evaluateAll(controls=>
+      //   // AI-REMOVED 2026-11-20:
+      //   // Reason: 相对默认选项新增摆放方式组，原开关/绑定/朝向均继续可见。
+      //   // Trigger: REQ-051 相对无界与绝对有边界职责订正。
+      //   // Evidence: 修后三屏原生开发验证均通过。
+      //   // Replacement: 下方当前向导及原生交互。Risk: Low。Human Review: Required
+      //   // Original code:
+      //   // controls.length===3&&controls.every(control=>{const rect=control.getBoundingClientRect();return rect.width>0&&rect.height>0;}));
+      //   // AI-CORRECTION 2026-11-21：两组联动合并为单组三态，开关/绑定/摆放模式共三组。
+      //   // Original code: controls.length===4&&controls.every(control=>{const rect=control.getBoundingClientRect();return rect.width>0&&rect.height>0;}));
+      //   controls.length===3&&controls.every(control=>{const rect=control.getBoundingClientRect();return rect.width>0&&rect.height>0;}));
+      const optionControlsVisible=await options.getByRole('radiogroup',{name:'设备绑定',exact:true}).isVisible()
+        &&await options.getByRole('radiogroup',{name:'摆放模式',exact:true}).isVisible();
       await dialog.getByRole('button',{name:'下一步',exact:true}).click();
       // AI-REMOVED 2026-11-20:
       // Reason: 边界页正式名称统一。
@@ -55,50 +79,76 @@ for (const profile of SCREEN_PROFILES) {
       // Replacement: 下方当前向导及原生交互。Risk: Low。Human Review: Required
       // Original code:
       // const boundary=dialog.getByRole('region',{name:'存取线与存取口',exact:true});
-      const boundary=dialog.getByRole('region',{name:'存取口与边界设置',exact:true});
-      await boundary.waitFor();
-      // 记录真实人工画布相机，操作仍通过正式View契约执行。
-      await page.evaluate(()=>{
-        const factories=window.__industrialPlannerAppHost.sceneFactories, create=factories.createView.bind(factories);
-        factories.createView=options=>{const view=create(options);if(options.id.endsWith(':canvas'))window.__manualPortHintView=view;return view;};
-      });
-
-      await boundary.locator('[data-bus-role="base"] input[value="top"]').check();
-      await page.waitForFunction(()=>!window.__industrialPlannerAppHost.blueprintPlannerDialog.manual.loading);
-      const firstPort=boundary.locator('[data-port-select]').first();
-      await firstPort.selectOption('base');
-      const physicalPortLabel=await firstPort.locator('option[value="base"]').innerText();
-      if(physicalPortLabel!=='顶边')throw Error('存取口未跟随存取线物理边：'+physicalPortLabel);
-
-      // AI-REMOVED 2026-11-21: Reason: 四向选择移除。Trigger: REQ-051。Evidence: 设备在画布旋转。Replacement: 下方直接进入画布。Risk: Low。Human Review: Required
+      // AI-REMOVED 2026-12-02:
+      // Reason: 世界格虚影及口归边已经在同一画布页。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面的已验证正式控件与画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
       // Original code:
-      // await boundary.getByRole('radiogroup',{name:'设备组面向底边的一侧',exact:true}).getByRole('radio',{name:'下',exact:true}).check();
-      await dialog.getByRole('button',{name:'下一步',exact:true}).click();
-      const manual=dialog.getByRole('region',{name:'人工摆放',exact:true});
+      // const boundary=dialog.getByRole('region',{name:'存取口与边界设置',exact:true});
+      // await boundary.waitFor();
+      // // 记录真实人工画布相机，操作仍通过正式View契约执行。
+      // await page.evaluate(()=>{
+      //   const factories=window.__industrialPlannerAppHost.sceneFactories, create=factories.createView.bind(factories);
+      //   factories.createView=options=>{const view=create(options);if(options.id.endsWith(':canvas'))window.__manualPortHintView=view;return view;};
+      // });
+      //
+      // await boundary.locator('[data-bus-role="base"] input[value="top"]').check();
+      // await page.waitForFunction(()=>!window.__industrialPlannerAppHost.blueprintPlannerDialog.manual.loading);
+      // const firstPort=boundary.locator('[data-port-select]').first();
+      // await firstPort.selectOption('base');
+      // const physicalPortLabel=await firstPort.locator('option[value="base"]').innerText();
+      // if(physicalPortLabel!=='顶边')throw Error('存取口未跟随存取线物理边：'+physicalPortLabel);
+      //
+      // // AI-REMOVED 2026-11-21: Reason: 四向选择移除。Trigger: REQ-051。Evidence: 设备在画布旋转。Replacement: 下方直接进入画布。Risk: Low。Human Review: Required
+      // // Original code:
+      // // await boundary.getByRole('radiogroup',{name:'设备组面向底边的一侧',exact:true}).getByRole('radio',{name:'下',exact:true}).check();
+      // await dialog.getByRole('button',{name:'下一步',exact:true}).click();
+      // const manual=dialog.getByRole('region',{name:'人工摆放',exact:true});
+      // const prepared=()=>page.waitForFunction(()=>{
+      //   const state=window.__industrialPlannerAppHost.blueprintPlannerDialog.manual;
+      //   if(state.error)throw Error(state.error);
+      //   return !!state.layout?.preparation.nodes.length&&!state.loading;
+      // });
+      // await prepared();
+      // const portHint=manual.locator('[data-bus-hint-role="base"][data-bus-hint-edge="top"]');
+      // await portHint.waitFor();
+      // const hintPresentation=await portHint.evaluate(element=>({
+      //   itemWidth:element.querySelector('img').getBoundingClientRect().width,
+      //   passThrough:getComputedStyle(element.parentElement).pointerEvents==='none',
+      //   labelAbove:element.querySelector('span').getBoundingClientRect().bottom<=element.querySelector('img').getBoundingClientRect().top,
+      // }));
+      // if(hintPresentation.itemWidth!==16||!hintPresentation.passThrough||!hintPresentation.labelAbove)throw Error('存取口画布提示样式错误：'+JSON.stringify(hintPresentation));
+      // const hintCenter=()=>portHint.evaluate(element=>{const r=element.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};});
+      // const hintBefore=await hintCenter();
+      // await page.evaluate(()=>{
+      //   const view=window.__manualPortHintView;
+      //   view.actions.moveViewportByClientPixelVector({startClientPixel:{x:0,y:0},endClientPixel:{x:40,y:30}});
+      //   view.actions.zoom(1);view.actions.advance(1000);view.actions.cancelMotion();
+      // });
+      // const hintAfter=await hintCenter();
+      // if(Math.abs(hintBefore.x-hintAfter.x)>0.5||Math.abs(hintBefore.y-hintAfter.y)>0.5)throw Error('取货口提示随相机发生位移');
+      const manual=dialog.getByRole('region',{name:'边界与摆放',exact:true});
+      await manual.waitFor();
       const prepared=()=>page.waitForFunction(()=>{
         const state=window.__industrialPlannerAppHost.blueprintPlannerDialog.manual;
         if(state.error)throw Error(state.error);
         return !!state.layout?.preparation.nodes.length&&!state.loading;
       });
       await prepared();
-      const portHint=manual.locator('[data-bus-hint-role="base"][data-bus-hint-edge="top"]');
-      await portHint.waitFor();
-      const hintPresentation=await portHint.evaluate(element=>({
-        itemWidth:element.querySelector('img').getBoundingClientRect().width,
-        passThrough:getComputedStyle(element.parentElement).pointerEvents==='none',
-        labelAbove:element.querySelector('span').getBoundingClientRect().bottom<=element.querySelector('img').getBoundingClientRect().top,
-      }));
-      if(hintPresentation.itemWidth!==16||!hintPresentation.passThrough||!hintPresentation.labelAbove)throw Error('存取口画布提示样式错误：'+JSON.stringify(hintPresentation));
-      const hintCenter=()=>portHint.evaluate(element=>{const r=element.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};});
-      const hintBefore=await hintCenter();
-      await page.evaluate(()=>{
-        const view=window.__manualPortHintView;
-        view.actions.moveViewportByClientPixelVector({startClientPixel:{x:0,y:0},endClientPixel:{x:40,y:30}});
-        view.actions.zoom(1);view.actions.advance(1000);view.actions.cancelMotion();
-      });
-      const hintAfter=await hintCenter();
-      if(Math.abs(hintBefore.x-hintAfter.x)>0.5||Math.abs(hintBefore.y-hintAfter.y)>0.5)throw Error('取货口提示随相机发生位移');
-
+      const tap=locator=>${profile.isMobile}?locator.tap():locator.click();
+      const shape=manual.getByRole('radiogroup',{name:'存取线形态',exact:true});
+      await shape.getByRole('radio',{name:'U型存取线',exact:true}).check();
+      await prepared();
+      const boundary=manual.getByRole('region',{name:'仓库存取口',exact:true});
+      const firstPort=boundary.locator('[data-port-select]').first();
+      const firstId=await firstPort.getAttribute('data-port-select');
+      await firstPort.selectOption('base');
+      await prepared();
+      const marker=manual.locator('[data-port-marker="'+firstId+'"]:not([data-preview])');
+      await marker.waitFor({state:'attached'});
+      const readPort=id=>page.evaluate(id=>JSON.stringify(window.__industrialPlannerAppHost.blueprintPlannerDialog.manual.portMarkers[id]),id);
+      const firstWorldMarker=await readPort(firstId);
 
       const palette=manual.getByRole('complementary',{name:'待摆设备'});
       // AI-REMOVED 2026-11-13:
@@ -134,7 +184,14 @@ for (const profile of SCREEN_PROFILES) {
       //         return rect.width>0&&rect.height>0&&rect.height<=44;
       //       }));
       //       await supplyGroup.click();
-      const boundaryPortsAbsent=await palette.locator('button[title="仓库取货口"]').count()===0;
+      // AI-REMOVED 2026-12-02:
+      // Reason: 设备侧栏需要同时呈现每个独立仓库口。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面的已验证正式控件与画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
+      // Original code:
+      // const boundaryPortsAbsent=await palette.locator('button[title="仓库取货口"]').count()===0;
+      const listedPorts=await boundary.locator('[data-port-row]').count()>=2;
       // AI-REMOVED 2026-11-20:
       // Reason: 开关已从画布移动至选项页，复用经过原生操作确认的启用状态。
       // Trigger: REQ-051 三步人工流程与边界定位。
@@ -143,14 +200,30 @@ for (const profile of SCREEN_PROFILES) {
       // Risk: Low；保留原生画布、生命周期和工作台隔离断言。Human Review: Required
       // Original code:
       // const paletteLayout={switch:await manual.getByRole('switch',{name:'人工摆放预设建筑'}).isChecked(),
+      // AI-REMOVED 2026-12-02:
+      // Reason: 逐口按钮与设备数量一起展示，按实际设备条目检查数量圆标。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面的已验证正式控件与画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
+      // Original code:
+      // const paletteLayout={switch:enabled,
+      //   boundaryPortsAbsent,
+      //   counted:await palette.locator('button[aria-pressed]').first().evaluate(button=>{
       const paletteLayout={switch:enabled,
-        boundaryPortsAbsent,
-        counted:await palette.locator('button[aria-pressed]').first().evaluate(button=>{
+        listedPorts,
+        counted:await palette.locator('button[aria-pressed]:not([data-port-id])').first().evaluate(button=>{
           const count=button.parentElement.firstElementChild;
           return count!==button&&/^[0-9]+$/.test(count.textContent)&&count.getBoundingClientRect().right<button.getBoundingClientRect().left;
         }),
         unneededEnvironmentHidden:!(/气体散布机|∞/.test(await palette.innerText())),
-        unsupported:/热能池|洒水机/.test(await palette.innerText()),selects:await manual.locator('select').count()};
+      // AI-REMOVED 2026-12-02:
+      // Reason: 逐口下拉已在画布侧栏，校验移到逐口操作。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面的已验证正式控件与画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
+      // Original code:
+      //   unsupported:/热能池|洒水机/.test(await palette.innerText()),selects:await manual.locator('select').count()};
+        unsupported:/热能池|洒水机/.test(await palette.innerText())};
       const stage=manual.getByRole('application',{name:'人工布局画布'}),canvas=stage.locator('canvas');
       await canvas.waitFor();
       // 2026-11-13：真实布局验证单排设置、折叠圆点和组件自有按钮尺寸，防止只有状态正确而画面不可用。
@@ -168,7 +241,15 @@ for (const profile of SCREEN_PROFILES) {
       // });
       // AI-CORRECTION 2026-11-20：选项前置后验证专属页面三组控件可见；画布只保留边界定位条。
       const optionControlsVisibleResult=optionControlsVisible;
-      const oldToolbarAbsent=await manual.getByRole('button',{name:'重置视图',exact:true}).count()===0;
+      // AI-REMOVED 2026-12-02:
+      // Reason: 视角旋转已可用。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面的已验证正式控件与画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
+      // Original code:
+      // const oldToolbarAbsent=await manual.getByRole('button',{name:'重置视图',exact:true}).count()===0;
+      const rotate=manual.getByRole('button',{name:'旋转视角',exact:true});
+      const rotateAvailable=await rotate.isVisible()&&await rotate.isEnabled();
       await dialog.getByRole('button',{name:'收起规划步骤',exact:true}).click();
       const steps=dialog.getByRole('navigation',{name:'规划步骤'});
       const compactSteps=await steps.evaluate(element=>{
@@ -181,11 +262,27 @@ for (const profile of SCREEN_PROFILES) {
         // Risk: Low；保留原生画布、生命周期和工作台隔离断言。Human Review: Required
         // Original code:
         // return element.innerText.trim()===''&&dots.length===7&&dots.every(rect=>Math.abs(rect.y-dots[0].y)<2);
-        return element.innerText.trim()===''&&dots.length===8&&dots.every(rect=>Math.abs(rect.y-dots[0].y)<2);
+      // AI-REMOVED 2026-12-02:
+      // Reason: 检验收起布局与当前步骤身份，避免固定导航项数量。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面的已验证正式控件与画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
+      // Original code:
+      //   return element.innerText.trim()===''&&dots.length===8&&dots.every(rect=>Math.abs(rect.y-dots[0].y)<2);
+        const current=element.querySelector('button[aria-current="step"]');
+        return element.innerText.trim()===''&&current?.getAttribute('aria-label')==='边界与摆放'
+          &&dots.length>0&&dots.every(rect=>Math.abs(rect.y-dots[0].y)<2);
       });
       await page.screenshot({path:${JSON.stringify(resolve(cli.directory, "manual-collapsed-steps.png"))},scale:'css'});
       await dialog.getByRole('button',{name:'展开规划步骤',exact:true}).click();
-      const expandedSteps=await steps.getByRole('button',{name:'人工摆放',exact:true}).isVisible();
+      // AI-REMOVED 2026-12-02:
+      // Reason: 新页的公开导航名称已变更。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面的已验证正式控件与画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
+      // Original code:
+      // const expandedSteps=await steps.getByRole('button',{name:'人工摆放',exact:true}).isVisible();
+      const expandedSteps=await steps.getByRole('button',{name:'边界与摆放',exact:true}).isVisible();
       const originalCanvas=await canvas.elementHandle();
       // AI-REMOVED 2026-11-12:
       // Reason: 统一触控放置保留虚影并显式确认；鼠标提交须等待命中虚影建立。
@@ -203,7 +300,14 @@ for (const profile of SCREEN_PROFILES) {
       // await page.waitForFunction(()=>window.__industrialPlannerAppHost.blueprintPlannerDialog.manual.layout.placements.length===1);
       // await prepared();
       // await stage.press('r');await prepared();
-      const pendingDevice=manual.getByRole('complementary',{name:'待摆设备'}).getByRole('button').first();
+      // AI-REMOVED 2026-12-02:
+      // Reason: 画布侧栏包含逐口，选择第一个真实待摆设备。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面的已验证正式控件与画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
+      // Original code:
+      // const pendingDevice=manual.getByRole('complementary',{name:'待摆设备'}).getByRole('button').first();
+      const pendingDevice=palette.locator('button[aria-pressed]:not([data-port-id])').first();
       if(${profile.isMobile}) await pendingDevice.tap(); else await pendingDevice.click();
       await stage.scrollIntoViewIfNeeded();
       const placeBox=await stage.boundingBox();
@@ -436,7 +540,17 @@ for (const profile of SCREEN_PROFILES) {
       // Replacement: 下方当前向导及原生交互。Risk: Low。Human Review: Required
       // Original code:
       // await steps.getByRole('button',{name:'存取线与存取口',exact:true}).click();
-      await steps.getByRole('button',{name:'存取口与边界设置',exact:true}).click();
+      // AI-REMOVED 2026-12-02:
+      // Reason: 同一任务经已访问的页面往返，原归边和落格应保留。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面的已验证正式控件与画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
+      // Original code:
+      // await steps.getByRole('button',{name:'存取口与边界设置',exact:true}).click();
+      await steps.getByRole('button',{name:'高级模式',exact:true}).click();
+      await options.waitFor();
+      await steps.getByRole('button',{name:'边界与摆放',exact:true}).click();
+      await prepared();
       // AI-REMOVED 2026-11-22:
       // Reason: 当前边界页按实例直接显示存取口下拉框，旧分组折叠按钮已移除。
       // Trigger: 三屏回到边界页后等待旧按钮超时。
@@ -450,28 +564,95 @@ for (const profile of SCREEN_PROFILES) {
       // await group.click();
       // const boundaryControls=collapsed&&await boundary.locator('select:visible').count()===2;
       // await boundary.locator('select:visible').first().selectOption('base');await prepared();
+      // AI-REMOVED 2026-12-02:
+      // Reason: 转视角后按同一世界格命中虚影，移除后仅该口恢复自动。
+      // Trigger: ST3-RQ-015 合并边界设置与人工摆放。
+      // Evidence: 新界面的已验证正式控件与画布投影。
+      // Replacement: 下方单页回归。Risk: Low。Human Review: Required。
+      // Original code:
+      // const ports=boundary.locator('select[data-port-select]:visible');
+      // const secondPort=ports.nth(1);
+      // const firstAssignmentRetained=await ports.first().inputValue()==='base';
+      // const secondWasAutomatic=await secondPort.inputValue()==='auto';
+      // await secondPort.selectOption('base');await prepared();
+      // const boundaryControls=await ports.count()===2&&firstAssignmentRetained&&secondWasAutomatic
+      //   &&await ports.first().inputValue()==='base'&&await secondPort.inputValue()==='base';
+      // await page.screenshot({path:${JSON.stringify(resolve(cli.directory, "boundary-direction.png"))},scale:'css'});
+      // const boundaryContained=await boundary.evaluate(el=>el.scrollWidth<=el.clientWidth+1);
       const ports=boundary.locator('select[data-port-select]:visible');
       const secondPort=ports.nth(1);
-      const firstAssignmentRetained=await ports.first().inputValue()==='base';
+      const firstAssignmentRetained=await firstPort.inputValue()==='base'&&await marker.count()===1
+        &&await readPort(firstId)===firstWorldMarker;
       const secondWasAutomatic=await secondPort.inputValue()==='auto';
-      await secondPort.selectOption('base');await prepared();
-      const boundaryControls=await ports.count()===2&&firstAssignmentRetained&&secondWasAutomatic
-        &&await ports.first().inputValue()==='base'&&await secondPort.inputValue()==='base';
+      const focusCanvas=async()=>{
+        await stage.focus();
+        if(!await stage.evaluate(el=>el.tagName==='MAIN'&&el===document.activeElement))throw Error('画布未获得键盘焦点');
+      };
+      const screenEdge=edge=>page.waitForFunction(({id,edge})=>[...document.querySelectorAll('[data-port-marker]:not([data-preview])')]
+        .some(el=>el.getAttribute('data-port-marker')===id&&el.getAttribute('data-edge')===edge),{id:firstId,edge},{timeout:6000});
+      // 真实主按键从已聚焦的画布进入工具栏，不能被兼容 mousedown 的失焦取消。
+      await focusCanvas();
+      await tap(rotate);
+      await screenEdge('left');
+      const logicalSideUnchanged=await firstPort.inputValue()==='base'
+        &&await readPort(firstId)===firstWorldMarker;
+      const portRect=marker.locator('rect');
+      const portPoint=await portRect.evaluate(el=>{const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};});
+      if(${profile.isMobile})await page.touchscreen.tap(portPoint.x,portPoint.y);else await page.mouse.click(portPoint.x,portPoint.y);
+      const remove=manual.getByRole('button',{name:'移除',exact:true});
+      await remove.waitFor();
+      let resetViewAfterHold=true;
+      if(!${profile.isMobile}){
+        await focusCanvas();
+        await rotate.hover();
+        await page.mouse.down();
+        try { await screenEdge('bottom'); }
+        finally { await page.mouse.up(); }
+        resetViewAfterHold=await marker.getAttribute('data-edge')==='bottom'
+          &&await marker.getAttribute('data-selected')==='true'
+          &&await firstPort.inputValue()==='base'&&await readPort(firstId)===firstWorldMarker;
+      }
+      await tap(remove);
+      const boundaryControls=firstAssignmentRetained&&secondWasAutomatic
+        &&await firstPort.inputValue()==='auto'&&await secondPort.inputValue()==='auto'&&await marker.count()===0;
       await page.screenshot({path:${JSON.stringify(resolve(cli.directory, "boundary-direction.png"))},scale:'css'});
       const boundaryContained=await boundary.evaluate(el=>el.scrollWidth<=el.clientWidth+1);
-      return {paletteLayout,boundaryControls,boundaryContained,optionControlsVisibleResult,oldToolbarAbsent,compactSteps,expandedSteps,paletteSuppressed,paletteRestored,toolbarIconsVisible,stablePlacedPixels,continuousDragBody,
+      const retainedWizard=await dialog.isVisible();
+      const unchangedDocument=await page.evaluate(original=>JSON.stringify(window.__test__.document())===original,originalDocument);
+      const contained=await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth+1);
+      const savedPortId=await secondPort.getAttribute('data-port-select');
+      await secondPort.selectOption('left');
+      await prepared();
+      await steps.getByRole('button',{name:'高级模式',exact:true}).click();
+      await options.waitFor();
+      await page.reload();
+      await page.waitForFunction(()=>window.__test__?.readiness().viewportValid);
+      await page.evaluate(()=>window.__industrialPlannerAppHost.blueprintPlannerDialog.open());
+      await tap(dialog.getByRole('button',{name:taskName,exact:true}));
+      await dialog.getByRole('region',{name:'确认方案',exact:true}).waitFor();
+      for(const step of ['任务命名','生产设置','布局设置','高级模式','边界与摆放'])await nextTo(step);
+      await prepared();
+      const recoveredPort=boundary.locator('[data-port-select="'+savedPortId+'"]');
+      const portIdentityRestored=await recoveredPort.inputValue()==='left'&&await firstPort.inputValue()==='auto';
+      const recoveredRow=boundary.locator('[data-port-row="'+savedPortId+'"]');
+      await tap(recoveredRow.locator('button[data-port-id]'));
+      const linePoint=await manual.locator('[data-dimension-guides] line[data-edge="left"]').evaluate(el=>{
+        const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};
+      });
+      if(${profile.isMobile})await page.touchscreen.tap(linePoint.x,linePoint.y);else await page.mouse.click(linePoint.x,linePoint.y);
+      const recoveredMarker=manual.locator('[data-port-marker="'+savedPortId+'"]:not([data-preview])');
+      await recoveredMarker.waitFor({state:'attached'});
+      const portEditableAfterReload=await recoveredMarker.getAttribute('data-port-side')==='left';
+      return {paletteLayout,boundaryControls,boundaryContained,optionControlsVisibleResult,rotateAvailable,logicalSideUnchanged,compactSteps,expandedSteps,paletteSuppressed,paletteRestored,toolbarIconsVisible,stablePlacedPixels,continuousDragBody,
         namedProductionLabel,unnamedProductionLabel,movingProductionLabel,movedProductionLabel,
-        rotation:geometry.placement.rotation,changedPixels:!before.equals(after),
-        reusedCanvas,
-        retainedWizard:await dialog.isVisible(),touchAction,
-        unchangedDocument:await page.evaluate(original=>JSON.stringify(window.__test__.document())===original,originalDocument),
-        contained:await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth+1)};
+        rotation:geometry.placement.rotation,changedPixels:!before.equals(after),reusedCanvas,
+        retainedWizard,touchAction,unchangedDocument,contained,portIdentityRestored,portEditableAfterReload,resetViewAfterHold};
     }`);
-    expect(result).toEqual({ paletteLayout: { switch: true, boundaryPortsAbsent: true, counted: true, unneededEnvironmentHidden: true, unsupported: false, selects: 0 },
-      boundaryControls: true, boundaryContained: true, optionControlsVisibleResult: true, oldToolbarAbsent: true, compactSteps: true, expandedSteps: true, paletteSuppressed: true, paletteRestored: true, toolbarIconsVisible: true,
+    expect(result).toEqual({ paletteLayout: { switch: true, listedPorts: true, counted: true, unneededEnvironmentHidden: true, unsupported: false },
+      boundaryControls: true, boundaryContained: true, optionControlsVisibleResult: true, rotateAvailable: true, logicalSideUnchanged: true, compactSteps: true, expandedSteps: true, paletteSuppressed: true, paletteRestored: true, toolbarIconsVisible: true,
       stablePlacedPixels: true, continuousDragBody: true,
       namedProductionLabel: true, unnamedProductionLabel: true, movingProductionLabel: true, movedProductionLabel: true,
       rotation: 90, changedPixels: true, reusedCanvas: true, retainedWizard: true,
-      touchAction: "none", unchangedDocument: true, contained: true });
+      touchAction: "none", unchangedDocument: true, contained: true, portIdentityRestored: true, portEditableAfterReload: true, resetViewAfterHold: true });
   });
 }

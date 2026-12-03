@@ -1,3 +1,4 @@
+import { manualCanvasDocumentFootprints, manualCanvasFootprints, resolveManualCanvasFrame, type ManualPortMarker } from "./blueprint-planner-manual-frame";
 import { resolveManualFixedGroupRotation, rotateManualPoint, transformManualPlacement } from "@/shared/geometry/manual-layout-transform";
 import { hasManualBoundaryPositionPrerequisites, projectManualBoundaryRect } from "@/shared/geometry/manual-boundary-position";
 import { isPlannerManualBoundaryWidthFeasible } from "@/shared/planner-dimension-limits";
@@ -139,8 +140,34 @@ import type { CanvasOperationAvailability, CanvasOperationId } from "@/domain/sh
 import type { GridPoint, GridRotation, GridRect } from "@/domain/shared/grid";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import { resolveEntityGridRect } from "@/shared/geometry/power-range";
-import { isPlannerManualDeviceSupported, isPlannerManualBoundaryDevice, manualBoundarySides, normalizeManualBusEdges } from "@/shared/planner-manual-devices";
-import { manualBindingKey, manualNeedsPreparation, matchManualPlacements } from "@/shared/planner-manual-binding";
+import { isPlannerManualDeviceSupported, isPlannerManualBoundaryDevice, manualBoundarySides, manualBusEdge, normalizeManualBusEdges } from "@/shared/planner-manual-devices";
+import { manualBindingKey, manualNeedsPreparation, matchManualPlacements, matchesManualWarehousePort } from "@/shared/planner-manual-binding";
+
+/** 缺线口依然用任务可保存的角色表示：直线保留物理左右边，L 形空出的角色表示支段对侧。 */
+export function physicalManualWarehousePortEdge(shape: BlueprintPlannerOptions["warehouseBus"],
+  busEdges: BlueprintPlannerManualBoundaryLayout["busEdges"], side: BlueprintPlannerManualBoundarySide) {
+  if (shape === "corner" && side === "right") return manualBusEdge(shape, busEdges, "left") === "left" ? "right" : "left";
+  return manualBusEdge(shape, busEdges, side);
+}
+
+/** 仓库口独立于设备匹配档位，必须保留实例、设备和有向物料职责。 */
+export function resolveManualWarehousePorts(layout: BlueprintPlannerManualLayout, registry: RegistryContract) {
+  const nodes = layout.preparation.nodes.filter(node => {
+    const definition = registry.queries.findEntityDefinition(node.definitionId);
+    return definition && isPlannerManualBoundaryDevice(definition) && (node.inputs.length > 0 || node.outputs.length > 0);
+  });
+  const nodesById = new Map(nodes.map(node => [node.id, node]));
+  const matches = (reference: BlueprintPlannerManualNode) => {
+    const node = nodesById.get(reference.id);
+    // AI-CORRECTION 2026-12-03：编辑和恢复共享显式存取口身份，物料集合不依赖流量排列。
+    // Original code: return node !== undefined && manualBindingKey(reference, "recipe") === manualBindingKey(node, "recipe");
+    return node !== undefined && matchesManualWarehousePort(node, reference);
+  };
+  const assignments = new Map(layout.boundary.assignments.filter(entry => matches(entry.referenceNode))
+    .map(entry => [entry.referenceNode.id, entry]));
+  const conflicts = layout.boundary.assignments.filter(entry => !matches(entry.referenceNode));
+  return { nodes, assignments, conflicts, matches };
+}
 
 export interface ManualSessionIntent {
   readonly enabled: boolean;
@@ -149,6 +176,7 @@ export interface ManualSessionIntent {
   readonly boundary: BlueprintPlannerManualBoundaryLayout;
   readonly referencesByEntityId: Readonly<Record<string, BlueprintPlannerManualNode>>;
   readonly facilitiesByEntityId: Readonly<Record<string, BlueprintPlannerManualFacility>>;
+  readonly portMarkers?: Readonly<Record<string, ManualPortMarker>>;
 }
 
 interface ReservedManualPlacement {
@@ -167,7 +195,8 @@ const MANUAL_OPERATIONS = new Set<CanvasOperationId>([
   // Risk: Low；仅人工会话不再提供旋转画布。Human Review: Required。
   // Original code:
   // "cancel-placement", "exit", "undo", "redo", "session-intent", "pan-viewport", "zoom-viewport", "rotate-viewport",
-  "cancel-placement", "exit", "undo", "redo", "session-intent", "pan-viewport", "zoom-viewport",
+  // AI-CORRECTION 2026-12-02：REQ-015 恢复独立画布旋转；视角永不写入规划意图。
+  "cancel-placement", "exit", "undo", "redo", "session-intent", "pan-viewport", "zoom-viewport", "rotate-viewport",
 ]);
 const EMPTY_PREPARATION: BlueprintPlannerManualPreparation = {
   sourceKey: "", nodes: [], connections: [], facilityTemplates: [], placementIssues: [],
@@ -195,7 +224,7 @@ export class BlueprintPlannerManualState {
   private pending: Promise<void> | null = null;
   private readonly reserved = new Map<string, ReservedManualPlacement>();
 
-  constructor(private readonly planner: () => BlueprintPlannerContract | null, private readonly changed: (reviewFrom?: "manual-options" | "boundary" | "manual") => void,
+  constructor(private readonly planner: () => BlueprintPlannerContract | null, private readonly changed: (reviewFrom?: "manual-options" | "manual") => void,
     private readonly editable: () => boolean, private readonly registry: RegistryContract,
     private readonly factories: SceneSessionFactories, private readonly readRequest: () => BlueprintPlannerRequest,
     private readonly readDimensionLimits: () => BlueprintPlannerOptions["dimensionLimits"]) {
@@ -265,11 +294,13 @@ export class BlueprintPlannerManualState {
     }
     const intent: ManualSessionIntent = { enabled: this.loadedLayout?.enabled ?? false, mode: this.loadedLayout?.mode ?? "recipe",
       orientation: this.loadedLayout === undefined ? "free" : this.loadedLayout.orientation,
-      boundary: this.loadedLayout === undefined ? { rotation: null, assignments: [], position: null }
+      boundary: this.loadedLayout === undefined ? { rotation: null, assignments: [], position: null, busEdges: normalizeManualBusEdges(request.options.warehouseBus, undefined) }
         : materializeRotation !== 0 ? { ...this.loadedLayout.boundary, rotation: 0 } : this.loadedLayout.boundary,
       referencesByEntityId: references,
       facilitiesByEntityId: Object.fromEntries((this.loadedLayout?.facilities ?? []).map(facility => [facility.id, facility])),
     };
+    let committedDocument = document as WorldDocument;
+    let committedRects = manualCanvasDocumentFootprints(committedDocument, this.registry);
     this.session = this.factories.createMemorySession({ id: "manual-layout:" + document.documentKey,
       initialDocument: document, initialIntent: intent, space: planner.queries.getManualLayoutSpace({ ...request,
         manualLayout: this.projectLayout(document, intent) }),
@@ -277,10 +308,27 @@ export class BlueprintPlannerManualState {
         warehouseConnectivity: "deferred",
         // 空间只依赖两轴精确值和当前边界，不在指针/视口热路径克隆和规范化完整请求。
         resolveSpace: current => {
-          const { exactBaseLength, exactSideLength } = this.readDimensionLimits() ?? {};
-          return planner.queries.getManualLayoutSpace({ ...request, options: { ...request.options, dimensionLimits: { exactBaseLength, exactSideLength } },
-            manualLayout: { enabled: current.enabled, mode: current.mode, orientation: current.orientation, boundary: current.boundary,
-              preparation: EMPTY_PREPARATION, placements: [], facilities: [] } });
+          // AI-CORRECTION 2026-12-02：固定/最大轴均校验；开放参照仍独立于相机和提交约束。
+          const limits = this.readDimensionLimits();
+          const manual = { enabled: current.enabled, mode: current.mode, orientation: current.orientation, boundary: current.boundary,
+            preparation: EMPTY_PREPARATION, placements: [], facilities: [] };
+          const space = planner.queries.getManualLayoutSpace({ ...request, options: { ...request.options, dimensionLimits: limits }, manualLayout: manual });
+          if (!current.enabled) return space;
+          // 编辑会话快照只含 document/intent，可读已提交文档而不回读正在计算的 SceneSource。
+          const sessionDocument = this.session?.snapshot.getSnapshot().document;
+          if (sessionDocument && sessionDocument !== committedDocument) {
+            committedDocument = sessionDocument;
+            committedRects = manualCanvasDocumentFootprints(committedDocument, this.registry);
+          }
+          const { x, y, rotation } = resolveManualCanvasFrame(manual, limits, committedRects);
+          const corners = [{ x: x.min, y: y.min }, { x: x.max, y: y.max }].map(point => rotateManualPoint(point, rotation));
+          const transverse = rotation % 180 !== 0;
+          return { ...space, areas: space.areas.map(area => ({ ...area, bounds: {
+            minX: (transverse ? y : x).mode === "unlimited" ? area.bounds.minX : Math.min(corners[0]!.x, corners[1]!.x),
+            maxX: (transverse ? y : x).mode === "unlimited" ? area.bounds.maxX : Math.max(corners[0]!.x, corners[1]!.x),
+            minY: (transverse ? x : y).mode === "unlimited" ? area.bounds.minY : Math.min(corners[0]!.y, corners[1]!.y),
+            maxY: (transverse ? x : y).mode === "unlimited" ? area.bounds.maxY : Math.max(corners[0]!.y, corners[1]!.y),
+          } })) };
         },
         resolvePlacementAreaIds: (entity, space) => isPlannerManualDeviceSupported(entity.definitionId) ? space.areas.map(area => area.id) : [],
         validateTransition: this.validateTransition }, reduceIntent: this.reduceIntent,
@@ -302,7 +350,7 @@ export class BlueprintPlannerManualState {
             || previous.intent.orientation !== snapshot.intent.orientation ? "manual-options"
           : previous.intent.boundary.rotation !== snapshot.intent.boundary.rotation
             || JSON.stringify(previous.intent.boundary.assignments) !== JSON.stringify(snapshot.intent.boundary.assignments)
-            || JSON.stringify(previous.intent.boundary.busEdges) !== JSON.stringify(snapshot.intent.boundary.busEdges) ? "boundary"
+            || JSON.stringify(previous.intent.boundary.busEdges) !== JSON.stringify(snapshot.intent.boundary.busEdges) ? "manual"
           : previous.document !== snapshot.document || previousPosition !== JSON.stringify(snapshot.intent.boundary.position) ? "manual" : undefined;
         this.snapshot = snapshot;
         if (previousPosition !== JSON.stringify(snapshot.intent.boundary.position)) {
@@ -319,6 +367,7 @@ export class BlueprintPlannerManualState {
 
   getOperationAvailability(operation: CanvasOperationId): CanvasOperationAvailability {
     if (!MANUAL_OPERATIONS.has(operation)) return { supported: false, enabled: false, reason: null };
+    if (operation === "rotate-viewport") return { supported: true, enabled: this.layout?.enabled === true, reason: null };
     const always = operation === "undo" || operation === "redo" || operation === "session-intent";
     const enabled = this.editable() && (always || this.layout?.enabled === true)
       && (operation !== "confirm-placement" || !this.loading && this.isPreparationCurrent());
@@ -507,7 +556,7 @@ export class BlueprintPlannerManualState {
   }
   reconcileAxisDimensions(previous: BlueprintPlannerOptions["dimensionLimits"]): void {
     const position = this.layout?.boundary?.position;
-    if (!position || !this.hasCurrentLayoutFormat) return;
+    if (!position || !this.hasCurrentLayoutFormat || !this.layout?.enabled) return;
     const limits = this.readDimensionLimits();
     let next = { ...position };
     if (limits?.exactBaseLength !== previous?.exactBaseLength) {
@@ -538,7 +587,11 @@ export class BlueprintPlannerManualState {
   }
   initialViewRect(): GridRect {
     const session = this.ensureSession();
-    const bounds = session.source.snapshot.getSnapshot().space.areas[0]!.bounds;
+    const sceneBounds = session.source.snapshot.getSnapshot().space.areas[0]!.bounds;
+    const frame = this.layout && resolveManualCanvasFrame(this.layout, this.readDimensionLimits(), manualCanvasFootprints(session.source, false));
+    const points = frame && [{ x: frame.x.min, y: frame.y.min }, { x: frame.x.max, y: frame.y.max }].map(point => rotateManualPoint(point, frame.rotation));
+    const bounds = points ? { minX: Math.min(...points.map(point => point.x)), maxX: Math.max(...points.map(point => point.x)),
+      minY: Math.min(...points.map(point => point.y)), maxY: Math.max(...points.map(point => point.y)) } : sceneBounds;
     const rects = Object.values(session.snapshot.getSnapshot().document.entities).flatMap(entity => {
       const definition = this.registry.queries.findEntityDefinition(entity.definitionId);
       return definition ? [resolveEntityGridRect({ entity, definition })] : [];
@@ -663,14 +716,44 @@ export class BlueprintPlannerManualState {
     session.commitIntent({ ...intent, boundary: { ...intent.boundary, position } },
       { type: "session.intent", label: "设置人工布局边界位置" });
   }
-  reconcileBusEdges(): void {
+  reconcileBusEdges(previousShape: BlueprintPlannerOptions["warehouseBus"]): void {
     const layout = this.layout;
-    if (!layout?.boundary.busEdges) return;
+    if (!layout || !this.hasCurrentLayoutFormat) return;
+    const shape = this.readRequest().options.warehouseBus;
+    const oldEdges = layout.boundary.busEdges;
+    const oldBase = manualBusEdge(previousShape, oldEdges, "base");
+    const previousAssignments = layout.boundary.assignments.map(entry => ({
+      entry, edge: physicalManualWarehousePortEdge(previousShape, oldEdges, entry.side),
+    }));
+    const occupied = new Set(previousAssignments.map(({ edge }) => edge));
+    const branch = oldBase === "right" || oldBase !== "left" && occupied.has("right") && !occupied.has("left") ? "right" : "left";
+    const busEdges = normalizeManualBusEdges(shape, { base: oldBase, ...(shape === "corner" ? { left: branch } : {}) });
+    const roles = new Map(manualBoundarySides(shape).map(role => [manualBusEdge(shape, busEdges, role), role]));
     const session = this.ensureSession(), intent = session.snapshot.getSnapshot().intent;
-    const busEdges = normalizeManualBusEdges(this.readRequest().options.warehouseBus, intent.boundary.busEdges);
-    if (JSON.stringify(busEdges) === JSON.stringify(intent.boundary.busEdges)) return;
-    session.commitIntent({ ...intent, boundary: { ...intent.boundary, busEdges } }, { type: "session.intent", label: "同步存取线形态" });
+    const portMarkers = { ...intent.portMarkers };
+    const assignments = previousAssignments.map(({ entry, edge }) => {
+      // 横向主边始终保留；剩下的缺线只能是纵向边，直线或 L 形都可用未启用的角色持久化。
+      const side = roles.get(edge) ?? (shape === "corner" || edge === "right" ? "right" : "left");
+      const marker = portMarkers[entry.referenceNode.id];
+      if (marker && marker.side !== side) portMarkers[entry.referenceNode.id] = { ...marker, side };
+      return side === entry.side ? entry : { ...entry, side };
+    });
+    session.commitIntent({ ...intent, portMarkers, boundary: { ...intent.boundary, busEdges, assignments } },
+      { type: "session.intent", label: "切换存取线构形并保留仓库口物理边" });
   }
+
+  // AI-REMOVED 2026-12-02: 仅处理新构形的角色名会悄悄把旧镜像口移到对侧。
+  // Trigger: ST3-RQ-015；Evidence: 旧 L 的 left 可能表示物理右。
+  // Replacement: 上方按物理边重映射角色和标记。Risk: 缺线时需明确解除或切回。Human Review: Required。
+  // Original code:
+  // reconcileBusEdges(): void {
+  //   const layout = this.layout;
+  //   if (!layout?.boundary.busEdges) return;
+  //   const session = this.ensureSession(), intent = session.snapshot.getSnapshot().intent;
+  //   const busEdges = normalizeManualBusEdges(this.readRequest().options.warehouseBus, intent.boundary.busEdges);
+  //   if (JSON.stringify(busEdges) === JSON.stringify(intent.boundary.busEdges)) return;
+  //   session.commitIntent({ ...intent, boundary: { ...intent.boundary, busEdges } }, { type: "session.intent", label: "同步存取线形态" });
+  // }
 
   setBusEdge(role: BlueprintPlannerManualBoundarySide, edge: "top" | "right" | "bottom" | "left"): void {
     const session = this.ensureSession(), intent = session?.snapshot.getSnapshot().intent;
@@ -679,18 +762,37 @@ export class BlueprintPlannerManualState {
     session.commitIntent({ ...intent, boundary: { ...intent.boundary, busEdges } }, { type: "session.intent", label: "设置存取线所属边" });
   }
 
-  setBoundarySide(node: BlueprintPlannerManualNode, side: BlueprintPlannerManualBoundarySide | null): void {
-    const definition = this.registry.queries.findEntityDefinition(node.definitionId);
-    if (!this.editable() || !definition || !isPlannerManualBoundaryDevice(definition)) return;
+  get portMarkers(): Readonly<Record<string, ManualPortMarker>> {
+    return this.snapshot?.intent.portMarkers ?? {};
+  }
+
+  setBoundarySide(node: BlueprintPlannerManualNode, side: BlueprintPlannerManualBoundarySide | null, marker?: ManualPortMarker): void {
+    const layout = this.layout;
+    if (!this.editable() || !layout || !this.hasCurrentLayoutFormat) return;
+    const ports = resolveManualWarehousePorts(layout, this.registry);
+    if (!ports.matches(node) || ports.conflicts.some(entry => entry.referenceNode.id === node.id)) return;
     const session = this.ensureSession(), intent = session.snapshot.getSnapshot().intent;
-    const matched = matchManualPlacements(this.preparation.nodes, intent.boundary.assignments, intent.mode).assignments;
-    const assignments = intent.boundary.assignments.filter(entry => (matched.get(entry.referenceNode.id)?.id ?? entry.referenceNode.id) !== node.id);
+    // AI-REMOVED 2026-12-02: 设备档兼容回退会删除尚待用户处理的历史引用。Trigger: ST3-RQ-015。
+    // Evidence: 不同 ID 的同型号口可被 matchManualPlacements 互换。Replacement: 下方仅编辑同 ID。
+    // Risk: 历史冲突需显式解除。Human Review: Required。Original code:
+    // const definition = this.registry.queries.findEntityDefinition(node.definitionId);
+    // if (!this.editable() || !definition || !isPlannerManualBoundaryDevice(definition)) return;
+    // const session = this.ensureSession(), intent = session.snapshot.getSnapshot().intent;
+    // const matched = matchManualPlacements(this.preparation.nodes, intent.boundary.assignments, intent.mode).assignments;
+    // const assignments = intent.boundary.assignments.filter(entry => (matched.get(entry.referenceNode.id)?.id ?? entry.referenceNode.id) !== node.id);
+    const assignments = intent.boundary.assignments.filter(entry => entry.referenceNode.id !== node.id);
     if (side !== null) assignments.push({ referenceNode: node, side });
-    session.commitIntent({ ...intent, boundary: { ...intent.boundary, assignments } }, { type: "session.intent", label: "设置存取口所属边" });
+    const portMarkers = { ...intent.portMarkers };
+    if (marker) portMarkers[node.id] = marker;
+    else if (side === null || portMarkers[node.id]?.side !== side) delete portMarkers[node.id];
+    session.commitIntent({ ...intent, portMarkers, boundary: { ...intent.boundary, assignments } }, { type: "session.intent", label: "设置存取口所属边" });
   }
   removeBoundaryReference(id: string): void {
+    if (!this.editable()) return;
     const session = this.ensureSession(), intent = session.snapshot.getSnapshot().intent;
-    session.commitIntent({ ...intent, boundary: { ...intent.boundary,
+    const portMarkers = { ...intent.portMarkers };
+    delete portMarkers[id];
+    session.commitIntent({ ...intent, portMarkers, boundary: { ...intent.boundary,
       assignments: intent.boundary.assignments.filter(entry => entry.referenceNode.id !== id) } }, { type: "session.intent", label: "取消存取口边关联" });
   }
 
@@ -762,6 +864,7 @@ export class BlueprintPlannerManualState {
       || !isPlannerManualBoundaryWidthFeasible(registry, { ...this.readRequest(), manualLayout: layout })
       || this.needsPreparation && (this.loading || this.error !== null || !this.isPreparationCurrent() || layout.preparation.placementIssues.length > 0)
       || this.invalidPositions(registry).length > 0
+      || resolveManualWarehousePorts(layout, registry).conflicts.length > 0
       || layout.boundary.assignments.some(entry => !manualBoundarySides(this.readRequest().options.warehouseBus).includes(entry.side))
       || layout.placements.some(placement => !isPlannerManualDeviceSupported(placement.referenceNode.definitionId)));
   }

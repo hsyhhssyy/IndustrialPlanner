@@ -16,6 +16,17 @@ export function manualBindingKey(node: BlueprintPlannerManualNode, mode: Bluepri
       [...new Set(node.outputs.map(flow => flow.itemId))].sort()]);
 }
 
+/** 显式存取口是独立实例。输入和输出分别按物品集合比较，流量拆分与顺序不改变职责。 */
+export function matchesManualWarehousePort(node: BlueprintPlannerManualNode, reference: BlueprintPlannerManualNode): boolean {
+  const sameItems = (left: BlueprintPlannerManualNode["inputs"], right: BlueprintPlannerManualNode["inputs"]) => {
+    const leftItems = new Set(left.map(flow => flow.itemId));
+    const rightItems = new Set(right.map(flow => flow.itemId));
+    return leftItems.size === rightItems.size && [...leftItems].every(id => rightItems.has(id));
+  };
+  return node.id === reference.id && node.definitionId === reference.definitionId && node.recipeId === reference.recipeId
+    && node.purpose === reference.purpose && sameItems(node.inputs, reference.inputs) && sameItems(node.outputs, reference.outputs);
+}
+
 export function matchManualPlacements(nodes: readonly BlueprintPlannerManualNode[], placements: readonly { readonly referenceNode: BlueprintPlannerManualNode }[],
   mode: BlueprintPlannerManualBindingMode, offset = 0): {
     assignments: Map<string, BlueprintPlannerManualNode>; issues: BlueprintPlannerManualPlacementIssue[];

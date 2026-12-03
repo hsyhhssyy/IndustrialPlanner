@@ -164,8 +164,12 @@ Original code:
 .workspace[data-profile="mobile"] .footerActions { gap: 2px; }
 .workspace[data-profile="mobile"] .taskActions { gap: 2px; }
 
-.pageScroll[data-step="boundary"] { display: flex; flex-direction: column; }
-.pageScroll[data-step="boundary"] > * { width: 100%; box-sizing: border-box; }
+/* AI-REMOVED 2026-12-02:
+ * Reason: 独立边界步骤取消。Trigger: ST3-RQ-015。Evidence: 向导只渲染 manual。
+ * Replacement: 同文件 manual 布局。Risk: Low。Human Review: Required。Original code:
+ * .pageScroll[data-step="boundary"] { display: flex; flex-direction: column; }
+ * .pageScroll[data-step="boundary"] > * { width: 100%; box-sizing: border-box; }
+ */
 
 /* 2026-11-21：尺寸作为布局常规设置，与上方布局规则采用同一容器和起始边。 */
 .dimensionsPanel { min-width: 0; margin: 0 0 18px; padding: 0 0 18px; }
@@ -184,3 +188,8 @@ Original code:
 .axisColorKey { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 13px; font-weight: 600; }
 .diagramBaseText { fill: var(--accent-strong); font-size: 12px; }
 .diagramSideText { fill: var(--warn); font-size: 12px; }
+
+.canvasBoundaryOptions { display: grid; gap: 8px; min-width: 0; }
+.dimensionContent[data-canvas="true"] { display: block; }
+
+.dimensionContent[data-canvas="true"] .axisDimensions { grid-template-columns: minmax(0, 1fr); gap: 8px; }

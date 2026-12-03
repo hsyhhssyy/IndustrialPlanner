@@ -154,13 +154,22 @@ it("存取线选择随任务恢复，新草稿不读取或覆盖旧全局偏好"
   const controller = app.blueprintPlannerDialog;
   await controller.open((separator.request as BlueprintPlannerRequest).plan);
   let view = await mountTestComponent(<BlueprintPlannerDialog appHost={app} />);
+  const goToLayout = async () => {
+    for (const step of ["name", "production", "layout"] as const) {
+      await clickTestElement(buttonWithText(view.container, "下一步"));
+      await expect.poll(() => controller.wizard.draft.step).toBe(step);
+    }
+  };
   try {
+    // 2026-12-02：布局控件只在对应向导步骤挂载，任务恢复后仍须通过公开导航读取。
+    await goToLayout();
     const field = (value?: string) => radioWithLabel(view.container, "存取线形态", value);
     expect(field().value).toBe("straight");
     expect([...field().closest('[role="radiogroup"]')!.querySelectorAll('label > span')].map(option => option.textContent)).toEqual(["直线存取线", "直角存取线", "U型存取线"]);
     await clickTestElement(field("corner"));
     expect(controller.getRequest().options.warehouseBus).toBe("corner");
     await clickTestElement(field("u-shaped"));
+    expect(controller.getRequest().manualLayout).toBeUndefined();
     const id = await planner.actions.importTask(planner.queries.exportDraft(controller.getRequest()));
     expect(localStorage.getItem("industrial-planner.eda.options")).toBeNull();
     await view.unmount();
@@ -169,13 +178,16 @@ it("存取线选择随任务恢复，新草稿不读取或覆盖旧全局偏好"
     await planner.whenSettled();
     await controller.open((separator.request as BlueprintPlannerRequest).plan);
     view = await mountTestComponent(<BlueprintPlannerDialog appHost={app} />);
+    await goToLayout();
     expect(radioWithLabel(view.container, "存取线形态").value).toBe("straight");
     await controller.selectTask(id, planner.queries.getLastRequest(id) ?? undefined);
     await settleTestDom();
+    await goToLayout();
     expect(radioWithLabel(view.container, "存取线形态").value).toBe("u-shaped");
     localStorage.setItem("industrial-planner.eda.options", JSON.stringify({ warehouseBus: "free" }));
     await controller.open((separator.request as BlueprintPlannerRequest).plan);
     await settleTestDom();
+    await goToLayout();
     await clickTestElement(radioWithLabel(view.container, "存取线形态", "corner"));
     expect(JSON.parse(localStorage.getItem("industrial-planner.eda.options")!)).toEqual({ warehouseBus: "free" });
   } finally { await view.unmount(); planner.dispose(); app.dispose(); }
@@ -277,7 +289,7 @@ it("产线选项按布局、启动和计算分组，CPU/GPU switch 独立且随�
   } finally { await view.unmount(); planner.dispose(); app.dispose(); }
 });
 
-it("前序外供选择重置不兼容的单面布局，保留供料选择并提示调整", async () => {
+it("不兼容的固体外供保留满边选择并阻止下一步，纠正后可继续", async () => {
   const { app, workspace } = createAppTestWorkspace();
   const planner = createBlueprintPlannerHost(workspace);
   const controller = app.blueprintPlannerDialog;
@@ -292,17 +304,40 @@ it("前序外供选择重置不兼容的单面布局，保留供料选择并提�
     await clickTestElement(rule("full-side"));
     expect(bus().value).toBe("straight");
     expect(bus().disabled).toBe(true);
-    const supply = [...view.container.querySelectorAll('[role="radiogroup"]')]
-      .find(field => field.querySelector('input[value="external"]'))!;
-    expect(supply).toBeDefined();
-    await clickTestElement(supply.querySelector<HTMLInputElement>('input[value="external"]')!);
-    expect(supply.getAttribute("aria-invalid")).not.toBe("true");
-    expect(buttonWithText(view.container, "下一步").disabled).toBe(false);
-    expect(controller.getRequest().options).toMatchObject({ warehousePortPlacement: "continuous", warehouseBus: "straight" });
-    expect(view.container.textContent).toContain("已重置不兼容的设置：取货口摆放规则");
+    const goToStep = async (step: "production" | "layout") => {
+      const label = app.actions.translate(`eda.wizard.${step}`);
+      await clickTestElement(view.container.querySelector<HTMLButtonElement>(`nav button[aria-label="${label}"]`)!);
+      await expect.poll(() => controller.wizard.draft.step).toBe(step);
+    };
+    const item = workspace.registry.queries.findItemDefinition("item_copper_jar")!;
+    const supplyLabel = `${app.actions.translate(item.nameKey)} · ${app.actions.translate("eda.itemSupply")}`;
+    // AI-REMOVED 2026-12-02: 原先查询隐藏面板的第一个 external，并假定模式已被重置。
+    // Trigger: ST3-RQ-015 保留满边模式。Evidence: 保留满边后冲突物品组会设置 aria-invalid。
+    // Replacement: 下方通过生产步骤选择明确的固体原料。Risk: Low。Human Review: Required。Original code:
+    // const supply = [...view.container.querySelectorAll('[role="radiogroup"]')]
+    // .find(field => field.querySelector('input[value="external"]'))!;
+    // expect(supply).toBeDefined();
+    // await clickTestElement(supply.querySelector<HTMLInputElement>('input[value="external"]')!);
+    // expect(supply.getAttribute("aria-invalid")).not.toBe("true");
+    await goToStep("production");
+    await clickTestElement(radioWithLabel(view.container, supplyLabel, "external"));
+    const supply = radioWithLabel(view.container, supplyLabel, "external").closest('[role="radiogroup"]')!;
+    expect(supply.getAttribute("aria-invalid")).toBe("true");
+    await goToStep("layout");
+    // AI-REMOVED 2026-12-02: 显式满边选项遇到供料冲突时保留，等待用户解决。
+    // Trigger: ST3-RQ-015。Evidence: Dialog 的 invalidWarehouseSupply。
+    // Replacement: 下方冲突和阻断断言。Risk: Low。Human Review: Required。Original code:
+    // expect(buttonWithText(view.container, "下一步").disabled).toBe(false);
+    // expect(controller.getRequest().options).toMatchObject({ warehousePortPlacement: "continuous", warehouseBus: "straight" });
+    // expect(view.container.textContent).toContain("已重置不兼容的设置：取货口摆放规则");
+    expect(buttonWithText(view.container, "下一步").disabled).toBe(true);
+    expect(controller.getRequest().options).toMatchObject({ warehousePortPlacement: "full-side", warehouseBus: "straight" });
+    expect(view.container.textContent).toContain("连续且占据一边要求所有外供固体使用仓库取货口。");
     expect(controller.getRequest().options.itemPolicies?.some(policy => policy.supply === "external")).toBe(true);
-    await clickTestElement(supply.querySelector<HTMLInputElement>('input[value="warehouse"]')!);
-    expect(supply.getAttribute("aria-invalid")).not.toBe("true");
+    await goToStep("production");
+    await clickTestElement(radioWithLabel(view.container, supplyLabel, "warehouse"));
+    expect(radioWithLabel(view.container, supplyLabel, "warehouse").closest('[role="radiogroup"]')?.getAttribute("aria-invalid")).not.toBe("true");
+    await goToStep("layout");
     expect(buttonWithText(view.container, "下一步").disabled).toBe(false);
     await clickTestElement(rule("continuous"));
     expect(bus().disabled).toBe(false);
@@ -993,8 +1028,13 @@ it.each([false, true])("损坏任务包含非法人工朝向和边关联时保�
       // Original code:
       // expect(controller.configurationError).toContain("人工布局格式不兼容");
       expect(view.container.querySelector('[data-step="manual-options"] > [role="alert"]')?.textContent).toContain("人工布局格式不兼容");
-      await act(async () => { controller.wizard.draft.setStep("boundary"); });
-      expect(view.container.querySelector('section[aria-label="存取口与边界设置"] [role="alert"]')?.textContent)
+      // AI-REMOVED 2026-12-02: 原边界步骤已合并到画布。Trigger: ST3-RQ-015；Evidence: manual 唯一入口。
+      // Replacement: 下方导航至统一步骤。Risk: Low。Human Review: Required。Original code:
+      // await act(async () => { controller.wizard.draft.setStep("boundary"); });
+      // expect(view.container.querySelector('section[aria-label="存取口与边界设置"] [role="alert"]')?.textContent)
+      //   .toContain("人工布局格式不兼容");
+      await act(async () => { controller.wizard.draft.setStep("manual"); });
+      expect(view.container.querySelector('section[aria-label="边界与摆放"] [role="alert"]')?.textContent)
         .toContain("人工布局格式不兼容");
     } else {
       await clickTestElement(buttonWithText(view.container, "下一步"));
@@ -1036,11 +1076,21 @@ it.each([false, true])("旧人工草稿补齐默认值后能修改尺寸并继�
     expect(view.container.querySelector('section[aria-label="高级模式"] [role="alert"]')).toBeNull();
     await act(async () => { await controller.manual.prepare(controller.getRequest()); });
     await clickTestElement(buttonWithText(view.container, "下一步"));
-    expect(controller.wizard.draft.step).toBe(enabled ? "boundary" : "result");
+    // AI-REMOVED 2026-12-02: 已合并独立边界步骤。Trigger: ST3-RQ-015。
+    // Evidence: manual 同时挂载边界与摆放。Replacement: 进入统一画布后直接前往结果。
+    // Risk: 保留旧任务字段和有效尺寸断言。Human Review: Required。Original code:
+    // expect(controller.wizard.draft.step).toBe(enabled ? "boundary" : "result");
+    // if (enabled) {
+    // // 2026-11-20：REQ-051 将存取口规则前置；随后进入真实人工画布再到结果。
+    // await clickTestElement(buttonWithText(view.container, "下一步"));
+    // expect(controller.wizard.draft.step).toBe("manual");
+    // await clickTestElement(buttonWithText(view.container, "下一步"));
+    // expect(controller.wizard.draft.step).toBe("result");
+    // }
+    expect(controller.wizard.draft.step).toBe(enabled ? "manual" : "result");
     if (enabled) {
-      // 2026-11-20：REQ-051 将存取口规则前置；随后进入真实人工画布再到结果。
-      await clickTestElement(buttonWithText(view.container, "下一步"));
-      expect(controller.wizard.draft.step).toBe("manual");
+      expect(view.container.querySelector('section[aria-label="边界与摆放"]')).not.toBeNull();
+      expect(controller.getRequest().options.dimensionLimits?.maxSideLength).toBe(16);
       await clickTestElement(buttonWithText(view.container, "下一步"));
       expect(controller.wizard.draft.step).toBe("result");
     }
@@ -1471,23 +1521,36 @@ it("布局尺寸始终显示且精确长度三形态共享，人工页只读固�
     await clickTestElement(radioWithLabel(container, "X 方向", "locked"));
     await clickTestElement(buttonWithText(container, "下一步"));
     await expect.poll(async () => { await settleTestDom(); return { step: controller.wizard.draft.step, loading: controller.manual.loading }; },
-      { timeout: 10_000 }).toEqual({ step: "boundary", loading: false });
-    const boundary = container.querySelector('section[aria-label="存取口与边界设置"]')!;
-    expect(boundary.querySelector('input[aria-label="底边坐标"], input[aria-label="左侧坐标"], input[aria-label="右侧坐标"]')).toBeNull();
-    expect(boundary.querySelector('input[aria-label="底边精确长度（格）"]')).toBeNull();
+      { timeout: 10_000 }).toEqual({ step: "manual", loading: false });
+    const manual = container.querySelector('section[aria-label="边界与摆放"]')!;
     const shapeSelector = `[role="radiogroup"][aria-label="${app.actions.translate("eda.warehouseBus")}"]`;
-    expect(container.querySelectorAll(shapeSelector)).toHaveLength(1);
-    expect(layoutSection().contains(container.querySelector(shapeSelector))).toBe(true);
+    expect(manual.querySelector(shapeSelector)).not.toBeNull();
+    expect(manual.querySelector('input[aria-label="底边精确长度（格）"]')).not.toBeNull();
+    expect(manual.querySelector('[data-boundary-handle]')).toBeNull();
+    expect(manual.querySelector('input[aria-label="底边坐标"], input[aria-label="左侧坐标"], input[aria-label="右侧坐标"]')).toBeNull();
     expect(layoutSection().hidden).toBe(true);
-    expect(boundary.querySelector(shapeSelector)).toBeNull();
-    // AI-CORRECTION 2026-11-21：移除四向下一步阻断，X锁定不锁Y。
     expect(buttonWithText(container, "下一步").disabled).toBe(false);
     expect(controller.manual.layout!.boundary.position).toEqual({ base: null, top: null, left: 0, right: 24 });
-    await clickTestElement(buttonWithText(container, "下一步"));
-    await expect.poll(async () => { await settleTestDom(); return controller.wizard.draft.step; }, { timeout: 10_000 }).toBe("manual");
-    const manual = container.querySelector('section[aria-label="人工摆放"]')!;
-    expect(manual.querySelector('[data-boundary-handle]')).toBeNull();
-    expect(manual.querySelector('input[type="number"]')).toBeNull();
+    // AI-REMOVED 2026-12-02: 边界和摆放并页后共享选项。
+    // Trigger: ST3-RQ-015。Evidence: manual 同时提供构形、尺寸与画布。
+    // Replacement: 上方统一步骤断言。Risk: Low。Human Review: Required。Original code:
+    // { timeout: 10_000 }).toEqual({ step: "boundary", loading: false });
+    // const boundary = container.querySelector('section[aria-label="存取口与边界设置"]')!;
+    // expect(boundary.querySelector('input[aria-label="底边坐标"], input[aria-label="左侧坐标"], input[aria-label="右侧坐标"]')).toBeNull();
+    // expect(boundary.querySelector('input[aria-label="底边精确长度（格）"]')).toBeNull();
+    // const shapeSelector = `[role="radiogroup"][aria-label="${app.actions.translate("eda.warehouseBus")}"]`;
+    // expect(container.querySelectorAll(shapeSelector)).toHaveLength(1);
+    // expect(layoutSection().contains(container.querySelector(shapeSelector))).toBe(true);
+    // expect(layoutSection().hidden).toBe(true);
+    // expect(boundary.querySelector(shapeSelector)).toBeNull();
+    // // AI-CORRECTION 2026-11-21：移除四向下一步阻断，X锁定不锁Y。
+    // expect(buttonWithText(container, "下一步").disabled).toBe(false);
+    // expect(controller.manual.layout!.boundary.position).toEqual({ base: null, top: null, left: 0, right: 24 });
+    // await clickTestElement(buttonWithText(container, "下一步"));
+    // await expect.poll(async () => { await settleTestDom(); return controller.wizard.draft.step; }, { timeout: 10_000 }).toBe("manual");
+    // const manual = container.querySelector('section[aria-label="人工摆放"]')!;
+    // expect(manual.querySelector('[data-boundary-handle]')).toBeNull();
+    // expect(manual.querySelector('input[type="number"]')).toBeNull();
     expect(buttonWithText(manual, "全选设备").disabled).toBe(true);
     expect(buttonWithText(manual, "移动所选设备").disabled).toBe(true);
     expect(manual.textContent).toContain("固定底边长度（格） 24");

@@ -1,3 +1,4 @@
+import { manualCanvasFootprints, resolveManualCanvasFrame, snapManualPort } from "@/app/shell/blueprint-planner-manual-frame";
 import { createEditableCanvasScene } from "@/app/canvas";
 import { rotateManualPoint } from "@/shared/geometry/manual-layout-transform";
 import { resolveViewportPointFromWorldPoint } from "@/shared/geometry/viewport-transform";
@@ -59,6 +60,37 @@ it("人工放置原子发布稳定身份和职责，启停、绑定及几何使�
       expect(manual.layout!.placements[0]!.referenceNode.id).toBe(node.id);
       expect(observations.every(value => value.exists === value.referenced)).toBe(true);
     } finally { stop(); }
+  } finally { test.dispose(); }
+});
+
+it("逐仓库口的提交位置和删除可撤销，且只将所属边写入规划请求", async () => {
+  const request = separator.request as BlueprintPlannerRequest;
+  const test = await openManualTask({ ...request, options: { ...request.options, warehouseBus: "corner" } });
+  try {
+    const { manual, controller, session } = test;
+    const port = manual.preparation.nodes.find(node => node.definitionId === "unloader_1" && node.outputs.length > 0)!;
+    expect(port).toBeDefined();
+    const source = session.source;
+    const empty = manualCanvasFootprints(source, true);
+    const frame = resolveManualCanvasFrame(manual.layout!, undefined, empty);
+    const footprint = { width: 3, height: 1 };
+    const bottom = snapManualPort(frame, "corner", manual.layout!.boundary.busEdges, footprint, { x: 8, y: 15 })!;
+    const left = snapManualPort(frame, "corner", manual.layout!.boundary.busEdges, footprint, { x: 0, y: 8 })!;
+    manual.setBoundarySide(port, bottom.side, bottom);
+    manual.setBoundarySide(port, left.side, left);
+    expect(manual.portMarkers[port.id]).toEqual(left);
+    expect(controller.getRequest().manualLayout?.boundary.assignments).toEqual([{ referenceNode: port, side: "left" }]);
+    expect(controller.getRequest().manualLayout).not.toHaveProperty("portMarkers");
+    expect(manualCanvasFootprints(source, true)).toEqual(empty);
+    expect(session.snapshot.getSnapshot().document.entityOrder).toEqual([]);
+    manual.undo();
+    expect(manual.portMarkers[port.id]).toEqual(bottom);
+    manual.redo();
+    expect(manual.portMarkers[port.id]).toEqual(left);
+    manual.setBoundarySide(port, null);
+    expect(controller.getRequest().manualLayout?.boundary.assignments).toEqual([]);
+    expect(manual.portMarkers[port.id]).toBeUndefined();
+    expect(manual.preparation.nodes.some(node => node.id === port.id)).toBe(true);
   } finally { test.dispose(); }
 });
 
@@ -426,14 +458,14 @@ it("最后选择的绝对/允许旋转原子联动，单次撤销恢复且设备
 });
 
 it.each([
-  { rotation: 0, bounds: { minX: null, maxX: null, minY: 6, maxY: 16 } },
-  { rotation: 90, bounds: { minX: -16, maxX: -6, minY: null, maxY: null } },
-  { rotation: 180, bounds: { minX: null, maxX: null, minY: -16, maxY: -6 } },
-  { rotation: 270, bounds: { minX: 6, maxX: 16, minY: null, maxY: null } },
-] as const)("前序精确纵深不改intent即可刷新$rotation度真实顶边，切最大值恢复开放", async ({ rotation, bounds }) => {
+  { rotation: 0, bounds: { minX: null, maxX: null, minY: 6, maxY: 16 }, anchor: { maxY: 16 } },
+  { rotation: 90, bounds: { minX: -16, maxX: -6, minY: null, maxY: null }, anchor: { minX: -16 } },
+  { rotation: 180, bounds: { minX: null, maxX: null, minY: -16, maxY: -6 }, anchor: { minY: -16 } },
+  { rotation: 270, bounds: { minX: 6, maxX: 16, minY: null, maxY: null }, anchor: { maxX: 16 } },
+] as const)("纵深尺寸即时更新$rotation度编辑限界，最大值保留单侧求解锚点", async ({ rotation, bounds, anchor }) => {
   const test = await openManualTask();
   try {
-    const { manual, controller, session } = test;
+    const { manual, controller, session, planner } = test;
     manual.setPositioningMode("absolute"); manual.setBoundaryRotation(rotation);
     manual.setBoundaryPosition({ base: 16, left: null, right: null });
     const before = session.snapshot.getSnapshot();
@@ -441,8 +473,13 @@ it.each([
     expect(session.snapshot.getSnapshot()).toBe(before);
     expect(session.source.snapshot.getSnapshot().space.areas[0]!.bounds).toEqual(bounds);
     controller.updateOptions({ dimensionLimits: { maxSideLength: 10 } });
-    const open = session.source.snapshot.getSnapshot().space.areas[0]!.bounds;
-    expect(Object.values(open).filter(value => value !== null)).toHaveLength(1);
+    // AI-CORRECTION 2026-12-02：REQ-015 的最大轴在编辑器校验落点；求解仍只锁明示的一侧。
+    // Original code:
+    // const open = session.source.snapshot.getSnapshot().space.areas[0]!.bounds;
+    // expect(Object.values(open).filter(value => value !== null)).toHaveLength(1);
+    expect(session.source.snapshot.getSnapshot().space.areas[0]!.bounds).toEqual(bounds);
+    expect(planner.queries.getManualLayoutSpace(controller.getRequest()).areas[0]!.bounds)
+      .toEqual({ minX: null, maxX: null, minY: null, maxY: null, ...anchor });
     expect(session.snapshot.getSnapshot()).toBe(before);
   } finally { test.dispose(); }
 });
@@ -466,10 +503,44 @@ it("精确纵深变更即时重验已摆设备，冲突保留位置且改大后�
   } finally { test.dispose(); }
 });
 
+it("导入未锁轴的偏移设备组仍可继续，尺寸跨度或真锚冲突才阻止", async () => {
+  const test = await openManualTask();
+  try {
+    const { manual, controller, node } = test;
+    manual.place(node, { x: 4, y: 5 });
+    const sourceLayout = structuredClone(manual.layout!);
+    const original = sourceLayout.placements[0]!;
+    const position = { x: 30, y: original.position.y };
+    controller.updateOptions({ dimensionLimits: { maxBaseLength: 12 } });
+    manual.load({ ...sourceLayout, placements: [{ ...original, position }] });
+    const session = manual.ensureSession();
+    await manual.prepare(controller.getRequest());
+
+    const document = session.snapshot.getSnapshot().document;
+    expect(manual.layout!.placements[0]!.position).toEqual(position);
+    expect(manual.invalidPositions()).toEqual([]);
+    expect(manual.blocked()).toBe(false);
+    const bounds = session.source.snapshot.getSnapshot().space.areas[0]!.bounds;
+    expect(bounds.minX).toBeGreaterThan(0);
+    expect(bounds.maxX! - bounds.minX!).toBe(12);
+
+    controller.updateOptions({ dimensionLimits: { maxBaseLength: 1 } });
+    expect(manual.invalidPositions()).toContain(original.referenceNode.id);
+    expect(manual.blocked()).toBe(true);
+    controller.updateOptions({ dimensionLimits: { maxBaseLength: 12 } });
+    manual.setPlacementMode("absolute");
+    manual.setBoundaryPosition({ left: null, right: 20, base: null });
+    expect(manual.invalidPositions()).toContain(original.referenceNode.id);
+    expect(manual.blocked()).toBe(true);
+    expect(session.snapshot.getSnapshot().document).toBe(document);
+    expect(manual.layout!.placements[0]!.position).toEqual(position);
+  } finally { test.dispose(); }
+});
+
 it("右侧单锚在精确底边修改及解除后保持原侧，恢复会话不把它误存为双侧", async () => {
   const test = await openManualTask();
   try {
-    const { manual, controller, session } = test;
+    const { manual, controller, session, planner } = test;
     manual.setPositioningMode("absolute"); manual.setBoundaryRotation(0);
     manual.setBoundarySingleSide("right");
     const anchor = manual.layout!.boundary.position!.right!;
@@ -480,12 +551,16 @@ it("右侧单锚在精确底边修改及解除后保持原侧，恢复会话不�
     expect(manual.layout!.boundary.position!.right).toBe(anchor);
     expect(session.source.snapshot.getSnapshot().space.areas[0]!.bounds.minX).toBe(anchor - 12);
     controller.updateOptions({ dimensionLimits: { maxBaseLength: 30 } });
-    expect(session.source.snapshot.getSnapshot().space.areas[0]!.bounds.minX).toBeNull();
+    // 原编辑空间期望：expect(session.source.snapshot.getSnapshot().space.areas[0]!.bounds.minX).toBeNull();
+    expect(session.source.snapshot.getSnapshot().space.areas[0]!.bounds.minX).toBe(anchor - 30);
+    expect(planner.queries.getManualLayoutSpace(controller.getRequest()).areas[0]!.bounds)
+      .toEqual({ minX: null, maxX: anchor, minY: null, maxY: null });
     const saved = structuredClone(manual.layout!);
     manual.load(saved);
     const restored = manual.ensureSession(controller.getRequest());
     expect(manual.layout!.boundary.position).toEqual({ base: null, top: null, left: null, right: anchor });
-    expect(restored.source.snapshot.getSnapshot().space.areas[0]!.bounds.maxX).toBe(anchor);
+    expect(restored.source.snapshot.getSnapshot().space.areas[0]!.bounds)
+      .toEqual({ minX: anchor - 30, maxX: anchor, minY: null, maxY: null });
   } finally { test.dispose(); }
 });
 
@@ -624,7 +699,7 @@ it.each(["relative-free", "relative-fixed", "absolute"] as const)("三态从%s�
 it("仅顶锚经过精确纵深变化再转最大仍保留顶端坐标", async () => {
   const test = await openManualTask();
   try {
-    const { manual, controller, session } = test;
+    const { manual, controller, session, planner } = test;
     manual.setPlacementMode("absolute"); manual.setAxisPositionMode("y", "top");
     const top = manual.layout!.boundary.position!.top!;
     for (const exactSideLength of [18, 12]) {
@@ -635,6 +710,10 @@ it("仅顶锚经过精确纵深变化再转最大仍保留顶端坐标", async (
     controller.updateOptions({ dimensionLimits: { maxSideLength: 30 } });
     expect(manual.axisPositionMode("y")).toBe("top");
     expect(manual.layout!.boundary.position).toEqual({ base: null, top, left: null, right: null });
-    expect(session.source.snapshot.getSnapshot().space.areas[0]!.bounds).toEqual({ minX: null, maxX: null, minY: top, maxY: null });
+    // 原编辑空间期望：expect(session.source.snapshot.getSnapshot().space.areas[0]!.bounds).toEqual({ minX: null, maxX: null, minY: top, maxY: null });
+    expect(session.source.snapshot.getSnapshot().space.areas[0]!.bounds)
+      .toEqual({ minX: null, maxX: null, minY: top, maxY: top + 30 });
+    expect(planner.queries.getManualLayoutSpace(controller.getRequest()).areas[0]!.bounds)
+      .toEqual({ minX: null, maxX: null, minY: top, maxY: null });
   } finally { test.dispose(); }
 });

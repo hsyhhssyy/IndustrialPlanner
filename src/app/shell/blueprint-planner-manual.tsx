@@ -1,4 +1,10 @@
-import { BlueprintPlannerDimensionGuides, BlueprintPlannerBusPortHints } from "./blueprint-planner-dimension-guides";
+// AI-CORRECTION 2026-12-02：世界坐标的可操作端口标记替代旧视口提示，审计原调用见下文。
+import { BlueprintPlannerDimensionGuides } from "./blueprint-planner-dimension-guides";
+import { BlueprintPlannerBoundaryPorts } from "./blueprint-planner-boundary";
+import { CanvasBottomLeftSecondaryToolbar } from "./canvas/canvas-bottom-left-secondary-toolbar";
+import { manualCanvasBusLines, manualCanvasFootprints, resolveManualCanvasFrame, snapManualPort, type ManualPortMarker } from "./blueprint-planner-manual-frame";
+import type { GridPoint } from "@/domain/shared/grid";
+import { areGridRectsIntersecting } from "@/shared/geometry/power-range";
 import { BlueprintPlannerManualPreview } from "./blueprint-planner-manual-preview";
 import { BlueprintPlannerBoundaryPositionControls, BlueprintPlannerBoundaryPositionModeOptions } from "./blueprint-planner-boundary-position";
 import { manualDeviceItemIds } from "@/shared/planner-manual-presentation";
@@ -17,10 +23,20 @@ import { manualDeviceItemIds } from "@/shared/planner-manual-presentation";
 // import { matchManualPlacements } from "@/shared/planner-manual-binding";
 // import { useEffect, useMemo, useRef, useState } from "react";
 // import { observer } from "mobx-react-lite";
-// import type { BlueprintPlannerManualNode, BlueprintPlannerRequest } from "@/domain/blueprint-planner";
+// import type { BlueprintPlannerManualBoundarySide, BlueprintPlannerManualNode, BlueprintPlannerRequest } from "@/domain/blueprint-planner";
 // import { createBlueprintDocument } from "@/domain/document/blueprint-document";
 // import type { BlueprintPreviewHandle, BlueprintPreviewScene, BlueprintPreviewViewport } from "@/domain/renderer";
 // import type { GridPoint } from "@/domain/shared/grid";
+// AI-REMOVED 2026-12-02:
+// Reason: 同文件已有完全相同的导入。
+// Trigger: REQ-015 画布与边界集成。
+// Evidence: 重复的局部标识符阻止模块编译。
+// Replacement: 本文件顶部同名导入。
+// Risk: Low
+// Human Review: Required
+//
+// Original code:
+// import { areGridRectsIntersecting } from "@/shared/geometry/power-range";
 // import { resolveEntityGridRect } from "@/shared/geometry/power-range";
 //
 // import type { AppHost } from "../host";
@@ -272,28 +288,39 @@ import { manualDeviceItemIds } from "@/shared/planner-manual-presentation";
 // //           </button>)}
 // //         </aside>
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type PointerEvent, type DragEvent } from "react";
 import { observer } from "mobx-react-lite";
-import type { BlueprintPlannerManualNode, BlueprintPlannerRequest } from "@/domain/blueprint-planner";
+import type { BlueprintPlannerManualBoundarySide, BlueprintPlannerManualNode, BlueprintPlannerRequest } from "@/domain/blueprint-planner";
 import type { SceneOverlay } from "@/domain/document/scene-view-input";
 import { EntityCollectionType } from "@/domain/editor/types/editor-types";
-import { isPlannerManualDeviceSupported } from "@/shared/planner-manual-devices";
+import { isPlannerManualDeviceSupported, manualBoundarySides } from "@/shared/planner-manual-devices";
 import { manualBindingKey, matchManualPlacements } from "@/shared/planner-manual-binding";
 import { createEditableCanvasScene, type PlacementPaletteEntry } from "../canvas";
 import type { AppHost } from "../host";
 import { CanvasPanel, CanvasFloatingToolbar, CanvasRightDockToolbar, CanvasTopLeftCornerToolbar, OverlapEntityMenu } from "./canvas";
 import { BlueprintPlannerManualPalette, groupManualPaletteNodes, visibleManualFacilityTemplates, type ManualPaletteSelection } from "./blueprint-planner-manual-palette";
 import { BlueprintPlannerChoice } from "./blueprint-planner-choice";
+import { resolveManualWarehousePorts } from "./blueprint-planner-manual-state";
 import plannerStyles from "./blueprint-planner-dialog.module.scss";
 import styles from "./blueprint-planner-manual.module.scss";
 
-export const BlueprintPlannerManual = observer(function BlueprintPlannerManual({ appHost, request, disabled }: {
+const subscribeToEmptyManualScene = () => () => {};
+const readEmptyManualScene = () => null;
+const portItemId = (node: BlueprintPlannerManualNode) => node.outputs[0]?.itemId ?? node.inputs[0]?.itemId;
+
+export const BlueprintPlannerManual = observer(function BlueprintPlannerManual({ appHost, request, disabled, boundaryOptions }: {
+  boundaryOptions?: ReactNode;
   appHost: AppHost; request: BlueprintPlannerRequest; disabled: boolean;
 }) {
   const state = appHost.blueprintPlannerDialog.manual, layout = state.layout;
   const registry = appHost.workspace.registry, planner = appHost.workspace.blueprintPlanner, t = appHost.actions.translate;
   const [owner, setOwner] = useState<ReturnType<typeof createEditableCanvasScene> | null>(null);
   const [selection, setSelection] = useState<ManualPaletteSelection | null>(null);
+  const [activePort, setActivePort] = useState<BlueprintPlannerManualNode | null>(null);
+  const [pendingPort, setPendingPort] = useState<BlueprintPlannerManualNode | null>(null);
+  const [portPreview, setPortPreview] = useState<ManualPortMarker | null>(null);
+  const [invalidPortDrop, setInvalidPortDrop] = useState(false);
+  const portGesture = useRef<{ pointerId: number; node: BlueprintPlannerManualNode; start: GridPoint; pending: boolean; moved: boolean } | null>(null);
   const requestRef = useRef(request); requestRef.current = request;
   const compatible = state.hasCurrentLayoutFormat;
   const prepareKey = compatible ? planner?.queries.getManualPreparationKey({ ...request, manualLayout: layout }) ?? "" : "";
@@ -336,14 +363,19 @@ export const BlueprintPlannerManual = observer(function BlueprintPlannerManual({
       // Original code:
       // viewBounds: { kind: "space", bounds: { minX: null, maxX: null, minY: null, maxY: null }, padding: 0 },
       initialFocus: state.initialViewRect(),
+      showBaseBoundary: false,
       preparePlacement: () => state.prepare(requestRef.current) });
     setOwner(next);
     setSelection(null);
+    setActivePort(null);
+    setPendingPort(null);
+    setPortPreview(null);
     return () => { next.dispose(); setOwner(current => current === next ? null : current); };
   }, [appHost, state, planner, registry, enabled, compatible, sessionEpoch]);
 
   const choose = (value: ManualPaletteSelection, pointerMode: "mouse" | "touch"): void => {
     if (owner === null || disabled || state.loading) return;
+    clearPort();
     setSelection(value);
     const definitionId = "node" in value ? value.node.definitionId : value.template.definitionId;
     owner.canvas.selectedPaletteEntryId = "node" in value ? manualBindingKey(value.node, layout!.mode)
@@ -356,12 +388,145 @@ export const BlueprintPlannerManual = observer(function BlueprintPlannerManual({
     if (pointerMode === "mouse") owner.canvas.gestureAdapter.handleUiButtonMouseTap({ ...event, button: 0 });
     else owner.canvas.gestureAdapter.handleUiButtonTouchTap(event);
   };
+  const source = owner?.scene.input.source;
+  const sceneSnapshot = useSyncExternalStore(source?.snapshot.subscribe ?? subscribeToEmptyManualScene,
+    source?.snapshot.getSnapshot ?? readEmptyManualScene);
+  const shape = request.options.warehouseBus;
+  const frame = layout && source ? resolveManualCanvasFrame(layout, request.options.dimensionLimits, manualCanvasFootprints(source, true), manualCanvasFootprints(source, false)) : null;
+  const warehousePorts = layout && compatible ? resolveManualWarehousePorts(layout, registry) : null;
+  const conflictedPortIds = new Set(warehousePorts?.conflicts.map(entry => entry.referenceNode.id));
+  const ports = Object.entries(state.portMarkers).flatMap(([id, marker]) => {
+    // AI-CORRECTION 2026-12-02：按已核对的逐口引用显示标记，防止原身份失效后显示另一物品。
+    // Original code: const node = layout?.preparation.nodes.find(entry => entry.id === id);
+    const assignment = warehousePorts?.assignments.get(id);
+    const node = assignment && manualBoundarySides(shape).includes(assignment.side) ? assignment.referenceNode : undefined;
+    return node && portItemId(node) ? [{ id, node, marker, definitionId: node.definitionId, itemId: portItemId(node)!, selected: activePort?.id === id }] : [];
+  });
+  const gestureNode = portGesture.current?.node ?? pendingPort;
+  const previewItem = gestureNode && portItemId(gestureNode);
+  const projectedPorts = portPreview && previewItem && gestureNode
+    ? [...ports, { id: gestureNode.id, marker: portPreview, definitionId: gestureNode.definitionId, itemId: previewItem, selected: true, preview: true }]
+    : ports;
+  const clearPort = () => {
+    setActivePort(null);
+    setPendingPort(null);
+    setPortPreview(null);
+    setInvalidPortDrop(false);
+    portGesture.current = null;
+  };
+  const choosePort = (node: BlueprintPlannerManualNode) => {
+    if (!owner || disabled || state.loading || !warehousePorts?.matches(node) || conflictedPortIds.has(node.id)) return;
+    owner.canvas.cancelInput();
+    owner.canvas.editor?.actions.cancelPlacementDraft();
+    owner.canvas.actions.setActiveTool("select");
+    state.select(null);
+    setSelection(null);
+    clearPort();
+    setActivePort(node);
+    const assignment = warehousePorts.assignments.get(node.id);
+    if (!state.portMarkers[node.id] || assignment && !manualBoundarySides(shape).includes(assignment.side)) setPendingPort(node);
+    stage.current?.querySelector("main")?.focus({ preventScroll: true });
+  };
+  const stage = useRef<HTMLDivElement>(null);
+  const snapPort = (node: BlueprintPlannerManualNode, world?: GridPoint, side?: BlueprintPlannerManualBoundarySide) => {
+    const definition = registry.queries.findEntityDefinition(node.definitionId);
+    if (!layout || !frame || !definition) return null;
+    const available = (marker: ManualPortMarker | null): marker is ManualPortMarker => !!marker &&
+      !ports.some(port => port.id !== node.id && areGridRectsIntersecting(port.marker.rect, marker.rect));
+    const marker = snapManualPort(frame, shape, layout.boundary.busEdges, definition.footprint, world, side);
+    if (available(marker)) return marker;
+    if (marker === null || world || side === undefined) return null;
+    const line = manualCanvasBusLines(frame, shape, layout.boundary.busEdges).find(edge => edge.role === side);
+    if (!line) return null;
+    const middle = Math.floor((line.along.min + line.along.max) / 2);
+    const span = line.along.max - line.along.min;
+    for (let gap = 1; gap <= span / 2 + 1; gap++) {
+      for (const offset of [middle - gap, middle + gap]) {
+        if (offset < line.along.min || offset >= line.along.max) continue;
+        const next = snapManualPort(frame, shape, layout.boundary.busEdges, definition.footprint, undefined, side, offset);
+        if (available(next)) return next;
+      }
+    }
+    return null;
+  };
+  const assignPort = (node: BlueprintPlannerManualNode, side: BlueprintPlannerManualBoundarySide | null) => {
+    const previous = state.portMarkers[node.id];
+    const marker = side === null ? undefined : (previous?.side === side ? previous : snapPort(node, undefined, side) ?? undefined);
+    state.setBoundarySide(node, side, marker);
+    clearPort();
+    if (marker) setActivePort(node);
+  };
+  const grid = (event: Pick<PointerEvent<HTMLDivElement>, "clientX" | "clientY">) =>
+    owner?.canvas.view.queries.findGridCellForClientPixelPoint({ x: event.clientX, y: event.clientY }) ?? null;
+  const handlePortDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (disabled || state.loading || event.button !== 0 || portGesture.current
+      || !(event.target instanceof Element) || !event.target.closest("main")) return;
+    if (!pendingPort && sceneSnapshot?.interaction?.collections.preview.length) return;
+    const point = grid(event);
+    const hit = point && ports.toReversed().find(({ marker: { rect } }) =>
+      point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height);
+    const node = pendingPort ?? (hit ? hit.node : null);
+    if (!point || !node) { clearPort(); return; }
+    event.preventDefault();
+    event.stopPropagation();
+    stage.current?.querySelector("main")?.focus({ preventScroll: true });
+    owner?.canvas.cancelInput();
+    owner?.canvas.editor?.actions.cancelPlacementDraft();
+    owner?.canvas.actions.setActiveTool("select");
+    state.select(null);
+    setSelection(null);
+    setActivePort(node);
+    setInvalidPortDrop(false);
+    portGesture.current = { pointerId: event.pointerId, node, start: point, pending: pendingPort !== null, moved: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const handlePortMove = (event: PointerEvent<HTMLDivElement>) => {
+    const current = portGesture.current;
+    if (current && current.pointerId !== event.pointerId) return;
+    const node = current?.node ?? pendingPort;
+    const point = node ? grid(event) : null;
+    if (!node || !point) return;
+    if (current) {
+      event.stopPropagation();
+      current.moved ||= current.start.x !== point.x || current.start.y !== point.y;
+      if (!current.moved && !current.pending) return;
+    }
+    setPortPreview(snapPort(node, point));
+    setInvalidPortDrop(false);
+  };
+  const endPortGesture = (event: PointerEvent<HTMLDivElement>, canceled: boolean) => {
+    const current = portGesture.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    event.stopPropagation();
+    portGesture.current = null;
+    setPortPreview(null);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (canceled) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const inside = event.clientX >= bounds.left && event.clientX < bounds.right && event.clientY >= bounds.top && event.clientY < bounds.bottom;
+    const point = inside ? grid(event) : null;
+    if (!current.pending && !current.moved && (!point || current.start.x === point.x && current.start.y === point.y)) return;
+    const marker = point && snapPort(current.node, point);
+    setInvalidPortDrop(!marker);
+    if (!marker) return;
+    state.setBoundarySide(current.node, marker.side, marker);
+    setPendingPort(null);
+  };
+  const handleNativePortDrag = (event: DragEvent<HTMLDivElement>) => {
+    if (!pendingPort || !event.dataTransfer.types.includes("application/x-planner-warehouse-port")) return;
+    const point = grid(event);
+    setPortPreview(point ? snapPort(pendingPort, point) : null);
+  };
   const selected = layout?.placements.find(placement => placement.referenceNode.id === state.selectedId);
   const title = (node: BlueprintPlannerManualNode): string => t(registry.queries.findEntityDefinition(node.definitionId)?.nameKey ?? node.definitionId);
   const toolbar = owner?.canvas.state.runtime.canvasFloatingToolbar;
   const compact = appHost.state.screenProfile.deviceClass !== "desktop";
   const paletteHidden = compact && owner?.canvas.state.placementPanelSuppressed === true;
-  return <section className={styles.manual} aria-label={t("eda.wizard.manual")}>
+  return <section className={styles.manual} aria-label={t("eda.wizard.manual")} onDragEnd={event => {
+    if (!event.dataTransfer.types.includes("application/x-planner-warehouse-port")) return;
+    setPortPreview(null);
+    setPendingPort(null);
+  }}>
     {/* AI-REMOVED 2026-11-20: Reason: 人工选项前置；Trigger: REQ-051 三步向导。
         Evidence: 配置须先于边界及画布；Replacement: BlueprintPlannerManualOptions。
         Risk: Low；Human Review: Required。Original code:
@@ -374,8 +539,10 @@ export const BlueprintPlannerManual = observer(function BlueprintPlannerManual({
     </div>
     */}
     {enabled && compatible ? <BlueprintPlannerBoundaryPositionControls appHost={appHost} disabled={disabled || state.loading}
+      portAction={activePort && !pendingPort && state.portMarkers[activePort.id] ? <button type="button"
+        disabled={disabled || state.loading} title={title(activePort)} onClick={() => assignPort(activePort, null)}>{t("eda.manual.remove")}</button> : null}
       onFocus={owner ? () => owner.focusOnBounds(state.initialViewRect()) : undefined}
-      onSelectAll={owner ? () => { owner.canvas.cancelInput(); owner.canvas.editor?.actions.cancelPlacementDraft(); owner.canvas.actions.setActiveTool("select"); state.selectAll(); } : undefined}
+      onSelectAll={owner ? () => { clearPort(); owner.canvas.cancelInput(); owner.canvas.editor?.actions.cancelPlacementDraft(); owner.canvas.actions.setActiveTool("select"); state.selectAll(); } : undefined}
       onClearSelection={owner ? () => { owner.canvas.cancelInput(); owner.canvas.actions.setActiveTool("select"); state.select(null); } : undefined}
       onMoveSelection={owner ? pointer => {
         const event = { uiButtonId: "canvas-floating-toolbar-button-move", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
@@ -386,17 +553,48 @@ export const BlueprintPlannerManual = observer(function BlueprintPlannerManual({
     {enabled && state.loading ? <span className={styles.preparing} role="status">{t("eda.manual.preparing")}</span> : null}
     {enabled && compatible && layout !== undefined ? <div className={styles.editor} data-palette-hidden={paletteHidden}>
       <BlueprintPlannerManualPalette layout={layout} registry={registry} selection={selection}
-        disabled={disabled || state.loading} onSelect={choose} t={t} />
-      <div className={styles.stage} onKeyDownCapture={event => {
+        disabled={disabled || state.loading} onSelect={choose} t={t}
+        warehousePorts={<><BlueprintPlannerBoundaryPorts appHost={appHost} shape={shape} disabled={disabled || state.loading}
+          viewRotation={owner?.canvas.view.state.displayRotation ?? 0} activePortId={activePort?.id ?? null}
+          onSelectPort={choosePort} onAssignSide={assignPort} />{boundaryOptions}</>} />
+      <div ref={stage} className={styles.stage} onPointerDownCapture={handlePortDown} onPointerMoveCapture={handlePortMove}
+        onDragOverCapture={handleNativePortDrag} onDragLeave={event => {
+          if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setPortPreview(null);
+        }}
+        onPointerUpCapture={event => endPortGesture(event, false)} onPointerCancelCapture={event => endPortGesture(event, true)}
+        onLostPointerCapture={event => endPortGesture(event, true)} onPointerLeave={() => { if (portGesture.current === null) setPortPreview(null); }}
+        onKeyDownCapture={event => {
+        if (!disabled && activePort && ["Escape", "Delete", "Backspace"].includes(event.key)) {
+          event.preventDefault(); event.stopPropagation();
+          if (event.key !== "Escape") assignPort(activePort, null);
+          else clearPort();
+          return;
+        }
         if (owner && !disabled && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
           event.preventDefault(); event.stopPropagation();
-          owner.canvas.cancelInput(); owner.canvas.editor?.actions.cancelPlacementDraft(); owner.canvas.actions.setActiveTool("select"); state.selectAll();
+          clearPort(); owner.canvas.cancelInput(); owner.canvas.editor?.actions.cancelPlacementDraft(); owner.canvas.actions.setActiveTool("select"); state.selectAll();
         }
       }}>
         {owner === null ? null : <CanvasPanel appHost={appHost} canvas={owner.canvas} scene={owner.scene} scopedKeyboard ariaLabel={t("eda.manual.canvas")} onDrop={event => {
           event.preventDefault(); event.stopPropagation();
-          if (selection === null || disabled || state.loading) return;
+          if (disabled || state.loading) return;
           const point = owner.canvas.view.queries.findGridCellForClientPixelPoint({ x: event.clientX, y: event.clientY });
+          const portId = event.dataTransfer.getData("application/x-planner-warehouse-port");
+          if (portId) {
+            // AI-CORRECTION 2026-12-02：原生拖放与列表使用相同的仓库口身份判定。
+            // Original code: const node = layout.preparation.nodes.find(entry => entry.id === portId);
+            const node = conflictedPortIds.has(portId) ? undefined : warehousePorts?.nodes.find(entry => entry.id === portId);
+            const marker = node && portItemId(node) && point && snapPort(node, point);
+            setInvalidPortDrop(!marker);
+            if (node && marker) {
+              state.setBoundarySide(node, marker.side, marker);
+              setPendingPort(null);
+              setPortPreview(null);
+              setActivePort(node);
+            }
+            return;
+          }
+          if (selection === null) return;
           const definitionId = "node" in selection ? selection.node.definitionId : selection.template.definitionId;
           if (point === null || !owner.canvas.createPlacementDraft({ definitionId, centerGridPoint: point })) return;
           owner.canvas.editor?.actions.moveCollectionCenterPointTo(EntityCollectionType.preview, { x: event.clientX, y: event.clientY }, owner.canvas.view.state);
@@ -408,10 +606,30 @@ export const BlueprintPlannerManual = observer(function BlueprintPlannerManual({
         {owner && layout ? <BlueprintPlannerBusPortHints canvas={owner.canvas} layout={layout} shape={request.options.warehouseBus}
           registry={registry} space={state.ensureSession().source.snapshot.getSnapshot().space} label={t("eda.manual.pickupPorts")} /> : null}
         */}
+        {/* AI-REMOVED 2026-12-02: Reason: 端口及边界以共享世界格渲染。Trigger: REQ-015 统一画布。
+            Evidence: 旧固定视口提示不可选中或移动。Replacement: 交互画框投影。Risk: Low。Human Review: Required。
+            Original code:
         {owner && layout ? <BlueprintPlannerBusPortHints layout={layout} shape={request.options.warehouseBus}
           registry={registry} label={t("eda.manual.pickupPorts")} /> : null}
         {owner && layout ? <BlueprintPlannerDimensionGuides canvas={owner.canvas} layout={layout}
           limits={request.options.dimensionLimits} /> : null}
+        */}
+        {owner && frame ? <BlueprintPlannerDimensionGuides canvas={owner.canvas} layout={layout} frame={frame}
+          shape={shape} ports={projectedPorts} registry={registry} /> : null}
+        {owner ? <div className={styles.canvasViewControls}><CanvasBottomLeftSecondaryToolbar appHost={appHost} canvas={owner.canvas}
+          offsetForFloatingTools={false} /></div> : null}
+        {invalidPortDrop || sceneSnapshot?.interaction?.collections.preview.some(id =>
+          source?.queries.getEntityPlacementValidation(id)?.reasons.some(reason => reason.code === "outside-base")) ?
+          <output className={styles.canvasFeedback} role="status">{t(invalidPortDrop ? "eda.manual.portOutsideBus" : "eda.manual.placementOutside")}</output> : null}
+        {/* AI-REMOVED 2026-12-02:
+            Reason: 选中仓库口时浮层遮住底边的拖动目标。
+            Trigger: Windows R4 手机目视复核。Evidence: 底边操作条与实际虚影共用画布像素。
+            Replacement: BlueprintPlannerBoundaryPositionControls.portAction。Risk: Low。Human Review: Required。
+            Original code:
+        {activePort && !pendingPort ? <div className={styles.selection}>
+          {title(activePort)} <button type="button" disabled={disabled} onClick={() => assignPort(activePort, null)}>{t("eda.manual.remove")}</button>
+        </div> : null}
+        */}
         {/* AI-REMOVED 2026-11-21: Reason: 固定参照不提供拖边。Trigger: 用户改为移动设备调整净距。
             Evidence: 本轮交互要求。Replacement: 共享选择与移动。Risk: Low。Human Review: Required
             Original code:

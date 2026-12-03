@@ -4,7 +4,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act } from "react";
 // AI-REMOVED 2026-11-21: Reason: 四向摘要已移除。Trigger: REQ-051。Evidence: 双轴摘要。Replacement: None。Risk: Low。Human Review: Required
 // import { BlueprintPlannerSummary } from "@/app/shell/blueprint-planner-summary";
-import { BlueprintPlannerBoundary } from "@/app/shell/blueprint-planner-boundary";
+// AI-REMOVED 2026-12-02: 独立边界步骤由统一画布替代。Trigger: ST3-RQ-015。
+// Evidence: 下方测试仅挂载画布的逐口 DOM。Replacement: BlueprintPlannerBoundaryPorts。Risk: Low。Human Review: Required
+// Original code: import { BlueprintPlannerBoundary } from "@/app/shell/blueprint-planner-boundary";
+import { BlueprintPlannerBoundaryPorts } from "@/app/shell/blueprint-planner-boundary";
 import { BlueprintPlannerManualOptions } from "@/app/shell/blueprint-planner-manual";
 import { createBlueprintPlannerHost } from "@/blueprint-planner/blueprint-planner-host";
 import type { BlueprintPlannerRequest } from "@/domain/blueprint-planner";
@@ -253,79 +256,154 @@ it("双轴选项、参考线和历史恢复不改变已摆设备", async () => {
 // });
 //
 
-it.each(["straight", "corner", "u-shaped"] as const)("%s每口下拉唯一写入，四向只读图不改变分配或设备", async shape => {
+it.each(["straight", "corner", "u-shaped"] as const)("%s逐口选择可分配和解除，选中仓库口不改变任务", async shape => {
   const { app, workspace } = createAppTestWorkspace();
   const planner = createBlueprintPlannerHost(workspace, { storage: null });
   const c = app.blueprintPlannerDialog;
-  await c.open((separator.request as BlueprintPlannerRequest).plan); c.updateOptions({ warehouseBus: shape });
+  await c.open((separator.request as BlueprintPlannerRequest).plan);
+  c.updateOptions({ warehouseBus: shape });
   c.manual.setEnabled(true); c.manual.setOrientation("fixed"); await c.manual.prepare(c.getRequest());
-  c.manual.place(c.manual.preparation.nodes.find(n => n.purpose === "production")!, { x: 8, y: 8 });
+  c.manual.place(c.manual.preparation.nodes.find(node => node.purpose === "production")!, { x: 8, y: 8 });
   const pose = JSON.stringify(c.manual.layout!.placements);
-  const view = await mountTestComponent(<BlueprintPlannerBoundary appHost={app} request={c.getRequest()} disabled={false} />);
+  let selectedId: string | undefined;
+  const view = await mountTestComponent(<BlueprintPlannerBoundaryPorts appHost={app} shape={shape} disabled={false}
+    onSelectPort={node => { selectedId = node.id; }} />);
   try {
-    await expect.poll(() => c.manual.loading).toBe(false);
-    const graph = view.container.querySelector('[data-shape]')!;
-    expect(view.container.querySelector("canvas")).toBeNull();
-    // AI-REMOVED 2026-11-21: Reason: 新增独立存取线选边控件。Trigger: REQ-051。
-    // Evidence: 图外控件选择物理边，图内仍只读。Replacement: 下方控件数断言。Risk: Low。Human Review: Required
-    // Original code:
-    // expect(view.container.querySelectorAll('[role="radiogroup"]')).toHaveLength(0);
-    expect(view.container.querySelectorAll('[role="radiogroup"]')).toHaveLength(shape === "corner" ? 2 : 1);
-    expect(graph.querySelector('button,select,input,[data-boundary-hit]')).toBeNull();
     const sides = shape === "straight" ? ["base"] : shape === "corner" ? ["base", "left"] : ["base", "left", "right"];
-    for (const side of sides) expect(graph.querySelector(`[data-boundary-side="${side}"]`)?.getAttribute("data-edge")).toBe(String({ base: 2, left: 3, right: 1 }[side as "base" | "left" | "right"]));
-    const select = view.container.querySelector<HTMLSelectElement>('[data-port-select]')!;
+    const select = view.container.querySelector<HTMLSelectElement>("[data-port-select]")!;
     const id = select.dataset.portSelect!;
-    expect([...select.options].map(o => o.value)).toEqual(["auto", ...sides]);
-    expect(view.container.querySelectorAll('select')).toHaveLength(c.manual.preparation.nodes.filter(n => isPlannerManualBoundaryDevice(workspace.registry.queries.findEntityDefinition(n.definitionId)!)).length);
+    expect([...select.options].map(option => option.value)).toEqual(["auto", ...sides]);
     for (const side of sides) {
-      await changeTestValue(select, side); await expect.poll(() => c.manual.loading).toBe(false);
-      expect(c.manual.layout!.boundary.assignments).toHaveLength(1);
-      expect(graph.querySelector(`[data-port-side="${side}"] [data-port-id="${id}"]`)).not.toBeNull();
+      await changeTestValue(select, side);
+      expect(c.manual.layout!.boundary.assignments.map(assignment => [assignment.referenceNode.id, assignment.side]))
+        .toEqual([[id, side]]);
       expect(c.manual.layout!.boundary.rotation).toBe(0);
     }
-    await clickTestElement(view.container.querySelector<HTMLInputElement>('[data-bus-role="base"] input[value="top"]')!);
-    await expect.poll(() => c.manual.loading).toBe(false);
-    expect(graph.querySelector('[data-boundary-side="base"]')?.getAttribute("data-edge")).toBe("0");
+    await act(async () => c.manual.setBusEdge("base", "top"));
     expect(select.querySelector('option[value="base"]')?.textContent).toBe("顶边");
     expect(c.manual.layout!.boundary.assignments[0]!.side).toBe(sides.at(-1));
-    const icon = graph.querySelector(`[data-port-id="${id}"]`)!;
-    expect(icon.tagName).toBe("SPAN"); expect(icon.getAttribute("data-icon-kind")).toBe("item");
-    expect(icon.querySelector('img')?.getAttribute("src")).toContain("item-icons/");
-    const before = JSON.stringify(c.getRequest());
-    await act(async () => { icon.dispatchEvent(new MouseEvent("click", { bubbles: true })); graph.querySelector('path')!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
-    expect(JSON.stringify(c.getRequest())).toBe(before);
-    await changeTestValue(select, "auto"); await expect.poll(() => c.manual.loading).toBe(false);
+    const button = view.container.querySelector<HTMLButtonElement>(`[data-port-id="${id}"]`)!;
+    expect(button.querySelector("img")?.getAttribute("src")).toContain("item-icons/");
+    const before = c.getRequest();
+    await act(async () => button.click());
+    expect(selectedId).toBe(id);
+    expect(c.getRequest()).toEqual(before);
+    await changeTestValue(select, "auto");
     expect(c.manual.layout!.boundary.assignments).toHaveLength(0);
-    expect(graph.querySelector('[data-port-id]')).toBeNull();
+    expect(button.isConnected).toBe(true);
     expect(JSON.stringify(c.manual.layout!.placements)).toBe(pose);
   } finally { await view.unmount(); planner.dispose(); app.dispose(); }
 });
 
-it("同物料两实例下拉独立写入并保留无物料设备fallback", async () => {
-  const { app, workspace } = createAppTestWorkspace(); const planner = createBlueprintPlannerHost(workspace, { storage: null });
-  const c = app.blueprintPlannerDialog; await c.open((separator.request as BlueprintPlannerRequest).plan); c.updateOptions({ warehouseBus: "u-shaped" });
+it("同物料两实例分别改边和解除，不列出未携带物品的历史节点", async () => {
+  const { app, workspace } = createAppTestWorkspace();
+  const planner = createBlueprintPlannerHost(workspace, { storage: null });
+  const c = app.blueprintPlannerDialog;
+  await c.open((separator.request as BlueprintPlannerRequest).plan);
+  c.updateOptions({ warehouseBus: "u-shaped" });
   c.manual.setEnabled(true); c.manual.setBoundaryRotation(90); await c.manual.prepare(c.getRequest());
-  const current = c.manual.layout!, first = c.manual.preparation.nodes.find(n => isPlannerManualBoundaryDevice(workspace.registry.queries.findEntityDefinition(n.definitionId)!))!;
+  const current = c.manual.layout!;
+  const first = c.manual.preparation.nodes.find(node => node.definitionId === "unloader_1")!;
   // 静态真实节点组件fixture仅验证实例呈现，不声称算法生成。
-  const second = { ...first, id: first.id + ":same-item-instance" }, fallback = { ...first, id: first.id + ":no-flow", inputs: [], outputs: [] };
+  const second = { ...first, id: first.id + ":same-item-instance" };
+  const fallback = { ...first, id: first.id + ":no-flow", inputs: [], outputs: [] };
   c.manual.load({ ...current, preparation: { ...current.preparation, nodes: [first, second, fallback] } });
-  const view = await mountTestComponent(<BlueprintPlannerBoundary appHost={app} request={c.getRequest()} disabled={false} />);
+  const view = await mountTestComponent(<BlueprintPlannerBoundaryPorts appHost={app} shape="u-shaped" disabled={false}
+    onSelectPort={() => undefined} />);
   try {
-    await expect.poll(() => c.manual.loading).toBe(false);
     const select = (id: string) => view.container.querySelector<HTMLSelectElement>(`[data-port-select="${id}"]`)!;
-    const set = async (id: string, side: string) => { await changeTestValue(select(id), side); await expect.poll(() => c.manual.loading).toBe(false); };
     expect(select(first.id).getAttribute("aria-label")).not.toBe(select(second.id).getAttribute("aria-label"));
-    await set(first.id, "base"); await set(second.id, "left"); await set(fallback.id, "right");
-    const icon = (id: string) => view.container.querySelector(`[data-port-side] [data-port-id="${id}"]`)!;
-    expect(icon(first.id).querySelector('img')!.src).toBe(icon(second.id).querySelector('img')!.src);
-    expect(icon(fallback.id).getAttribute("data-icon-kind")).toBe("entity");
-    expect(icon(fallback.id).querySelector('img')!.src).toContain("device-icons/");
-    await set(first.id, "auto");
-    expect(c.manual.layout!.boundary.assignments.map(a => a.referenceNode.id)).toEqual([second.id, fallback.id]);
+    expect(select(fallback.id)).toBeNull();
+    await changeTestValue(select(first.id), "base");
+    await changeTestValue(select(second.id), "left");
+    expect(c.manual.layout!.boundary.assignments.map(assignment => [assignment.referenceNode.id, assignment.side]))
+      .toEqual([[first.id, "base"], [second.id, "left"]]);
+    const icon = (id: string) => view.container.querySelector<HTMLImageElement>(`[data-port-id="${id}"] img`)!;
+    expect(icon(first.id).src).toBe(icon(second.id).src);
+    await changeTestValue(select(first.id), "auto");
+    expect(c.manual.layout!.boundary.assignments.map(assignment => assignment.referenceNode.id)).toEqual([second.id]);
     expect(c.manual.layout!.boundary.rotation).toBe(90);
   } finally { await view.unmount(); planner.dispose(); app.dispose(); }
 });
+
+// AI-REMOVED 2026-12-02:
+// Reason: 独立阶段只读示意图退役，列表只显示携带物品的仓库口。
+// Trigger: ST3-RQ-015。Evidence: BlueprintPlannerBoundaryPorts 由画布设备侧栏挂载。
+// Replacement: 上方逐口实际 DOM 交互，画布手势另测。Risk: Low。Human Review: Required
+// Original code:
+// it.each(["straight", "corner", "u-shaped"] as const)("%s每口下拉唯一写入，四向只读图不改变分配或设备", async shape => {
+//   const { app, workspace } = createAppTestWorkspace();
+//   const planner = createBlueprintPlannerHost(workspace, { storage: null });
+//   const c = app.blueprintPlannerDialog;
+//   await c.open((separator.request as BlueprintPlannerRequest).plan); c.updateOptions({ warehouseBus: shape });
+//   c.manual.setEnabled(true); c.manual.setOrientation("fixed"); await c.manual.prepare(c.getRequest());
+//   c.manual.place(c.manual.preparation.nodes.find(n => n.purpose === "production")!, { x: 8, y: 8 });
+//   const pose = JSON.stringify(c.manual.layout!.placements);
+//   const view = await mountTestComponent(<BlueprintPlannerBoundary appHost={app} request={c.getRequest()} disabled={false} />);
+//   try {
+//     await expect.poll(() => c.manual.loading).toBe(false);
+//     const graph = view.container.querySelector('[data-shape]')!;
+//     expect(view.container.querySelector("canvas")).toBeNull();
+//     // AI-REMOVED 2026-11-21: Reason: 新增独立存取线选边控件。Trigger: REQ-051。
+//     // Evidence: 图外控件选择物理边，图内仍只读。Replacement: 下方控件数断言。Risk: Low。Human Review: Required
+//     // Original code:
+//     // expect(view.container.querySelectorAll('[role="radiogroup"]')).toHaveLength(0);
+//     expect(view.container.querySelectorAll('[role="radiogroup"]')).toHaveLength(shape === "corner" ? 2 : 1);
+//     expect(graph.querySelector('button,select,input,[data-boundary-hit]')).toBeNull();
+//     const sides = shape === "straight" ? ["base"] : shape === "corner" ? ["base", "left"] : ["base", "left", "right"];
+//     for (const side of sides) expect(graph.querySelector(`[data-boundary-side="${side}"]`)?.getAttribute("data-edge")).toBe(String({ base: 2, left: 3, right: 1 }[side as "base" | "left" | "right"]));
+//     const select = view.container.querySelector<HTMLSelectElement>('[data-port-select]')!;
+//     const id = select.dataset.portSelect!;
+//     expect([...select.options].map(o => o.value)).toEqual(["auto", ...sides]);
+//     expect(view.container.querySelectorAll('select')).toHaveLength(c.manual.preparation.nodes.filter(n => isPlannerManualBoundaryDevice(workspace.registry.queries.findEntityDefinition(n.definitionId)!)).length);
+//     for (const side of sides) {
+//       await changeTestValue(select, side); await expect.poll(() => c.manual.loading).toBe(false);
+//       expect(c.manual.layout!.boundary.assignments).toHaveLength(1);
+//       expect(graph.querySelector(`[data-port-side="${side}"] [data-port-id="${id}"]`)).not.toBeNull();
+//       expect(c.manual.layout!.boundary.rotation).toBe(0);
+//     }
+//     await clickTestElement(view.container.querySelector<HTMLInputElement>('[data-bus-role="base"] input[value="top"]')!);
+//     await expect.poll(() => c.manual.loading).toBe(false);
+//     expect(graph.querySelector('[data-boundary-side="base"]')?.getAttribute("data-edge")).toBe("0");
+//     expect(select.querySelector('option[value="base"]')?.textContent).toBe("顶边");
+//     expect(c.manual.layout!.boundary.assignments[0]!.side).toBe(sides.at(-1));
+//     const icon = graph.querySelector(`[data-port-id="${id}"]`)!;
+//     expect(icon.tagName).toBe("SPAN"); expect(icon.getAttribute("data-icon-kind")).toBe("item");
+//     expect(icon.querySelector('img')?.getAttribute("src")).toContain("item-icons/");
+//     const before = JSON.stringify(c.getRequest());
+//     await act(async () => { icon.dispatchEvent(new MouseEvent("click", { bubbles: true })); graph.querySelector('path')!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+//     expect(JSON.stringify(c.getRequest())).toBe(before);
+//     await changeTestValue(select, "auto"); await expect.poll(() => c.manual.loading).toBe(false);
+//     expect(c.manual.layout!.boundary.assignments).toHaveLength(0);
+//     expect(graph.querySelector('[data-port-id]')).toBeNull();
+//     expect(JSON.stringify(c.manual.layout!.placements)).toBe(pose);
+//   } finally { await view.unmount(); planner.dispose(); app.dispose(); }
+// });
+//
+// it("同物料两实例下拉独立写入并保留无物料设备fallback", async () => {
+//   const { app, workspace } = createAppTestWorkspace(); const planner = createBlueprintPlannerHost(workspace, { storage: null });
+//   const c = app.blueprintPlannerDialog; await c.open((separator.request as BlueprintPlannerRequest).plan); c.updateOptions({ warehouseBus: "u-shaped" });
+//   c.manual.setEnabled(true); c.manual.setBoundaryRotation(90); await c.manual.prepare(c.getRequest());
+//   const current = c.manual.layout!, first = c.manual.preparation.nodes.find(n => isPlannerManualBoundaryDevice(workspace.registry.queries.findEntityDefinition(n.definitionId)!))!;
+//   // 静态真实节点组件fixture仅验证实例呈现，不声称算法生成。
+//   const second = { ...first, id: first.id + ":same-item-instance" }, fallback = { ...first, id: first.id + ":no-flow", inputs: [], outputs: [] };
+//   c.manual.load({ ...current, preparation: { ...current.preparation, nodes: [first, second, fallback] } });
+//   const view = await mountTestComponent(<BlueprintPlannerBoundary appHost={app} request={c.getRequest()} disabled={false} />);
+//   try {
+//     await expect.poll(() => c.manual.loading).toBe(false);
+//     const select = (id: string) => view.container.querySelector<HTMLSelectElement>(`[data-port-select="${id}"]`)!;
+//     const set = async (id: string, side: string) => { await changeTestValue(select(id), side); await expect.poll(() => c.manual.loading).toBe(false); };
+//     expect(select(first.id).getAttribute("aria-label")).not.toBe(select(second.id).getAttribute("aria-label"));
+//     await set(first.id, "base"); await set(second.id, "left"); await set(fallback.id, "right");
+//     const icon = (id: string) => view.container.querySelector(`[data-port-side] [data-port-id="${id}"]`)!;
+//     expect(icon(first.id).querySelector('img')!.src).toBe(icon(second.id).querySelector('img')!.src);
+//     expect(icon(fallback.id).getAttribute("data-icon-kind")).toBe("entity");
+//     expect(icon(fallback.id).querySelector('img')!.src).toContain("device-icons/");
+//     await set(first.id, "auto");
+//     expect(c.manual.layout!.boundary.assignments.map(a => a.referenceNode.id)).toEqual([second.id, fallback.id]);
+//     expect(c.manual.layout!.boundary.rotation).toBe(90);
+//   } finally { await view.unmount(); planner.dispose(); app.dispose(); }
+// });
 
 it("历史同ID不同物料职责引用不能冒充当前口，失效提示可独立删除", async () => {
   const { app, workspace } = createAppTestWorkspace();
@@ -338,11 +416,14 @@ it("历史同ID不同物料职责引用不能冒充当前口，失效提示可�
   c.manual.load({ ...current, boundary: { ...current.boundary, assignments: [{ side: "base", referenceNode: {
     ...node, inputs: [], outputs: [{ itemId: "item_carbon_mtl", perMinute: 987 }],
   } }] } });
-  const view = await mountTestComponent(<BlueprintPlannerBoundary appHost={app} request={c.getRequest()} disabled={false} />);
+  const view = await mountTestComponent(<BlueprintPlannerBoundaryPorts appHost={app} shape="straight" disabled={false} onSelectPort={() => undefined} />);
   try {
     await expect.poll(() => c.manual.loading).toBe(false);
-    expect(view.container.querySelector('[data-port-side="base"] [data-port-id]')).toBeNull();
-    expect(view.container.querySelector(`[data-port-id="${node.id}"]`)?.getAttribute("aria-label")).toContain("未分配");
+    // AI-REMOVED 2026-12-02: 图标无独立已分配区。Trigger: ST3-RQ-015；Evidence: 侧栏原生下拉直接表示自动。
+    // Replacement: 下方当前实例下拉的值。Risk: Low。Human Review: Required。Original code:
+    // expect(view.container.querySelector('[data-port-side="base"] [data-port-id]')).toBeNull();
+    // expect(view.container.querySelector(`[data-port-id="${node.id}"]`)?.getAttribute("aria-label")).toContain("未分配");
+    expect(view.container.querySelector<HTMLSelectElement>(`[data-port-select="${node.id}"]`)?.value).toBe("auto");
     expect(view.container.querySelector('[role="alert"]')).not.toBeNull();
     await clickTestElement(buttonWithText(view.container, "移除"));
     expect(c.manual.layout!.boundary.assignments).toHaveLength(0);
@@ -355,7 +436,7 @@ it("历史U形右侧关联在直线形下显式保留为不可用，下拉自动
   c.updateOptions({ warehouseBus: "straight" }); c.manual.setEnabled(true); await c.manual.prepare(c.getRequest());
   const current = c.manual.layout!, node = c.manual.preparation.nodes.find(n => isPlannerManualBoundaryDevice(workspace.registry.queries.findEntityDefinition(n.definitionId)!))!;
   c.manual.load({ ...current, boundary: { ...current.boundary, assignments: [{ referenceNode: node, side: "right" }] } });
-  const view = await mountTestComponent(<BlueprintPlannerBoundary appHost={app} request={c.getRequest()} disabled={false} />);
+  const view = await mountTestComponent(<BlueprintPlannerBoundaryPorts appHost={app} shape="straight" disabled={false} onSelectPort={() => undefined} />);
   try {
     await expect.poll(() => c.manual.loading).toBe(false);
     const select = view.container.querySelector<HTMLSelectElement>(`[data-port-select="${node.id}"]`)!;

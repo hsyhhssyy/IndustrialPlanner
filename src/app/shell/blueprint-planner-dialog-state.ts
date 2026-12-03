@@ -5,7 +5,11 @@ import type { SceneSessionFactories } from "@/domain/document/scene-session";
 import { DEFAULT_BLUEPRINT_OPTIMIZATIONS, hasPlannerStarted, isBlueprintRecognitionRequest, normalizePlannerTaskTitle } from "@/shared/planner-task";
 import { makeAutoObservable, observable, runInAction, toJS } from "mobx";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
-import { collectPlannerItemBoundaries, normalizePlannerProductionInput, PlannerItemRules, projectPlannerItemPolicies } from "@/shared/planner-item-policy";
+// AI-REMOVED 2026-12-02: PlannerItemRules 在组件中报告满边供料冲突。Trigger: ST3-RQ-015。
+// Evidence: 保留用户选定满边模式。Replacement: blueprint-planner-dialog 的 invalidWarehouseSupply。
+// Risk: Low。Human Review: Required。Original code:
+// import { collectPlannerItemBoundaries, normalizePlannerProductionInput, PlannerItemRules, projectPlannerItemPolicies } from "@/shared/planner-item-policy";
+import { collectPlannerItemBoundaries, normalizePlannerProductionInput, projectPlannerItemPolicies } from "@/shared/planner-item-policy";
 import { PlannerSupplyRules } from "@/shared/planner-supply";
 import type { BlueprintPlannerBlueprintBoundary, BlueprintPlannerContract, BlueprintPlannerItemPolicy, BlueprintPlannerOptions, BlueprintPlannerProductionPlan, BlueprintPlannerRequest, BlueprintPlannerSupplyPolicy, BlueprintPlannerTaskRequest } from "@/domain/blueprint-planner";
 // AI-REMOVED 2026-10-14:
@@ -419,11 +423,11 @@ export class BlueprintPlannerDialogController {
     if (!this.blueprintRequest && !this.blueprintDraft) this.options = normalizePlannerProductionDimensionOptions(this.options);
     // AI-CORRECTION 2026-11-21：双轴精确值变化统一更新定位参照，保留设备坐标。
     this.manual.reconcileAxisDimensions(previousDimensions);
-    if (previousBus !== this.options.warehouseBus) this.manual.reconcileBusEdges();
+    if (previousBus !== this.options.warehouseBus) this.manual.reconcileBusEdges(previousBus);
     if (changed.some(key => !["evaluationsPerRound", "concurrency", "gpu", "stopAreaBelow"].includes(key))) {
       const productionChanged = changed.some(key => ["plantStartup", "converterStartup", "itemPolicies", "solidSupply", "fluidSupply", "solidOutput", "byproducts"].includes(key));
       if (productionChanged) this.reconcileFollowingSettings();
-      this.wizard.draft.invalidateFrom(productionChanged ? "layout" : "boundary");
+      this.wizard.draft.invalidateFrom(productionChanged || !this.manual.layout?.enabled ? "layout" : "manual");
     }
     this.persistProductionInput();
     // AI-CORRECTION 2026-10-29：未启动时写入当前任务；首次启动后计算设置仍在下一轮开始时提交。
@@ -535,11 +539,14 @@ getRequest(): BlueprintPlannerRequest {
       this.options = { ...this.options, itemPolicies: policies };
       this.wizard.draft.noteReset("eda.itemLogistics");
     }
-    const rules = new PlannerItemRules(this.registry, this.options);
-    if (rows.some(row => row.supply && rules.requiresWarehouseSupply(row.itemId))) {
-      this.options = { ...this.options, warehousePortPlacement: createDefaultPlannerOptions().warehousePortPlacement };
-      this.wizard.draft.noteReset("eda.warehousePortPlacement");
-    }
+    // AI-REMOVED 2026-12-02: 物品方式变化后保留显式满边选择，用户可按提示纠正供料。
+    // Trigger: ST3-RQ-015 满边要求全部外供固体通过仓库。Evidence: Dialog 验证所有外供行。
+    // Replacement: invalidWarehouseSupply。Risk: Low。Human Review: Required。Original code:
+    // const rules = new PlannerItemRules(this.registry, this.options);
+    // if (rows.some(row => row.supply && rules.requiresWarehouseSupply(row.itemId))) {
+    //   this.options = { ...this.options, warehousePortPlacement: createDefaultPlannerOptions().warehousePortPlacement };
+    //   this.wizard.draft.noteReset("eda.warehousePortPlacement");
+    // }
     const supplyPolicies = this.plan.supplyPolicies?.filter(policy => view.rows.some(row => row.itemId === policy.itemId && !row.inherited));
     if (JSON.stringify(supplyPolicies) !== JSON.stringify(this.plan.supplyPolicies)) {
       this.plan = { ...this.plan, supplyPolicies };
