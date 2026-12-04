@@ -1,3 +1,5 @@
+import { reactorProductionIndexForLayout } from "./reactor-production";
+import { createManualProductionNetwork } from "./manual-layout";
 import { hasPlannerAxisConstraints, matchesPlannerDimensionConstraint, resolvePlannerDimensionConstraint } from "@/shared/planner-dimension-limits";
 import { normalizePlannerTaskEngineKinds } from "@/shared/planner-task-memory";
 import { normalizePlannerProductionDimensionOptions } from "@/shared/planner-production-dimensions";
@@ -13,7 +15,7 @@ import { withBlueprintConverterStartup } from "./blueprint-startup";
 import { assertBlueprintRecognition, assertBlueprintSteadyState } from "./blueprint-analysis";
 import { blueprintRecognitionScene } from "./blueprint-scene";
 import { identifyBlueprintNetwork, reconstructVerifiedPlannerSeed } from "./blueprint-network";
-import { assertPlannerWarehousePorts, assertPlannerCandidateBounds, meetsOperatingLimits, meetsProductionTargets, plannerOutputPerMinute } from "./verification";
+import { assertPlannerWarehousePorts, assertPlannerCandidateBounds, meetsOperatingLimits, meetsProductionTargets, meetsReactorProduction, hasReactorProductionCompletionEvidence, plannerOutputPerMinute, reactorProductionObservationSeconds } from "./verification";
 import type { BlueprintPlannerRequest, BlueprintPlannerTaskFile } from "@/domain/blueprint-planner";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import type { GridRotation } from "@/domain/shared/grid";
@@ -339,7 +341,10 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
   const hasV39Checkpoint = value.algorithmVersion === "hierarchical-module-routing-39-deterministic-branches";
   const hasV40Checkpoint = value.algorithmVersion === "hierarchical-module-routing-40-unified-placement";
   const hasV41Checkpoint = value.algorithmVersion === "hierarchical-module-routing-41-port-reassignment";
-  const hasCompatibleDelivery = hasV39Checkpoint || hasV40Checkpoint || hasV41Checkpoint;
+  const hasV42Checkpoint = value.algorithmVersion === "hierarchical-module-routing-42-outline-placement";
+  const hasV43Checkpoint = value.algorithmVersion === "hierarchical-module-routing-43-reactor-production";
+  // Original code: const hasCompatibleDelivery = hasV39Checkpoint || hasV40Checkpoint || hasV41Checkpoint || hasV42Checkpoint;
+  const hasCompatibleDelivery = hasV39Checkpoint || hasV40Checkpoint || hasV41Checkpoint || hasV42Checkpoint || hasV43Checkpoint;
   const original = previous?.best?.candidate;
   const retained = original ? { report: previous!.best!.report, candidate: hasCompatibleDelivery ? original : {
     outlineOrigin: original.outlineOrigin, execution: original.execution,
@@ -350,6 +355,18 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
   const normalized = migrateTaskBlueprintSchemas(changed
     ? { ...value, checkpoint: { best: retained, savedBlueprintId: previous?.savedBlueprintId ?? null } } : value);
   if (!changed) {
+    const point = normalized.checkpoint as PlannerCheckpoint | undefined;
+    const previousBest = point?.best;
+    if (point && previousBest && !hasReactorProductionCompletionEvidence(previousBest.candidate, previousBest.report)) {
+      if (!verify) throw new Error("反应池成果需要重新仿真核对通道完工，请通过规划器恢复。");
+      const candidate = previousBest.candidate;
+      assertPlannerCandidateBounds(registry, candidate);
+      const execution = { ...candidate.execution, collectAnalysis: true,
+        observationSeconds: reactorProductionObservationSeconds(candidate.seed!.network.nodes) };
+      const report = await verify(execution);
+      if (report.status !== "completed") throw new Error("反应池通道完工验收未完成，原始任务已保留。");
+      point.best = { candidate: { ...candidate, execution }, report };
+    }
     const file = parsePlannerTaskFile(normalized, registry);
     if (!file.request.blueprintSource || !verify) return file;
     const source = file.request.blueprintSource;
@@ -372,7 +389,8 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
       const measured = await verify(request);
       assertBlueprintRecognition(registry, { ...source, blueprint: request.blueprint }, measured);
       assertBlueprintSteadyState(registry, measured, request.probes);
-      if (!meetsProductionTargets(file.request, measured) || !meetsOperatingLimits(best.candidate.supplyAudit, measured)) {
+      if (!meetsProductionTargets(file.request, measured) || !meetsOperatingLimits(best.candidate.supplyAudit, measured)
+        || !meetsReactorProduction(registry, best.candidate, measured)) {
         throw new Error("恢复的最优蓝图未通过原产率及循环供料验收。");
       }
     }
@@ -403,8 +421,13 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
         shards: legacyParallel.shards.map(shard => ({ index: shard.index, nextVariant: shard.nextVariant,
           attempts: shard.attempts, evaluations: shard.evaluations, validatedCandidates: shard.validatedCandidates,
           // v40 的逐外框统计含旧组合目录的输出策略。保留分片实绩总数，外框统计从新目录起算。
-          shapeVisits: hasV40Checkpoint ? {} : shard.shapeVisits,
-          shapeEvaluations: hasV40Checkpoint ? undefined : shard.shapeEvaluations, portfolio: { pools: [] }, pendingCandidate: null })),
+          // v42 的尺寸覆盖未检查任何新分组。
+          // AI-CORRECTION 2026-12-04：v43 的覆盖未验证新放开的预摆分组。
+          // Original code:
+          // shapeVisits: hasV40Checkpoint || hasV42Checkpoint ? {} : shard.shapeVisits,
+          // shapeEvaluations: hasV40Checkpoint || hasV42Checkpoint ? undefined : shard.shapeEvaluations, portfolio: { pools: [] }, pendingCandidate: null })),
+          shapeVisits: hasV40Checkpoint || hasV42Checkpoint || hasV43Checkpoint ? {} : shard.shapeVisits,
+          shapeEvaluations: hasV40Checkpoint || hasV42Checkpoint || hasV43Checkpoint ? undefined : shard.shapeEvaluations, portfolio: { pools: [] }, pendingCandidate: null })),
       },
     } : {}),
     failureSummary: migratePlannerFailureSummary(previous?.failureSummary, value.algorithmVersion,
@@ -450,6 +473,11 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
             ? { ...seedRequest, manualLayout: { ...manual, boundary: { ...manual.boundary, busEdges: undefined } } } : undefined;
           seed = { ...seed, requestKey: legacyRequest && seed.requestKey === plannerRequestKey(legacyRequest) ? requestKey : seed.requestKey,
             network: { ...seed.network, manualTransform: hasGroup ? seed.network.manualTransform : undefined } };
+          if (hasV43Checkpoint && seed.network.reactorProductionLayout) {
+            const base = createManualProductionNetwork(registry, seedRequest);
+            const reactorProductionIndex = reactorProductionIndexForLayout(registry, base, seed.network.reactorProductionLayout);
+            seed = { ...seed, unitKey: undefined, groupPoseVisit: undefined, network: { ...seed.network, reactorProductionIndex } };
+          }
           if (hasV40Checkpoint || hasV41Checkpoint) {
             // 从交付网表恢复人工实例和拓扑证据，旧路线及局部搜索游标不参与重验或启动。
             const { requestKey, network, wires, width, height } = seed;
@@ -459,7 +487,10 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
             restorePlannerSeed(registry, seedRequest, seed);
           }
         }
-        const current = { ...settled, manualTransform: hasGroup ? settled.manualTransform : undefined, seed };
+        // Original code: const current = { ...settled, manualTransform: hasGroup ? settled.manualTransform : undefined, seed };
+        const execution = hasV43Checkpoint && seed?.network.reactorProductionLayout ? { ...settled.execution, collectAnalysis: true,
+          observationSeconds: reactorProductionObservationSeconds(seed.network.nodes) } : settled.execution;
+        const current = { ...settled, execution, manualTransform: hasGroup ? settled.manualTransform : undefined, seed };
         assertPlannerCandidateBounds(registry, current);
         assertPlannerWarehousePorts(registry, file.request, current);
         candidate = current;
@@ -484,7 +515,8 @@ export async function restorePlannerTaskFile(value: BlueprintPlannerTaskFile, re
       assertPlannerCandidateBounds(registry, candidate);
       const report = await verify(candidate.execution);
       if (report.status !== "completed") throw new Error("最优蓝图验收未完成，原始任务已保留。");
-      if (meetsProductionTargets(file.request, report) && meetsOperatingLimits(candidate.supplyAudit, report)) {
+      if (meetsProductionTargets(file.request, report) && meetsOperatingLimits(candidate.supplyAudit, report)
+        && meetsReactorProduction(registry, candidate, report)) {
         assertPlannerWarehousePorts(registry, file.request, candidate);
         if (file.request.blueprintSource) {
           assertBlueprintRecognition(registry, { ...file.request.blueprintSource, blueprint: candidate.execution.blueprint }, report);

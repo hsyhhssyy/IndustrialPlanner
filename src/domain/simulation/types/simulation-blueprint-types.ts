@@ -91,7 +91,9 @@ export interface SimulationBlueprintAnalysis {
   readonly connections: readonly { sourcePortId: string; targetPortId: string }[];
   readonly channels: readonly { entityId: string; channelId: string; consumption: boolean;
     inputNodeIds: readonly string[]; outputNodeIds: readonly string[];
-    configuredRecipeId: string | null; manual: boolean; observedRecipeIds: readonly string[] }[];
+    configuredRecipeId: string | null; manual: boolean; observedRecipeIds: readonly string[];
+    /** Dense 在正式观察期实际提交的批次，按配方及四个观察窗口计数。缺省表示未采集。 */
+    readonly completedCyclesByRecipe?: Readonly<Record<string, readonly number[]>> }[];
   /** 正式观察期同一真实 tick 的全部通道配方；忽略通道顺序，保留重复数量与空组合。 */
   readonly recipeCombinations: readonly { entityId: string; recipeIds: readonly string[];
     windowSampleCounts: readonly number[] }[];

@@ -24,4 +24,5 @@ export interface BlueprintExecutionEngineOptions {
   readonly topology: CompiledSimulationTopology;
   readonly powerMode: "real" | "infinite";
   readonly initialSlots: readonly SimulationRuntimeSlotPatch[];
+  readonly onRecipeCompleted?: (tick: number, deviceId: string, channelId: string, recipeId: string) => void;
 }

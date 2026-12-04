@@ -28,6 +28,7 @@ import {
   readBlueprintRecord,
   saveBlueprintDocument,
 } from "@/shared/storage/blueprint-storage";
+import { bindOrangeCloudData, orangeCloudAssetKey, type OrangeCloudAsset, type OrangeCloudView } from "@/shared/storage/orange-cloud-data";
 import { registerOrangeBusinessAccess } from "@/shared/storage/orange-cloud-business-access";
 import { readLastBlueprintFolder, rememberBlueprintFolder } from "@/shared/storage/orange-cloud-blueprints";
 import { EXPERIMENT_SETTINGS_KEY, ORANGE_CLOUD_MODE_KEY } from "@/shared/storage/orange-cloud-settings";
@@ -1077,11 +1078,23 @@ describe("Left dock panel switching", () => {
       refreshToken: null, expiresAt: Date.now() + 600_000,
     }));
 
-    const reads: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
-    const unregister = registerOrangeBusinessAccess({
-      refresh: () => new Promise<void>((resolve, reject) => reads.push({ resolve, reject })),
-      save: () => Promise.resolve(),
+    const reads: Array<{ resolve: (view: OrangeCloudView) => void; reject: (error: Error) => void }> = [];
+    const read = vi.fn((_selection?: unknown) => new Promise<OrangeCloudView>((resolve, reject) => reads.push({ resolve, reject })));
+    const refresh = vi.fn(async () => {});
+    const unbind = bindOrangeCloudData({
+      read, write: vi.fn(), replaceConflict: vi.fn(), retry: vi.fn(), queueCanvas: vi.fn(), discard: vi.fn(),
+      pending: vi.fn(async () => []), status: vi.fn(), saveLocally: vi.fn(),
     });
+    const unregister = registerOrangeBusinessAccess({ refresh, refreshSelected: async () => remote(0), save: () => Promise.resolve() });
+    const remote = (count: number): OrangeCloudView => {
+      const first: OrangeCloudAsset = {collection: "world-documents", assetId: "valley4_protocol_core", revision: 1,
+        contentHash: "fixture-a", deletedAt: null, value: undefined,
+        baseSummary: {documentKey: "cloud-a", entityCount: count, updatedAt: "2026-12-01T00:00:00Z"}};
+      const second: OrangeCloudAsset = {...first, assetId: "wuling_protocol_core", contentHash: "fixture-b",
+        baseSummary: {documentKey: "cloud-b", entityCount: 13, updatedAt: "2026-12-01T00:00:00Z"}};
+      return {accountKey: "fixture", sessionId: "fixture-session", recordId: 1,
+        assets: Object.fromEntries([first, second].map(asset => [orangeCloudAssetKey(asset.collection, asset.assetId), asset]))};
+    };
     try {
       await act(async () => {
         root.render(<WorkbenchApp appHost={appHost} />);
@@ -1100,26 +1113,37 @@ describe("Left dock panel switching", () => {
       expect(reads).toHaveLength(1);
       expect(dialog()?.textContent).toContain("正在读取");
       expect(summary()).not.toMatch(/0 台设备|未编辑/);
-      await act(async () => reads[0]!.resolve());
-      expect(summary()).toContain("1 台设备");
+      await act(async () => reads[0]!.resolve(remote(7)));
+      expect(summary()).toContain("7 台设备");
 
       close();
       await open();
       expect(reads).toHaveLength(2);
       expect(dialog()?.textContent).toContain("正在读取");
-      expect(summary()).not.toMatch(/1 台设备|0 台设备|未编辑/);
+      expect(summary()).not.toMatch(/7 台设备|0 台设备|未编辑/);
       await act(async () => reads[1]!.reject(new Error("酸橙云暂时不可达")));
       expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("酸橙云暂时不可达");
-      expect(summary()).not.toMatch(/1 台设备|0 台设备|未编辑/);
+      expect(summary()).not.toMatch(/7 台设备|0 台设备|未编辑/);
 
       close();
       await open();
       expect(reads).toHaveLength(3);
-      await act(async () => reads[2]!.resolve());
+      await act(async () => reads[2]!.resolve(remote(9)));
       expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
-      expect(summary()).toContain("1 台设备");
+      expect(summary()).toContain("9 台设备");
+      expect(dialog()?.querySelector('[data-base-id="wuling_protocol_core"]')?.textContent).toContain("13 台设备");
+      expect(read.mock.calls).toHaveLength(3);
+      expect(read.mock.calls.every(args => args[0] === undefined)).toBe(true);
+      expect(refresh).not.toHaveBeenCalled();
+      await act(async () => {
+        const confirm = [...(dialog()?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === "确定");
+        confirm!.click();
+        await flushAsyncEffects();
+      });
+      expect(refresh).toHaveBeenCalledExactlyOnceWith(["world-documents"], "valley4_protocol_core");
     } finally {
       unregister();
+      unbind();
     }
   });
 

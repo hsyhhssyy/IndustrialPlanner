@@ -67,6 +67,7 @@ const initialPreferences: PlannerBranchRule = {
     { when: { source: "0" }, priority: 28 },
     { when: { packing: "0" }, priority: 5 },
     { when: { reduction: "0" }, priority: 3 },
+    { when: { reactorProduction: "1" }, priority: 8 },
     // 融合共享是整网默认入口；其他主维度仍按自己的取值轮转。
     { when: { partitionDepth: "0", conduit: "0" }, priority: 18 },
     { when: { partitionDepth: "1", conduit: "1" }, priority: 15 },

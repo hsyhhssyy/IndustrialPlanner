@@ -86,11 +86,34 @@ export async function executeFactorioDenseBlueprint(
         ),
       });
       topology.diagnostics.forEach(addDiagnostic);
-      if (request.collectAnalysis) analysis = new BlueprintAnalysisCollector(topology, registry);
+      // AI-CORRECTION 2026-12-03：Dense 记录真正提交的通道批次，Legacy 维持既有观察报告。
+      // AI-CORRECTION 2026-12-04：蓝图运行器已统一为 Factorio Dense。
+      // Original code: if (request.collectAnalysis) analysis = new BlueprintAnalysisCollector(topology, registry);
+      if (request.collectAnalysis) analysis = new BlueprintAnalysisCollector(topology, registry, true);
       if (topology.diagnostics.some((diagnostic) => diagnostic.severity === "error")) {
         status = "failed";
       } else if (!interrupted()) {
-        const options = { topology, powerMode: request.scene.powerMode, initialSlots: request.scene.initialSlots };
+        const onRecipeCompleted: BlueprintExecutionEngineOptions["onRecipeCompleted"] = analysis
+          ? (tick, deviceId, channelId, recipeId) => {
+            if (observationStartTick === null || tick <= observationStartTick) return;
+            const fraction = (tick - observationStartTick) / standardTickRate / request.observationSeconds;
+            analysis?.recordRecipeCompletion(deviceId, channelId, recipeId, fraction);
+          } : undefined;
+        // AI-CORRECTION 2026-12-03：非分析执行不注册配方提交观察者。
+        // Original code: const options = { topology, powerMode: request.scene.powerMode, initialSlots: request.scene.initialSlots };
+        const options = { topology, powerMode: request.scene.powerMode, initialSlots: request.scene.initialSlots,
+          ...(onRecipeCompleted && { onRecipeCompleted }) };
+// AI-REMOVED 2026-09-16:
+// Reason: 独立执行器不应通过引擎公共出口引入 Host 与浏览器客户端。
+// Trigger: Build 的 Worker 打包路径发现 simulation-worker → execute → Host → client → simulation-worker 循环。
+// Evidence: 原导入经过 dense/index、legacy/index，二者同时导出 Host。
+// Replacement: 调用方显式注入 createEngine；Worker 组合根直接引用引擎适配器。
+// Risk: Low
+// Human Review: Required
+// Original code:
+//         engine = engineKind === "dense-v2"
+//           ? createDenseBlueprintEngine(registry, options)
+//           : createLegacyBlueprintEngine(registry, options);
         engine = createEngine(options);
         const entityBySlot = resolveSlotEntities(topology);
         const inventorySlotIds = resolveInventorySlots(topology, new Set(request.blueprint.entityOrder), entityBySlot);

@@ -30,10 +30,18 @@ export interface BlueprintLibraryRecord extends BlueprintDocument {
   readonly updatedAt: string;
 }
 
+/** 云端目录与本地目录共用的预览入口，布局正文在选中时读取。 */
+export type BlueprintLibrarySummary = Pick<BlueprintLibraryRecord,
+  "blueprintId" | "parentFolderId" | "name" | "description" | "updatedAt">;
+
+export function hasBlueprintLayout(record: BlueprintLibrarySummary): record is BlueprintLibraryRecord {
+  return "entities" in record;
+}
+
 export interface BlueprintLibraryDirectoryListing {
   readonly parentFolderId: string | null;
   readonly folders: readonly BlueprintLibraryFolder[];
-  readonly blueprints: readonly BlueprintLibraryRecord[];
+  readonly blueprints: readonly BlueprintLibrarySummary[];
 }
 
 const BLUEPRINT_LIBRARY_DESCRIPTORS: Record<BlueprintLibraryKind, BlueprintLibraryDescriptor> = {

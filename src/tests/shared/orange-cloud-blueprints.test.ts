@@ -5,7 +5,7 @@ import {
   ORANGE_BLUEPRINT_ROOT, canDeleteBlueprintFolder, listBlueprintDirectory, openBlueprintRecord, createBlueprintFolder,
   readLastBlueprintFolder, rememberBlueprintFolder, saveLibraryBlueprint, type BlueprintSaveAttempt,
 } from "@/shared/storage/orange-cloud-blueprints";
-import { bindOrangeCloudData, checkOrangeCloudFallback, finishOrangeCloudLocalStep, orangeCloudAssetKey, type OrangeCloudAsset, type OrangeCloudDataPort, type OrangeCloudView, type OrangeCloudWrite } from "@/shared/storage/orange-cloud-data";
+import { bindOrangeCloudData, checkOrangeCloudFallback, finishOrangeCloudLocalStep, orangeCloudAssetKey, type OrangeCloudAsset, type OrangeCloudDataPort, type OrangeCloudReadSelection, type OrangeCloudView, type OrangeCloudWrite } from "@/shared/storage/orange-cloud-data";
 import { bindOrangeBlueprintConflicts, resolveOrangeBlueprintConflict } from "@/shared/storage/orange-cloud-blueprint-conflicts";
 import { OrangeCloudConflictError } from "@/shared/storage/orange-cloud-data";
 import { YituliuApiError } from "@/shared/storage/yituliu-session";
@@ -17,7 +17,8 @@ vi.mock("@/shared/storage/orange-cloud-account", () => ({readOrangeCloudAccount:
 const doc = createBlueprintDocument({blueprintId: "same", name: "云端", baseId: "base",
   initialGridPoint: {x: 0, y: 0}, entities: {}, entityOrder: [], slotLinks: []});
 const blueprints = {collection: "blueprints", assetId: "same", revision: 3,
-  value: {...doc, kind: "blueprint", parentFolderId: null}, contentHash: "blueprint", deletedAt: null} satisfies OrangeCloudAsset;
+  value: {...doc, kind: "blueprint", parentFolderId: null},
+  blueprintSummary: {name: doc.name, description: doc.description ?? "", updatedAt: doc.updatedAt, parentFolderId: null}, contentHash: "blueprint", deletedAt: null} satisfies OrangeCloudAsset;
 
 function service(...assets: OrangeCloudAsset[]) {
   vi.stubGlobal("indexedDB", createFakeIndexedDbFactory());
@@ -25,7 +26,13 @@ function service(...assets: OrangeCloudAsset[]) {
     assets: Object.fromEntries(assets.map(asset => [orangeCloudAssetKey(asset.collection, asset.assetId), asset]))};
   const fallbackCalled = vi.fn();
   const io = {
-    read: vi.fn(async () => view), write: vi.fn(async (_op: OrangeCloudWrite) => view),
+    read: vi.fn(async (selection?: OrangeCloudReadSelection) => ({...view,
+      assets: Object.fromEntries(Object.entries(view.assets).map(([key, item]) => [
+        key, item.collection !== "blueprints" || selection?.collections?.includes(item.collection) ||
+          selection?.items?.some(ref => ref.collection === item.collection && ref.assetId === item.assetId) ?
+          item : {...item, value: undefined},
+      ])),
+    })), write: vi.fn(async (_op: OrangeCloudWrite) => view),
     replaceConflict: vi.fn(), retry: vi.fn(), queueCanvas: vi.fn(), discard: vi.fn(), pending: vi.fn(), status: vi.fn(),
     saveLocally: async <T>(_op: OrangeCloudWrite, save: () => Promise<T>): Promise<T> => { fallbackCalled(); return save(); },
   };
@@ -47,11 +54,13 @@ describe("酸橙云虚拟蓝图库", () => {
       expect((await listBlueprintDirectory()).folders[0]?.folderId).toBe(ORANGE_BLUEPRINT_ROOT);
       const cloud = (await listBlueprintDirectory(ORANGE_BLUEPRINT_ROOT)).blueprints[0]!;
       expect(cloud.name).toBe("云端");
-      await expect(local.saveBlueprintDocument(cloud)).rejects.toThrow("须通过酸橙云");
-      expect((await openBlueprintRecord(cloud)).name).toBe("云端");
+      const opened = await openBlueprintRecord(cloud);
+      await expect(local.saveBlueprintDocument(opened)).rejects.toThrow("须通过酸橙云");
+      expect(opened.name).toBe("云端");
       io.read.mockRejectedValueOnce(new Error("断网"));
       await expect(openBlueprintRecord(cloud)).rejects.toThrow("断网");
       expect(io.read).toHaveBeenCalledTimes(3);
+      expect(io.read).toHaveBeenNthCalledWith(2, {items: [{collection: "blueprints", assetId: "same"}]});
       expect((await local.listBlueprintDirectory()).blueprints.map(row => row.name)).toEqual(["本地"]);
     } finally { dispose(); }
   });
@@ -73,7 +82,7 @@ describe("酸橙云虚拟蓝图库", () => {
   it("编辑保留打开时资产修订，云端拒绝时普通副本不受影响", async () => {
     const {io, dispose} = service(blueprints);
     try {
-      const cloud = (await listBlueprintDirectory(ORANGE_BLUEPRINT_ROOT)).blueprints[0]!;
+      const cloud = await openBlueprintRecord((await listBlueprintDirectory(ORANGE_BLUEPRINT_ROOT)).blueprints[0]!);
       io.write.mockRejectedValueOnce(new Error("版本冲突"));
       await expect(saveLibraryBlueprint({...cloud, name: "修改"}, ORANGE_BLUEPRINT_ROOT, cloud, {id: "edit"})).rejects.toThrow("版本冲突");
       expect(io.write).toHaveBeenCalledWith(expect.objectContaining({accountKey: "A", sessionId: "a",
@@ -153,13 +162,14 @@ describe("酸橙云虚拟蓝图库", () => {
     const {io, dispose} = service(blueprints);
     try {
       const ordinary = (await local.saveBlueprintDocument({...doc, name: "本地同 ID"}))!;
-      const source = (await listBlueprintDirectory(ORANGE_BLUEPRINT_ROOT)).blueprints[0]!;
+      const source = await openBlueprintRecord((await listBlueprintDirectory(ORANGE_BLUEPRINT_ROOT)).blueprints[0]!);
       await saveLibraryBlueprint(source, null, source, {id: "move-out"});
       const op = io.write.mock.calls[0]![0];
       expect(op.changes[0]).toMatchObject({deleted: true, assetId: source.blueprintId, expectedRevision: 3});
       expect(op.beforeCommit).toBe("blueprint-move-out");
-      await finishOrangeCloudLocalStep(op, await io.read(), op.beforeCommit);
-      await finishOrangeCloudLocalStep(op, await io.read(), op.beforeCommit);
+      const current = await io.read({items: [{collection: "blueprints", assetId: source.blueprintId}]});
+      await finishOrangeCloudLocalStep(op, current, op.beforeCommit);
+      await finishOrangeCloudLocalStep(op, current, op.beforeCommit);
       expect(await local.readBlueprintRecord(ordinary.blueprintId)).toEqual(ordinary);
       expect((await local.readBlueprintRecord("move-out"))?.name).toBe(source.name);
     } finally { dispose(); }

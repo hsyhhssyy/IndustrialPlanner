@@ -45,6 +45,7 @@ import type {
 
 
 import type {
+  BlueprintExecutionEngineOptions,
   CompiledSimulationDevice,
   CompiledSimulationTopology,
   RuntimeDeviceRecipeSnapshot,
@@ -290,6 +291,7 @@ export class FactorioDenseSimulationKernel {
     private readonly registry: RegistryContract,
     regionalOptions?: FactorioDenseRegionalKernelOptions,
     private readonly recipeRandom: RecipeRandomSource = new RecipeRandom(),
+    private readonly onRecipeCompleted?: BlueprintExecutionEngineOptions["onRecipeCompleted"],
   ) {
     assertFactorioDenseKernelTopologySupported(topology, regionalOptions);
     this.regionalOptions = regionalOptions ?? null;
@@ -1500,6 +1502,8 @@ export class FactorioDenseSimulationKernel {
 
     if (this.stateMachineByDevice !== null) this.deviceStates.completed(this.stateMachineByChannel[channel.index]!, recipe.recipeId);
     if (recipe.environmentBinding.providerIndex >= 0) this.dirtyEnvironmentChannels.add(channel.index);
+    this.onRecipeCompleted?.(this.currentTickNumber, this.layout.dictionary.deviceIds[channel.deviceIndex]!,
+      channel.channelId, recipe.recipeId);
     this.channelRecipeIndexes[channel.index] = FACTORIO_DENSE_INDEX_NONE;
     this.channelProgressTicks[channel.index] = 0;
     this.channelStates[channel.index] = CHANNEL_IDLE;

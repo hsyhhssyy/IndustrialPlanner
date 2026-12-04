@@ -1,5 +1,6 @@
 import type { BlueprintPlannerResult } from "@/domain/blueprint-planner";
 import { assertPlannerManualDimensionCompatibility, validatePlannerDimensionOptions } from "@/shared/planner-dimension-limits";
+import { isReactorPoolDefinition } from "@/shared/registry/reactor-pools";
 import { hasPlannerAxisConstraints } from "@/shared/planner-dimension-limits";
 import { assertManualFrameOutline, hasManualWarehouseEdges, manualWarehouseMask } from "./manual-frame";
 import { assertManualEntities } from "./manual-constraints";
@@ -12,6 +13,8 @@ import { resolveEntityGridRect } from "@/shared/geometry/power-range";
 import type { PlannerCandidate } from "./candidate";
 import { PlannerBoundary } from "./boundary";
 import { createPlainNode } from "./placement";
+import type { PlannerNode } from "./model";
+import { configuredReactorProductionChannels } from "./reactor-production";
 import { assertPlannerOutline } from "./search-outline";
 import type { BlueprintPlannerRequest } from "@/domain/blueprint-planner";
 import type { SimulationBlueprintRunReport, SimulationBlueprintRunRequest } from "@/domain/simulation";
@@ -59,6 +62,80 @@ export function meetsProductionTargets(request: BlueprintPlannerRequest, report:
 }
 
 
+/** 每个已选通道至少安排四个目标周期；实际执行仍受墙钟预算约束。 */
+export function reactorProductionObservationSeconds(nodes: readonly Pick<PlannerNode, "reactorChannels">[]): number {
+  const slowest = nodes.reduce((minimum, node) => node.reactorChannels?.reduce((rate, channel) =>
+    Math.min(rate, channel.cyclesPerMinute), minimum) ?? minimum, Infinity);
+  return Math.max(120, Math.ceil(240 / slowest));
+}
+
+export function hasReactorProductionCompletionEvidence(candidate: PlannerCandidate, report: SimulationBlueprintRunReport): boolean {
+  return (candidate.seed?.network.nodes ?? []).every(pool => (pool.reactorChannels ?? []).every(channel =>
+    report?.analysis?.channels.find(row => row.entityId === pool.entity.id && row.channelId === channel.channelId)
+      ?.completedCyclesByRecipe !== undefined));
+}
+
+/** 通道用真实完工核对产能；配方库存变化和跨池端口流量共同核对持续供排。 */
+export function meetsReactorProduction(registry: RegistryContract, candidate: PlannerCandidate,
+  report: SimulationBlueprintRunReport): boolean {
+  const pools = candidate.seed?.network.nodes.filter(node => node.reactorChannels?.length) ?? [];
+  if (!pools.length) return true;
+  const analysis = report.analysis;
+  if (!analysis || report.status !== "completed" || report.observationSeconds <= 0) return false;
+  const entityByPort = new Map(analysis.ports.map(port => [port.id, port.entityId]));
+  return pools.every(pool => {
+    const entityId = pool.entity.id;
+    const batchByItem = new Map<string, number>();
+    const inventoryChange = new Map<string, number[]>();
+    const netTransfers = new Map<string, number[]>();
+    const add = (byItem: Map<string, number[]>, itemId: string, windows: readonly number[], multiplier: number) => {
+      const totals = byItem.get(itemId) ?? [0, 0, 0, 0];
+      for (let window = 0; window < 4; window++) totals[window]! += windows[window]! * multiplier;
+      byItem.set(itemId, totals);
+    };
+    for (const channel of pool.reactorChannels!) {
+      const recipe = registry.queries.findRecipeDefinition(channel.recipeId);
+      const observed = analysis.channels.find(row => row.entityId === entityId && row.channelId === channel.channelId);
+      if (!recipe || observed?.configuredRecipeId !== channel.recipeId || !observed.manual) return false;
+      const completed = observed.completedCyclesByRecipe?.[channel.recipeId];
+      if (!completed || completed.length !== 4 || completed.some(count => !Number.isSafeInteger(count) || count < 0)) return false;
+      const early = completed[0]! + completed[1]!;
+      const late = completed[2]! + completed[3]!;
+      // 两半各自允许窗边界切开一个生产批次，每半仍至少要有一次实际完工。
+      const minimum = Math.max(1, Math.ceil(channel.cyclesPerMinute * report.observationSeconds / 120 - 1 - 1e-6));
+      if (early < minimum || late < minimum) return false;
+      for (const flow of recipe.inputs) add(inventoryChange, flow.itemId, completed, -flow.amount);
+      for (const flow of recipe.outputs) add(inventoryChange, flow.itemId, completed, flow.amount);
+      for (const flow of [...recipe.inputs, ...recipe.outputs]) {
+        batchByItem.set(flow.itemId, Math.max(batchByItem.get(flow.itemId) ?? 1, flow.amount));
+      }
+    }
+    for (const transfer of analysis.transfers) {
+      const incoming = entityByPort.get(transfer.targetPortId) === entityId;
+      const outgoing = entityByPort.get(transfer.sourcePortId) === entityId;
+      if (incoming === outgoing) continue;
+      if (transfer.windowAmounts.length !== 4 || transfer.windowAmounts.some(amount => !Number.isFinite(amount) || amount < 0)) return false;
+      add(netTransfers, transfer.itemId, transfer.windowAmounts, incoming ? 1 : -1);
+      add(inventoryChange, transfer.itemId, transfer.windowAmounts, incoming ? 1 : -1);
+    }
+    const meetsFlow = (flow: { readonly itemId: string; readonly perMinute: number }, sign: number) => {
+      const expected = flow.perMinute * report.observationSeconds / 120;
+      const windows = netTransfers.get(flow.itemId);
+      const measured = sign * ((windows?.[2] ?? 0) + (windows?.[3] ?? 0));
+      return measured + (batchByItem.get(flow.itemId) ?? 1) + 1e-6 >= expected;
+    };
+    for (const [itemId, changes] of inventoryChange) {
+      if (!batchByItem.has(itemId)) continue;
+      const batch = batchByItem.get(itemId)!;
+      const early = changes[0]! + changes[1]!;
+      const late = changes[2]! + changes[3]!;
+      // 允许窗边界的库存摆动，拒绝两个半窗都同向且超过一个批量的持续消耗或积压。
+      if (early * late > 0 && Math.abs(early + late) > batch + 1e-6) return false;
+    }
+    return pool.inputs.every(flow => meetsFlow(flow, 1)) && pool.outputs.every(flow => meetsFlow(flow, -1));
+  });
+}
+
 /** 交付和恢复都核对声明尺寸与实体包围盒，不能靠伪造 metrics 绕过 70 格上限。 */
 export function assertPlannerCandidateBounds(registry: RegistryContract, candidate: Pick<PlannerCandidate, "metrics" | "execution" | "outlineOrigin">): void {
   assertPlannerOutline(candidate.metrics);
@@ -88,6 +165,36 @@ export function assertPlannerWarehousePorts(registry: RegistryContract, request:
   assertPlannerManualDimensionCompatibility(request);
   const limits = resolvePlannerDimensionConstraint(registry, request);
   assertManualFrameOutline(request.manualLayout, candidate.manualTransform, candidate.metrics, candidate.outlineOrigin);
+  if (!request.blueprintSource) {
+    const blueprint = candidate.execution.blueprint;
+    for (const id of blueprint.entityOrder) {
+      const entity = blueprint.entities[id];
+      if (!entity || !isReactorPoolDefinition(entity.definitionId)) continue;
+      const definition = registry.queries.findEntityDefinition(entity.definitionId);
+      if (!definition) continue;
+      const configured = configuredReactorProductionChannels(definition, entity.config);
+      if (configured.length <= 1) continue;
+      const network = candidate.seed?.network;
+      const ledger = network?.nodes.find(node => node.entity.id === id)?.reactorChannels;
+      if (!network?.reactorProductionIndex || !network.reactorProductionLayout
+        || !ledger || configured.length !== ledger.length
+        || configured.some(channel => !ledger.some(row =>
+          row.channelId === channel.channelId && row.recipeId === channel.recipeId))) {
+        throw new Error("交付蓝图的反应池多通道配置缺少完整生产分组。");
+      }
+    }
+  }
+  if (candidate.seed?.network.reactorProductionLayout && !candidate.execution.collectAnalysis) {
+    throw new Error("反应池共池候选缺少通道稳态观测。");
+  }
+  for (const pool of candidate.seed?.network.nodes ?? []) {
+    if (!pool.reactorChannels?.length) continue;
+    const entity = candidate.execution.blueprint.entities[pool.entity.id];
+    if (!entity || entity.definitionId !== pool.entity.definitionId
+      || JSON.stringify(entity.config.channelRecipes) !== JSON.stringify(pool.entity.config.channelRecipes)) {
+      throw new Error("交付反应池与已选生产通道不一致。");
+    }
+  }
   if (!request.blueprintSource && (candidate.search.outline.baseSide !== 2
     || candidate.seed && candidate.seed.network.baseSide !== 2
     || candidate.search.outline.width !== candidate.metrics.width || candidate.search.outline.height !== candidate.metrics.height

@@ -1,0 +1,556 @@
+{
+  "normal": {
+    "plan": {
+      "name": "双溶液各 30/min normal",
+      "sourceBaseId": "wuling_protocol_core",
+      "targets": [
+        {
+          "itemId": "item_liquid_plant_grass_1",
+          "perMinute": 30
+        },
+        {
+          "itemId": "item_liquid_plant_grass_2",
+          "perMinute": 30
+        }
+      ],
+      "externalSupplies": [
+        {
+          "itemId": "item_plant_grass_powder_1",
+          "perMinute": 30
+        },
+        {
+          "itemId": "item_plant_grass_powder_2",
+          "perMinute": 30
+        },
+        {
+          "itemId": "item_liquid_water",
+          "perMinute": 60
+        }
+      ],
+      "infiniteItemIds": [],
+      "byproductItemIds": [],
+      "containsModules": false,
+      "unresolvedPerMinute": 0,
+      "activeActivityIds": [
+        "activity-limited-formula-1",
+        "activity-limited-formula-2"
+      ],
+      "recipes": [
+        {
+          "recipeId": "r_mix_pool_liquid_plant_grass_1_from_powder_and_water_basic",
+          "cyclesPerMinute": 30,
+          "deviceCount": 1,
+          "inputs": [
+            {
+              "itemId": "item_plant_grass_powder_1",
+              "perMinute": 30
+            },
+            {
+              "itemId": "item_liquid_water",
+              "perMinute": 30
+            }
+          ],
+          "outputs": [
+            {
+              "itemId": "item_liquid_plant_grass_1",
+              "perMinute": 30
+            }
+          ],
+          "runningInputs": []
+        },
+        {
+          "recipeId": "r_mix_pool_liquid_plant_grass_2_from_powder_and_water_basic",
+          "cyclesPerMinute": 30,
+          "deviceCount": 1,
+          "inputs": [
+            {
+              "itemId": "item_plant_grass_powder_2",
+              "perMinute": 30
+            },
+            {
+              "itemId": "item_liquid_water",
+              "perMinute": 30
+            }
+          ],
+          "outputs": [
+            {
+              "itemId": "item_liquid_plant_grass_2",
+              "perMinute": 30
+            }
+          ],
+          "runningInputs": []
+        }
+      ]
+    },
+    "options": {
+      "warehousePortPlacement": "continuous",
+      "solidSupply": "warehouse",
+      "fluidSupply": "conduit",
+      "warehouseBus": "straight",
+      "solidOutput": "stash",
+      "byproducts": "output",
+      "plantStartup": "preload",
+      "converterStartup": "reject",
+      "evaluationsPerRound": 200000,
+      "concurrency": 1,
+      "gpu": false,
+      "randomSeed": 1616202612,
+      "stopAfterFirstSolution": false,
+      "deterministicSearch": false
+    }
+  },
+  "xiranite_full": {
+    "plan": {
+      "name": "教程液化息壤全部池内消费",
+      "sourceBaseId": "wuling_protocol_core",
+      "targets": [
+        {
+          "itemId": "item_liquid_xiranite_poly",
+          "perMinute": 30
+        },
+        {
+          "itemId": "item_liquid_xiranite_lowpoly",
+          "perMinute": 30
+        }
+      ],
+      "externalSupplies": [
+        {
+          "itemId": "item_liquid_water",
+          "perMinute": 30
+        },
+        {
+          "itemId": "item_xiranite_powder",
+          "perMinute": 30
+        },
+        {
+          "itemId": "item_liquid_sewage",
+          "perMinute": 30
+        }
+      ],
+      "infiniteItemIds": [],
+      "byproductItemIds": [],
+      "containsModules": false,
+      "unresolvedPerMinute": 0,
+      "activeActivityIds": [
+        "activity-limited-formula-1",
+        "activity-limited-formula-2"
+      ],
+      "recipes": [
+        {
+          "recipeId": "r_chrono_mix_pool_xiranite_waste_liquids_from_liquid_xiranite_and_wastewater_basic",
+          "cyclesPerMinute": 30,
+          "deviceCount": 1,
+          "inputs": [
+            {
+              "itemId": "item_liquid_xiranite",
+              "perMinute": 30
+            },
+            {
+              "itemId": "item_liquid_sewage",
+              "perMinute": 30
+            }
+          ],
+          "outputs": [
+            {
+              "itemId": "item_liquid_xiranite_poly",
+              "perMinute": 30
+            },
+            {
+              "itemId": "item_liquid_xiranite_lowpoly",
+              "perMinute": 30
+            }
+          ],
+          "runningInputs": []
+        },
+        {
+          "recipeId": "r_mix_pool_liquid_xiranite_from_xiranite_powder_and_water_basic",
+          "cyclesPerMinute": 30,
+          "deviceCount": 1,
+          "inputs": [
+            {
+              "itemId": "item_xiranite_powder",
+              "perMinute": 30
+            },
+            {
+              "itemId": "item_liquid_water",
+              "perMinute": 30
+            }
+          ],
+          "outputs": [
+            {
+              "itemId": "item_liquid_xiranite",
+              "perMinute": 30
+            }
+          ],
+          "runningInputs": []
+        }
+      ]
+    },
+    "options": {
+      "warehousePortPlacement": "continuous",
+      "solidSupply": "warehouse",
+      "fluidSupply": "conduit",
+      "warehouseBus": "straight",
+      "solidOutput": "stash",
+      "byproducts": "output",
+      "plantStartup": "preload",
+      "converterStartup": "reject",
+      "evaluationsPerRound": 200000,
+      "concurrency": 1,
+      "gpu": false,
+      "randomSeed": 1616202612,
+      "stopAfterFirstSolution": false,
+      "deterministicSearch": false
+    }
+  },
+  "xiranite_shortfall": {
+    "plan": {
+      "name": "液化息壤池内生产20、外部补入10",
+      "sourceBaseId": "wuling_protocol_core",
+      "targets": [
+        {
+          "itemId": "item_liquid_xiranite_poly",
+          "perMinute": 30
+        },
+        {
+          "itemId": "item_liquid_xiranite_lowpoly",
+          "perMinute": 30
+        }
+      ],
+      "externalSupplies": [
+        {
+          "itemId": "item_liquid_water",
+          "perMinute": 20
+        },
+        {
+          "itemId": "item_xiranite_powder",
+          "perMinute": 20
+        },
+        {
+          "itemId": "item_liquid_sewage",
+          "perMinute": 30
+        },
+        {
+          "itemId": "item_liquid_xiranite",
+          "perMinute": 10
+        }
+      ],
+      "infiniteItemIds": [],
+      "byproductItemIds": [],
+      "containsModules": false,
+      "unresolvedPerMinute": 0,
+      "activeActivityIds": [
+        "activity-limited-formula-1",
+        "activity-limited-formula-2"
+      ],
+      "recipes": [
+        {
+          "recipeId": "r_chrono_mix_pool_xiranite_waste_liquids_from_liquid_xiranite_and_wastewater_basic",
+          "cyclesPerMinute": 30,
+          "deviceCount": 1,
+          "inputs": [
+            {
+              "itemId": "item_liquid_xiranite",
+              "perMinute": 30
+            },
+            {
+              "itemId": "item_liquid_sewage",
+              "perMinute": 30
+            }
+          ],
+          "outputs": [
+            {
+              "itemId": "item_liquid_xiranite_poly",
+              "perMinute": 30
+            },
+            {
+              "itemId": "item_liquid_xiranite_lowpoly",
+              "perMinute": 30
+            }
+          ],
+          "runningInputs": []
+        },
+        {
+          "recipeId": "r_mix_pool_liquid_xiranite_from_xiranite_powder_and_water_basic",
+          "cyclesPerMinute": 20,
+          "deviceCount": 0.6667,
+          "inputs": [
+            {
+              "itemId": "item_xiranite_powder",
+              "perMinute": 20
+            },
+            {
+              "itemId": "item_liquid_water",
+              "perMinute": 20
+            }
+          ],
+          "outputs": [
+            {
+              "itemId": "item_liquid_xiranite",
+              "perMinute": 20
+            }
+          ],
+          "runningInputs": []
+        }
+      ]
+    },
+    "options": {
+      "warehousePortPlacement": "continuous",
+      "solidSupply": "warehouse",
+      "fluidSupply": "conduit",
+      "warehouseBus": "straight",
+      "solidOutput": "stash",
+      "byproducts": "output",
+      "plantStartup": "preload",
+      "converterStartup": "reject",
+      "evaluationsPerRound": 200000,
+      "concurrency": 1,
+      "gpu": false,
+      "randomSeed": 1616202612,
+      "stopAfterFirstSolution": false,
+      "deterministicSearch": false
+    }
+  },
+  "auto_expansion": {
+    "plan": {
+      "name": "双液加饱食饲料（三项固体独立供料）",
+      "sourceBaseId": "wuling_protocol_core",
+      "targets": [
+        {
+          "itemId": "item_liquid_plant_grass_1",
+          "perMinute": 30
+        },
+        {
+          "itemId": "item_liquid_plant_grass_2",
+          "perMinute": 30
+        },
+        {
+          "itemId": "item_ranch_fodder_1",
+          "perMinute": 30
+        }
+      ],
+      "externalSupplies": [
+        {
+          "itemId": "item_plant_grass_powder_1",
+          "perMinute": 30
+        },
+        {
+          "itemId": "item_plant_grass_powder_2",
+          "perMinute": 30
+        },
+        {
+          "itemId": "item_liquid_water",
+          "perMinute": 90
+        },
+        {
+          "itemId": "item_byproduct_potato_moss_1",
+          "perMinute": 30
+        }
+      ],
+      "infiniteItemIds": [],
+      "byproductItemIds": [],
+      "containsModules": false,
+      "unresolvedPerMinute": 0,
+      "activeActivityIds": [
+        "activity-limited-formula-1",
+        "activity-limited-formula-2"
+      ],
+      "recipes": [
+        {
+          "recipeId": "pool_ranch_fodder_1",
+          "cyclesPerMinute": 30,
+          "deviceCount": 1,
+          "inputs": [
+            {
+              "itemId": "item_byproduct_potato_moss_1",
+              "perMinute": 30
+            },
+            {
+              "itemId": "item_liquid_water",
+              "perMinute": 30
+            }
+          ],
+          "outputs": [
+            {
+              "itemId": "item_ranch_fodder_1",
+              "perMinute": 30
+            }
+          ],
+          "runningInputs": []
+        },
+        {
+          "recipeId": "r_mix_pool_liquid_plant_grass_1_from_powder_and_water_basic",
+          "cyclesPerMinute": 30,
+          "deviceCount": 1,
+          "inputs": [
+            {
+              "itemId": "item_plant_grass_powder_1",
+              "perMinute": 30
+            },
+            {
+              "itemId": "item_liquid_water",
+              "perMinute": 30
+            }
+          ],
+          "outputs": [
+            {
+              "itemId": "item_liquid_plant_grass_1",
+              "perMinute": 30
+            }
+          ],
+          "runningInputs": []
+        },
+        {
+          "recipeId": "r_mix_pool_liquid_plant_grass_2_from_powder_and_water_basic",
+          "cyclesPerMinute": 30,
+          "deviceCount": 1,
+          "inputs": [
+            {
+              "itemId": "item_plant_grass_powder_2",
+              "perMinute": 30
+            },
+            {
+              "itemId": "item_liquid_water",
+              "perMinute": 30
+            }
+          ],
+          "outputs": [
+            {
+              "itemId": "item_liquid_plant_grass_2",
+              "perMinute": 30
+            }
+          ],
+          "runningInputs": []
+        }
+      ]
+    },
+    "options": {
+      "warehousePortPlacement": "continuous",
+      "solidSupply": "warehouse",
+      "fluidSupply": "conduit",
+      "warehouseBus": "straight",
+      "solidOutput": "stash",
+      "byproducts": "output",
+      "plantStartup": "preload",
+      "converterStartup": "reject",
+      "evaluationsPerRound": 200000,
+      "concurrency": 1,
+      "gpu": false,
+      "randomSeed": 1616202612,
+      "stopAfterFirstSolution": false,
+      "deterministicSearch": false
+    }
+  },
+  "xiranite_recycled": {
+    "plan": {
+      "name": "壤晶废液内耗并回用污水",
+      "sourceBaseId": "wuling_protocol_core",
+      "targets": [
+        {
+          "itemId": "item_liquid_xiranite_lowpoly",
+          "perMinute": 30
+        },
+        {
+          "itemId": "item_liquid_xiranite_poly",
+          "perMinute": 10
+        },
+        {
+          "itemId": "item_xiranite_poly",
+          "perMinute": 10
+        }
+      ],
+      "externalSupplies": [
+        {
+          "itemId": "item_liquid_xiranite",
+          "perMinute": 30
+        },
+        {
+          "itemId": "item_liquid_sewage",
+          "perMinute": 20
+        },
+        {
+          "itemId": "item_iron_powder",
+          "perMinute": 10
+        }
+      ],
+      "infiniteItemIds": [],
+      "byproductItemIds": [],
+      "containsModules": false,
+      "unresolvedPerMinute": 0,
+      "activeActivityIds": [
+        "activity-limited-formula-1",
+        "activity-limited-formula-2"
+      ],
+      "recipes": [
+        {
+          "recipeId": "r_chrono_mix_pool_xiranite_waste_liquids_from_liquid_xiranite_and_wastewater_basic",
+          "cyclesPerMinute": 30,
+          "deviceCount": 1,
+          "inputs": [
+            {
+              "itemId": "item_liquid_xiranite",
+              "perMinute": 30
+            },
+            {
+              "itemId": "item_liquid_sewage",
+              "perMinute": 30
+            }
+          ],
+          "outputs": [
+            {
+              "itemId": "item_liquid_xiranite_poly",
+              "perMinute": 30
+            },
+            {
+              "itemId": "item_liquid_xiranite_lowpoly",
+              "perMinute": 30
+            }
+          ],
+          "runningInputs": []
+        },
+        {
+          "recipeId": "r_chrono_mix_pool_inert_waste_liquid_water_slag_from_waste_liquid_and_iron_powder_basic",
+          "cyclesPerMinute": 10,
+          "deviceCount": 1,
+          "inputs": [
+            {
+              "itemId": "item_liquid_xiranite_poly",
+              "perMinute": 20
+            },
+            {
+              "itemId": "item_iron_powder",
+              "perMinute": 10
+            }
+          ],
+          "outputs": [
+            {
+              "itemId": "item_liquid_sewage",
+              "perMinute": 10
+            },
+            {
+              "itemId": "item_xiranite_poly",
+              "perMinute": 10
+            }
+          ],
+          "runningInputs": []
+        }
+      ]
+    },
+    "options": {
+      "warehousePortPlacement": "continuous",
+      "solidSupply": "warehouse",
+      "fluidSupply": "conduit",
+      "warehouseBus": "straight",
+      "solidOutput": "stash",
+      "byproducts": "output",
+      "plantStartup": "preload",
+      "converterStartup": "reject",
+      "evaluationsPerRound": 200000,
+      "concurrency": 1,
+      "gpu": false,
+      "randomSeed": 1616202612,
+      "stopAfterFirstSolution": false,
+      "deterministicSearch": false
+    }
+  }
+}

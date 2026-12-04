@@ -1,6 +1,6 @@
 import { BLUEPRINT_SCHEMA_VERSION, type BlueprintDocument } from "@/domain/document/blueprint-document";
 import { createUuid } from "@/domain/shared/uuid";
-import { ORANGE_BLUEPRINT_ROOT, isOrangeBlueprintFolder, type BlueprintLibraryFolder, type BlueprintLibraryRecord } from "@/shared/blueprints/blueprint-library";
+import { ORANGE_BLUEPRINT_ROOT, hasBlueprintLayout, isOrangeBlueprintFolder, type BlueprintLibrarySummary, type BlueprintLibraryFolder, type BlueprintLibraryRecord } from "@/shared/blueprints/blueprint-library";
 import * as local from "./blueprint-storage";
 import { readFromLocalStorage, trySaveToLocalStorage } from "./browser-storage";
 import { submitOrangeBlueprintWrite } from "./orange-cloud-blueprint-conflicts";
@@ -9,7 +9,7 @@ import { readOrangeCloudAccount } from "./orange-cloud-account";
 import {
   orangeCloudAssetKey, readOrangeCloudView, registerOrangeCloudFinalizer, registerOrangeCloudFallbackCheck,
   saveOrangeCloudWriteLocally,
-  type OrangeCloudAsset, type OrangeCloudCondition, type OrangeCloudView, type OrangeCloudWrite,
+  type OrangeCloudReadSelection, type OrangeCloudAsset, type OrangeCloudCondition, type OrangeCloudView, type OrangeCloudWrite,
 } from "./orange-cloud-data";
 import { YituliuApiError } from "./yituliu-session";
 
@@ -98,12 +98,12 @@ function verifySession(view: Session, baseline?: Baseline) {
   }
 }
 
-async function readView() {
+async function readView(selection?: OrangeCloudReadSelection) {
   assertBlueprintCloudAccess("open");
-  return readOrangeCloudView();
+  return readOrangeCloudView(selection);
 }
 
-export async function listBlueprintDirectory(parent: string | null = null): Promise<local.BlueprintDirectoryListing> {
+export async function listBlueprintDirectory(parent: string | null = null): Promise<local.BlueprintDirectoryListing<BlueprintLibrarySummary>> {
   if (!parent || !isOrangeBlueprintFolder(parent)) {
     const listing = await local.listBlueprintDirectory(parent);
     if (parent === null && readOrangeCloudAccount().modeEnabled) listing.folders.unshift({...root});
@@ -112,19 +112,41 @@ export async function listBlueprintDirectory(parent: string | null = null): Prom
   return listCloudFolder(await readView(), parent);
 }
 
-function listCloudFolder(view: OrangeCloudView, parent: string): local.BlueprintDirectoryListing {
+function listCloudFolder(view: OrangeCloudView, parent: string): local.BlueprintDirectoryListing<BlueprintLibrarySummary> {
   const businessId = businessFolderId(view, parent);
   parentConditions(view, businessId);
-  const listing: local.BlueprintDirectoryListing = {parentFolderId: parent, folders: [], blueprints: []};
+  const listing: local.BlueprintDirectoryListing<BlueprintLibrarySummary> = {parentFolderId: parent, folders: [], blueprints: []};
   for (const item of Object.values(view.assets)) {
     if (item.deletedAt !== null || !["blueprints", "blueprint-folders"].includes(item.collection)) continue;
-    if (typeof item.value !== "object" || item.value === null || !("parentFolderId" in item.value)) {
-      throw new Error("酸橙云蓝图目录关系无效。");
+    if (item.collection === "blueprints") {
+      const summary = item.blueprintSummary;
+      if (!summary) throw new Error("酸橙云蓝图摘要无效。");
+      if (summary.parentFolderId !== businessId) continue;
+      const entry: CloudEntry<BlueprintLibrarySummary> = {
+        ...summary, blueprintId: item.assetId, parentFolderId: parent,
+        cloudBaseline: {accountKey: view.accountKey, sessionId: view.sessionId, revision: item.revision,
+          parentCondition: parentConditions(view, businessId)[0]},
+      };
+      listing.blueprints.push(entry);
+    } else {
+      const entry = visibleEntry(view, item);
+      if (entry.kind === "folder" && entry.parentFolderId === parent) listing.folders.push(entry);
     }
-    if (item.value.parentFolderId !== businessId) continue;
-    const entry = visibleEntry(view, item);
-    if (entry.kind === "folder") listing.folders.push(entry);
-    else listing.blueprints.push(entry);
+    // AI-REMOVED 2026-12-04:
+    // Reason: 目录消费真实清单摘要。
+    // Trigger: REQ-020 浏览时只读目录。
+    // Evidence: 旧实现按完整正文校验列表项。
+    // Replacement: 上方蓝图摘要与目录分支。
+    // Risk: Low
+    // Human Review: Required
+    // Original code:
+    // if (typeof item.value !== "object" || item.value === null || !("parentFolderId" in item.value)) {
+    // throw new Error("酸橙云蓝图目录关系无效。");
+    // }
+    // if (item.value.parentFolderId !== businessId) continue;
+    // const entry = visibleEntry(view, item);
+    // if (entry.kind === "folder") listing.folders.push(entry);
+    // else listing.blueprints.push(entry);
   }
   listing.folders.sort((a,b) => a.name.localeCompare(b.name, "zh-CN"));
   listing.blueprints.sort((a,b) => a.name.localeCompare(b.name, "zh-CN"));
@@ -160,9 +182,12 @@ export async function readBlueprintFolder(id: string): Promise<local.BlueprintFo
   return folder.kind === "folder" ? folder : null;
 }
 
-export async function openBlueprintRecord<T extends BlueprintLibraryRecord>(record: T): Promise<BlueprintLibraryRecord> {
-  if (!isOrangeBlueprintFolder(record.parentFolderId)) return record;
-  const view = await readView();
+export async function openBlueprintRecord<T extends BlueprintLibrarySummary>(record: T): Promise<BlueprintLibraryRecord> {
+  if (!isOrangeBlueprintFolder(record.parentFolderId)) {
+    if (!hasBlueprintLayout(record)) throw new Error("本地蓝图缺少正文，请重新打开目录。");
+    return record;
+  }
+  const view = await readView({items: [{collection: "blueprints", assetId: record.blueprintId}]});
   verifySession(view, (record as CloudEntry<T>).cloudBaseline);
   const item = asset(view, "blueprints", record.blueprintId);
   if (!item || item.deletedAt !== null) throw new Error("酸橙云蓝图已删除。");
@@ -219,7 +244,7 @@ export async function changeBlueprintFolder(folder: BlueprintLibraryFolder, name
   return value;
 }
 
-export async function deleteBlueprintRecord(record: BlueprintLibraryRecord) {
+export async function deleteBlueprintRecord(record: BlueprintLibrarySummary) {
   if (!isOrangeBlueprintFolder(record.parentFolderId)) return local.deleteBlueprintDocument(record.blueprintId);
   const baseline = (record as CloudEntry<BlueprintLibraryRecord>).cloudBaseline;
   if (!baseline) throw new Error("请重新打开酸橙云蓝图。");

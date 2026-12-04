@@ -18,6 +18,7 @@ import type { GestureDiagnosticsSnapshot } from "@/app/input/gesture/diagnostics
 import { useViewportResizeAdapter } from "@/app/shell/canvas/viewport-resize-adapter";
 import { SyncSaveIndicator } from "@/app/shell/layout/sync-save-indicator";
 import { isTouchLandscapeScreenProfile } from "@/shared/browser/screen-profile";
+import { getRenderDiagnosticChannel, type RenderMemoryUsage } from "@/shared/render-diagnostics";
 import { observer } from "mobx-react-lite";
 import { useEffect, useId, useRef, useState } from "react";
 // AI-REMOVED 2026-08-05:
@@ -59,6 +60,7 @@ interface FpsSnapshot {
   runtimeRetainedStateCount: number;
   timelineRetainedFrameCount: number;
   timelineGeneratedFramePerSecond: number;
+  memoryUsage?: RenderMemoryUsage;
 }
 
 function pollSimulationStats(appHost: AppHost): FpsSnapshot {
@@ -156,18 +158,20 @@ export const CanvasPanel = observer(function CanvasPanel({ appHost, canvas = app
   }) : undefined, [canvas, renderContainer, showFps]);
 
   // 每秒轮询一次 simulation stats + FPS 帧计数
+  // AI-CORRECTION 2026-12-04: FPS/TPS 面板在同一轮询内读取当前 View 的内存诊断。
   useEffect(() => {
     if (!showFps) return;
+    const channel = getRenderDiagnosticChannel(canvas.view);
     const id = setInterval(() => {
       const fps = fpsFrameCountRef.current;
       fpsFrameCountRef.current = 0;
       const base = pollSimulationStats(appHost);
-      setFpsSnapshot({ ...base, fps });
+      setFpsSnapshot({ ...base, fps, memoryUsage: channel.getSurface()?.readMemoryUsage() });
     }, 1000);
     return () => {
       clearInterval(id);
     };
-  }, [appHost, showFps]);
+  }, [appHost, canvas, showFps]);
 
   useViewportResizeAdapter({
     view: canvas.view,
@@ -405,6 +409,11 @@ export const CanvasPanel = observer(function CanvasPanel({ appHost, canvas = app
 //   return <div className={cm(styles, "canvas-placement-glow-overlay")} />;
 // });
 
+function formatMemoryUsage(bytes: number | null | undefined): string {
+  if (bytes == null) return "—";
+  return (bytes / (1024 * 1024)).toFixed(2) + " MiB";
+}
+
 function CanvasFpsOverlay({
   snapshot,
 }: {
@@ -490,6 +499,14 @@ function CanvasFpsOverlay({
               <tr>
                 <th>时间轴预计算帧/秒</th>
                 <td>{snapshot.timelineGeneratedFramePerSecond.toFixed(1)}</td>
+              </tr>
+              <tr>
+                <th>JS 堆内存</th>
+                <td>{formatMemoryUsage(snapshot.memoryUsage?.jsHeapUsedBytes)}</td>
+              </tr>
+              <tr>
+                <th>纹理显存估算</th>
+                <td>{formatMemoryUsage(snapshot.memoryUsage?.textureBytes)}</td>
               </tr>
             </tbody>
           </table>

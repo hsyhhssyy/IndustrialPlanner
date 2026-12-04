@@ -63,7 +63,7 @@ import { createPlannerFailureSummary, recordPlannerSearch, recordPlannerVerifica
   type PlannerFailureReason, type PlannerSearchOutcome, type PlannerVerificationOutcome } from "./failure-summary";
 import type { PlannerSearchStatistics } from "./search-types";
 import { comparePlannerRanks } from "./quality";
-import { assertPlannerResultMatchesCandidate, assertPlannerWarehousePorts, assertPlannerCandidateBounds, meetsOperatingLimits, meetsProductionTargets, plannerOutputPerMinute, resolvePlannerVerificationEngine } from "./verification";
+import { assertPlannerResultMatchesCandidate, assertPlannerWarehousePorts, assertPlannerCandidateBounds, meetsOperatingLimits, meetsProductionTargets, plannerOutputPerMinute, meetsReactorProduction, resolvePlannerVerificationEngine } from "./verification";
 import { PlannerSearchPortfolio } from "./search-portfolio";
 // AI-REMOVED 2026-11-29:
 // Reason: 输出组合由已登记的确定性身份解析。
@@ -121,6 +121,8 @@ import { resolvePlannerAttempt } from "./search-portfolio";
 // Original code:
 // import { createProductionNetwork } from "./production-network";
 import { createManualProductionNetwork, prepareManualLayout, verifyManualPreparation } from "./manual-layout";
+import { applyReactorProductionLayout, createReactorProductionDomain } from "./reactor-production";
+import { isRoutingReactor } from "./reactor-routing";
 import { assertManualLayoutReady } from "./manual-constraints";
 import { emptyPlannerCheckpoint, parsePlannerTaskFile, PLANNER_ALGORITHM_VERSION, validatePlannerTaskOptions, validateTaskRequest, type PlannerCheckpoint, type PlannerParallelCheckpoint, type PlannerShardCheckpoint } from "./task-checkpoint";
 import { restorePlannerTaskFile } from "./task-migration";
@@ -258,7 +260,7 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
         assertPlannerCandidateBounds(workspace.registry, point.best.candidate);
         assertPlannerWarehousePorts(workspace.registry, file.request, point.best.candidate);
         assertPlannerResultMatchesCandidate(point.best.candidate, point.result);
-        valid = true;
+        valid = meetsReactorProduction(workspace.registry, point.best.candidate, point.best.report);
       }
     } catch { /* 原文可继续导出；不能将未恢复的旧成果展示为当前可用结果。 */ }
     deferredResultChecks.set(file, valid);
@@ -728,8 +730,10 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
           throw new PlanningBudgetExhausted("产量验证超时，检查点已保留");
         }
         clearCandidate();
-        if (!meetsProductionTargets(task.file.request, report) || !meetsOperatingLimits(candidate.supplyAudit, report)) {
-          lastFailure = report.diagnostics.find(entry => entry.severity === "error")?.message ?? "布局实际产量未达到目标";
+        const reactorProductionMet = meetsReactorProduction(workspace.registry, candidate, report);
+        if (!meetsProductionTargets(task.file.request, report) || !meetsOperatingLimits(candidate.supplyAudit, report) || !reactorProductionMet) {
+          lastFailure = report.diagnostics.find(entry => entry.severity === "error")?.message
+            ?? (reactorProductionMet ? "布局实际产量未达到目标" : "反应池通道或净供排未达到稳态目标");
           // AI-CORRECTION 2026-11-29：已取消报告在清理候选之前处理，后续保留原领取继续验收。
           verificationOutcome = report.status === "failed" ? "verificationError" : "verificationFailed";
           if (verificationOutcome === "verificationFailed") verificationReason = !meetsProductionTargets(task.file.request, report)
@@ -1212,35 +1216,71 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       }
       const request = task.file.request.options.warehousePortPlacement === "full-side"
         ? warehouseMaximumRequest(task.file.request) : resolvePlannerAttempt(task.file.request, 0).request;
-      const prepare = async (input: BlueprintPlannerRequest) => {
+      const catalogRequest = (input: BlueprintPlannerRequest) => input.manualLayout
+        ? { ...input, manualLayout: { ...input.manualLayout, placements: [] } } : input;
+      const prepare = async (base: ReturnType<typeof createManualProductionNetwork>, catalogFallback = false) => {
         // 调度台账需要完整设备清单。坐标只供候选使用，避免几何布置改变计划设备与辅助设施的计数。
-        const network = createManualProductionNetwork(workspace.registry, input.manualLayout
-          ? { ...input, manualLayout: { ...input.manualLayout, placements: [] } } : input);
+        // AI-CORRECTION 2026-12-03：在抹除坐标前确定生产实例及其保护身份。
+        const network = { ...base, request: catalogRequest(base.request) };
         const profile = resolveSearchProfile({ areaWeight: 0.4, congestionWeight: 2, fluidGroupSize: 2 });
         const placement = new PlannerPlacement(workspace.registry, PLANNER_MAX_SIDE - 2, 1, 1, profile.initialClearance, 1);
         placement.maximumX = PLANNER_MAX_SIDE;
         await prepareProductionDevices(workspace.registry, network, placement, 0, profile,
-          { strategy: "compact", stashPackingVariant: 0, conduitTopology: "shared" }, () => check(task));
+          { strategy: "compact", stashPackingVariant: 0, conduitTopology: "shared" }, () => check(task), undefined, catalogFallback);
         return network;
       };
       let network;
+      let reactorProduction;
+      let preferredNetwork;
+      let immutableNodes;
       if (request.blueprintSource) {
         const seed = point.blueprintBaseline?.candidate.seed;
         if (!seed) throw new Error("蓝图任务缺少原图设备清单。");
         network = restorePlannerSeed(workspace.registry, request, seed).network;
       } else {
         // 初始面积、单尺寸预算及边界长度共用补齐辅助设施后的设备清单；旧成果不需要保留计算种子。
-        network = await prepare(request);
+        const base = createManualProductionNetwork(workspace.registry, request);
+        const domain = createReactorProductionDomain(workspace.registry, base);
+        if (domain.count !== "1") {
+          reactorProduction = domain;
+          const fixed = new Set(domain.protectedIds);
+          immutableNodes = base.nodes.filter(node => !isRoutingReactor(node) || fixed.has(node.entity.id));
+          if (domain.preferred) {
+            const grouped = createManualProductionNetwork(workspace.registry, request);
+            applyReactorProductionLayout(workspace.registry, grouped, domain.preferred);
+            try { preferredNetwork = await prepare(grouped); }
+            catch (error) { if (!(error instanceof PlannerCandidateError)) throw error; }
+          }
+        }
+        const ungrouped = () => createManualProductionNetwork(workspace.registry, catalogRequest(request));
+        try { network = await prepare(reactorProduction ? base : ungrouped()); }
+        catch (error) {
+          if (!reactorProduction || !(error instanceof PlannerCandidateError)) throw error;
+          network = preferredNetwork ?? await prepare(ungrouped(), true);
+        }
       }
-      deviceArea = plannerDeviceArea(workspace.registry, network.nodes);
-      unitCatalog = await createPlannerUnitCatalog(workspace.registry, task.file.request, network, () => check(task));
+      deviceArea = plannerDeviceArea(workspace.registry, (preferredNetwork ?? network).nodes);
+      unitCatalog = await createPlannerUnitCatalog(workspace.registry, task.file.request, network, () => check(task), reactorProduction);
       const maximumRequest = warehouseMaximumRequest(task.file.request);
-      const maximumNetwork = !request.blueprintSource && request.options.warehouseBus === "straight"
-        && JSON.stringify(maximumRequest.options) !== JSON.stringify(request.options) ? await prepare(maximumRequest) : network;
+      let maximumNetwork = preferredNetwork ?? network;
+      if (!request.blueprintSource && request.options.warehouseBus === "straight"
+        && JSON.stringify(maximumRequest.options) !== JSON.stringify(request.options)) {
+        const maximum = createManualProductionNetwork(workspace.registry, reactorProduction ? maximumRequest : catalogRequest(maximumRequest));
+        if (maximumNetwork.reactorProductionLayout) applyReactorProductionLayout(workspace.registry, maximum, maximumNetwork.reactorProductionLayout);
+        try { maximumNetwork = await prepare(maximum); }
+        catch (error) {
+          if (!reactorProduction || !(error instanceof PlannerCandidateError)) throw error;
+          const terminalBase = createManualProductionNetwork(workspace.registry, catalogRequest(maximumRequest));
+          maximumNetwork = await prepare(terminalBase, true);
+        }
+      }
       deviceArea = Math.max(deviceArea, plannerDeviceArea(workspace.registry, maximumNetwork.nodes));
+      // 整边口位按跨设备汇总的固体净流计数，仍须使用真实整边长度。
       const ports = warehousePortProfile(workspace.registry, task.file.request, maximumNetwork);
       warehousePorts = request.options.warehousePortPlacement === "full-side" ? ports : undefined;
-      boundaryLength = request.options.warehouseBus === "straight" ? ports.pickupLength + ports.fixedStorageCount * ports.storageLength : 0;
+      // 非整边分组的共享入口由各候选验证，不能拿单次准备的入口长度裁剪其他分组。
+      boundaryLength = !reactorProduction && request.options.warehouseBus === "straight"
+        ? ports.pickupLength + ports.fixedStorageCount * ports.storageLength : 0;
       // AI-REMOVED 2026-10-16:
       // Reason: 线性面积不再以仓库口长度平方放大；必需边长仍由 boundaryLength 约束。
       // Trigger: 用户要求统一三倍起点，灼铜块为 795。
@@ -1263,7 +1303,8 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
       //         : minimumPlannerExactBaseArea(minimum, limits, manualFrameSpans(workspace.registry, task.file.request.manualLayout),
       //           manualPositionOutlineConstraint(workspace.registry, task.file.request.manualLayout));
       //       if (!Number.isFinite(minimumArea)) throw new Error("两轴尺寸无法满足当前设备跨度与边长上限。");
-      const minimum = fixedOutlineMinimum(workspace.registry, network.nodes);
+      // 不同池型和辅助设施的尺寸由各自的候选准备验证，公共下界只使用不可缩减的实体。
+      const minimum = fixedOutlineMinimum(workspace.registry, immutableNodes ?? network.nodes);
       const limits = resolvePlannerDimensionConstraint(workspace.registry, task.file.request);
       const position = manualPositionOutlineConstraint(workspace.registry, task.file.request.manualLayout);
       const minimumArea = position || hasPlannerAxisConstraints(limits)
@@ -1683,7 +1724,7 @@ export function createBlueprintPlannerHost(workspace: WorkspaceContract, options
           // 零提案的正常初排失败只结束本次选择。合法组合下次覆盖时仍可尝试新轨迹。
           // 真实尝试和新外框证明都推进了搜索。旧代结算只归还实际用量。
           // AI-CORRECTION 2026-11-30：真证明缩小待试域，保留其余外框已有的软失败实绩。
-          if (!signal.aborted && outcome === "failed" && used === 0 && statistics?.outlineInfeasible
+          if (!schedule.units?.reactorProduction && !signal.aborted && outcome === "failed" && used === 0 && statistics?.outlineInfeasible
             && plannerDimensionIdentity(statistics.outline) === plannerDimensionIdentity(branch.dimension)) {
             scheduler.rejectOutline(branch.sequence);
           }

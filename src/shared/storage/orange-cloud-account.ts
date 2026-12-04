@@ -1,6 +1,8 @@
 import { readFromLocalStorage, saveToLocalStorage } from "./browser-storage";
 import { NETWORK_REGISTRY_SETTINGS_STORAGE_KEY, readNetworkRegistrySettings } from "./network-registry-settings";
 import { EXPERIMENT_SETTINGS_KEY, ORANGE_CLOUD_MODE_KEY, readOrangeCloudSettings } from "./orange-cloud-settings";
+import { readPublishedOrangeCloudIndex, type OrangeCloudView } from "./orange-cloud-data";
+import { estimateOrangeCloudUsage, type OrangeCloudUsage } from "./orange-cloud-usage";
 import { requestSyncProvider } from "./sync-provider-activation";
 import {
   hasExpiredOrangeCloudSession, readYituliuSession, refreshYituliuProfile,
@@ -31,6 +33,8 @@ interface Quota {
 
 interface AccountDisplay {
   readonly quota: Quota | null;
+  readonly usage: OrangeCloudUsage | null;
+  readonly usageStatus: "idle" | "loading" | "ready" | "error";
   readonly quotaStatus: "idle" | "loading" | "ready" | "error";
   readonly notices: readonly { id: number; message: string }[];
   readonly expiredDialog: boolean;
@@ -41,8 +45,22 @@ let notifiedAccount: Account | undefined;
 let detachStorage: (() => void) | undefined;
 let noticeId = 0;
 let quotaRequest = 0;
+interface UsageRead {
+  readonly accountKey: string;
+  readonly sessionId: string;
+  index: OrangeCloudView | null;
+  status: AccountDisplay["usageStatus"];
+  running: boolean;
+  refreshAgain: boolean;
+  quotaFlight?: Promise<void>;
+  quotaTail?: Promise<void>;
+  quotaTailAfterSync?: boolean;
+}
+let usageRead: UsageRead | null = null;
+let usageObservers = 0;
+let pendingQuotaWarning: { accountKey: string; sessionId: string } | null = null;
 let validatingOnOpen: string | null = null;
-let display: AccountDisplay = { quota: null, quotaStatus: "idle", notices: [], expiredDialog: false };
+let display: AccountDisplay = { quota: null, quotaStatus: "idle", usage: null, usageStatus: "idle", notices: [], expiredDialog: false };
 
 export function readOrangeCloudAccount(): Account {
   const { experimentalEnabled, modeEnabled } = readOrangeCloudSettings();
@@ -87,9 +105,11 @@ export function refreshOrangeCloudAccount(): void {
   const previous = notifiedAccount;
   if (previous === account) return;
   notifiedAccount = account;
-  if (previous?.sessionId !== account.sessionId || !account.modeEnabled) {
+  if (previous?.sessionId !== account.sessionId || previous?.accountKey !== account.accountKey || !account.modeEnabled) {
     ++quotaRequest;
-    updateDisplay({ quota: null, quotaStatus: "idle", notices: [], expiredDialog: false });
+    usageRead = null;
+    pendingQuotaWarning = null;
+    updateDisplay({ quota: null, quotaStatus: "idle", usage: null, usageStatus: "idle", notices: [], expiredDialog: false });
   }
   if (account.modeEnabled && previous?.sessionId && !account.sessionId && hasExpiredOrangeCloudSession()) {
     if (validatingOnOpen === previous.sessionId) updateDisplay({ expiredDialog: true });
@@ -145,27 +165,126 @@ function isQuota(value: unknown): value is Quota {
   });
 }
 
-async function queryQuota(afterSync: boolean): Promise<void> {
-  const { sessionId } = readOrangeCloudAccount();
-  if (!sessionId) return;
-  const request = ++quotaRequest;
-  updateDisplay({ quota: null, quotaStatus: "loading" });
+async function refreshUsageIndex(read: UsageRead): Promise<void> {
+  if (read.running) {
+    read.refreshAgain = true;
+    return;
+  }
+  const active = () => {
+    const account = readOrangeCloudAccount();
+    return usageRead === read && account.sessionId === read.sessionId && account.accountKey === read.accountKey;
+  };
+  read.running = true;
   try {
-    const quota = await yituliuRequest(sessionId, "/oauth2/config/quota", { cache: "no-store" });
-    if (readOrangeCloudAccount().sessionId !== sessionId) return;
-    if (!isQuota(quota)) throw new Error("酸橙云返回的配额数据无效。");
-    if (request === quotaRequest) updateDisplay({ quota, quotaStatus: "ready" });
-    if (afterSync && quota.usedBytes > 0 && (quota.limitBytes === 0 || quota.usedBytes / quota.limitBytes > 0.9)) {
-      reportOrangeCloudError("酸橙云存储用量已超过 90%，请释放空间或申请提额。");
+    do {
+      read.refreshAgain = false;
+      if (read.index !== null) {
+        read.status = "loading";
+        if (display.quotaStatus !== "error") updateDisplay({ usageStatus: "loading" });
+      }
+      try {
+        const index = await readPublishedOrangeCloudIndex();
+        if (!active()) return;
+        if (index.sessionId !== read.sessionId || index.accountKey !== read.accountKey) throw new Error("酸橙云明细会话已切换。");
+        read.index = index;
+        read.status = "ready";
+      } catch {
+        if (!active()) return;
+        read.index = null;
+        read.status = "error";
+      }
+      if (display.quotaStatus !== "error") {
+        updateDisplay({ usageStatus: read.status, usage: display.quota ? estimateOrangeCloudUsage(read.index, display.quota) : null });
+      }
+    } while (read.refreshAgain && active());
+  } finally {
+    read.running = false;
+  }
+}
+
+async function queryQuota(afterSync: boolean, opening = false): Promise<void> {
+  const { sessionId, accountKey } = readOrangeCloudAccount();
+  if (!sessionId || !accountKey) return;
+  const sameRead = usageRead?.accountKey === accountKey && usageRead.sessionId === sessionId;
+  const newRead = opening || (!afterSync && (!sameRead || !usageObservers));
+  if (newRead) {
+    usageRead = { accountKey, sessionId, index: null, status: "loading", running: false, refreshAgain: false };
+  } else if (!sameRead || !usageObservers) {
+    usageRead = null;
+  }
+  const read = usageRead;
+  if (afterSync) pendingQuotaWarning = { accountKey, sessionId };
+  if (newRead || !sameRead || !display.quota) {
+    updateDisplay({ quota: null, quotaStatus: "loading", usage: null, usageStatus: read?.status ?? "idle" });
+  }
+  if (read?.quotaFlight) {
+    // 清单延迟或不可用时，配额响应仍能更新显示并完成同步后的告警检查。
+    void refreshUsageIndex(read);
+    read.quotaTailAfterSync ||= afterSync;
+    if (!read.quotaTail) {
+      const generation = quotaRequest;
+      read.quotaTail = read.quotaFlight.then(() => {
+        read.quotaTail = undefined;
+        const warnAfterSync = read.quotaTailAfterSync === true;
+        read.quotaTailAfterSync = false;
+        if (generation !== quotaRequest) return;
+        const account = readOrangeCloudAccount();
+        if (account.sessionId !== sessionId || account.accountKey !== accountKey) return;
+        return startQuotaRequest(sessionId, accountKey, read === usageRead ? read : null, warnAfterSync);
+      });
     }
-  } catch (error) {
-    if (readOrangeCloudAccount().sessionId !== sessionId) return;
-    if (request === quotaRequest) updateDisplay({ quota: null, quotaStatus: "error" });
-    reportOrangeCloudError("酸橙云用量查询失败：" + orangeCloudErrorMessage(error));
+    return read.quotaTail;
+  }
+  const pending = startQuotaRequest(sessionId, accountKey, read, afterSync);
+  if (read) void refreshUsageIndex(read);
+  return pending;
+}
+
+function startQuotaRequest(sessionId: string, accountKey: string, read: UsageRead | null, afterSync: boolean): Promise<void> {
+  const request = ++quotaRequest;
+  if (afterSync) pendingQuotaWarning = { accountKey, sessionId };
+  const pending: Promise<void> = receiveQuota().finally(() => {
+    if (read?.quotaFlight === pending) read.quotaFlight = undefined;
+  });
+  if (read) read.quotaFlight = pending;
+  return pending;
+
+  async function receiveQuota(): Promise<void> {
+    const active = () => {
+      const account = readOrangeCloudAccount();
+      return request === quotaRequest && account.sessionId === sessionId && account.accountKey === accountKey;
+    };
+    try {
+      const quota = await yituliuRequest(sessionId, "/oauth2/config/quota", { cache: "no-store" });
+      if (!active()) return;
+      if (!isQuota(quota)) throw new Error("酸橙云返回的配额数据无效。");
+      const current = read === usageRead ? read : null;
+      updateDisplay({ quota, quotaStatus: "ready", usage: estimateOrangeCloudUsage(current?.index ?? null, quota),
+        usageStatus: current?.status ?? "idle" });
+      const needsQuotaWarning = pendingQuotaWarning?.accountKey === accountKey && pendingQuotaWarning.sessionId === sessionId;
+      if (needsQuotaWarning && 10n * BigInt(quota.usedBytes) > 9n * BigInt(quota.limitBytes)) {
+        reportOrangeCloudError("酸橙云存储用量已超过 90%，请释放空间或申请提额。");
+      }
+      pendingQuotaWarning = null;
+    } catch (error) {
+      if (!active()) return;
+      pendingQuotaWarning = null;
+      updateDisplay({ quota: null, quotaStatus: "error", usage: null, usageStatus: "idle" });
+      reportOrangeCloudError("酸橙云用量查询失败：" + orangeCloudErrorMessage(error));
+    }
   }
 }
 
 export function refreshOrangeCloudQuota(): Promise<void> { return queryQuota(false); }
+/** 气泡打开时重新读取账号，关闭后后台同步只刷新服务端配额。 */
+export function observeOrangeCloudUsage(): () => void {
+  usageObservers++;
+  void queryQuota(false, true);
+  return () => {
+    if (--usageObservers === 0) usageRead = null;
+  };
+}
+
 export function checkOrangeCloudQuotaAfterSync(): Promise<void> { return queryQuota(true); }
 
 /** 首次打开页面检查历史会话，运行中恢复前台、恢复网络或令牌到期时也重新验证。 */

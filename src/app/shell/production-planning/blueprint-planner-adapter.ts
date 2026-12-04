@@ -1,7 +1,9 @@
 import type { BlueprintPlannerProductionPlan } from "@/domain/blueprint-planner";
 import { formatPlannerCycleIssue } from "@/shared/planner-cycle";
 import { resolveRegistryDisplayName } from "@/shared/i18n";
-import { computeProductionPlan, type ProductionPlanningIndex, type ProductionPlanningPort, type ProductionPlanningRequest } from "./production-planning-model";
+import { isReactorPoolDefinition } from "@/shared/registry/reactor-pools";
+import { normalizeProductionPlanningCandidateChoiceId } from "./production-planning-candidate";
+import { computeProductionPlan, type ProductionPlanningIndex, type ProductionPlanningItemNode, type ProductionPlanningPort, type ProductionPlanningRequest } from "./production-planning-model";
 
 export function createBlueprintPlannerPlan(input: {
   readonly request: ProductionPlanningRequest;
@@ -20,6 +22,27 @@ export function createBlueprintPlannerPlan(input: {
     const item = input.index.itemById.get(itemId);
     return item ? resolveRegistryDisplayName(item, "zh-CN", input.registryNames) : itemId;
   }));
+  const explicitChoices = new Set<string>();
+  const visitChoice = (node: ProductionPlanningItemNode) => {
+    const production = node.recipeNode;
+    if (!production) return;
+    const selected = request.recipeChoices.get(node.itemId);
+    if (selected !== undefined) {
+      const candidateId = normalizeProductionPlanningCandidateChoiceId(selected);
+      if (candidateId === production.candidateId || candidateId.startsWith("recipe:")
+        && input.index.probabilityGroupByMemberRecipeId.get(candidateId.slice("recipe:".length)) === production.candidateId) {
+        explicitChoices.add(production.candidateId);
+      }
+    }
+    production.inputItems.forEach(visitChoice);
+    production.deviceMinimumConsumptionItems.forEach(visitChoice);
+  };
+  result.roots.forEach(visitChoice);
+  const poolSelection = (recipeId: string, candidateId: string): { poolSelection?: "auto" | "fixed" } => {
+    const recipe = input.index.recipeById.get(recipeId);
+    return recipe && isReactorPoolDefinition(recipe.machineId)
+      ? { poolSelection: explicitChoices.has(candidateId) ? "fixed" : "auto" } : {};
+  };
   const flow = (port: ProductionPlanningPort) => ({ itemId: port.itemId, perMinute: port.perMinute });
   return {
     name: input.name, sourceBaseId: input.sourceBaseId,
@@ -43,6 +66,7 @@ export function createBlueprintPlannerPlan(input: {
           const cyclesPerMinute = entry.cyclesPerMinute * branch.share;
           return [{
             recipeId: recipe.id,
+            ...poolSelection(recipe.id, entry.candidateId),
             cyclesPerMinute,
             deviceCount: entry.deviceCount * branch.share,
             inputs: entry.inputs.map(port => ({
@@ -58,7 +82,8 @@ export function createBlueprintPlannerPlan(input: {
         });
       }
       return entry.recipeId === null ? [] : [{
-        recipeId: entry.recipeId, cyclesPerMinute: entry.cyclesPerMinute, deviceCount: entry.deviceCount,
+        recipeId: entry.recipeId, ...poolSelection(entry.recipeId, entry.candidateId),
+        cyclesPerMinute: entry.cyclesPerMinute, deviceCount: entry.deviceCount,
         // 2026-10-29：求解器 inputs 已含运行耗材；任务契约将 runningInputs 单列，必须拆开以免图中重复消耗。
         inputs: entry.inputs.map(port => ({ itemId: port.itemId, perMinute: Number((port.perMinute
           - (entry.deviceMinimumConsumptionInputs.find(running => running.itemId === port.itemId)?.perMinute ?? 0)).toFixed(4)) }))

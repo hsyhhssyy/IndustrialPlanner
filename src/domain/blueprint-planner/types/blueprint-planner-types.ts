@@ -10,6 +10,8 @@ export interface BlueprintPlannerFlow {
 
 export interface BlueprintPlannerRecipePlan {
   readonly recipeId: string;
+  /** 反应池配方允许自动选型时可使用注册的等效变体；缺省保留原设备型号。 */
+  readonly poolSelection?: "auto" | "fixed";
   readonly cyclesPerMinute: number;
   readonly deviceCount: number;
   readonly inputs: readonly BlueprintPlannerFlow[];

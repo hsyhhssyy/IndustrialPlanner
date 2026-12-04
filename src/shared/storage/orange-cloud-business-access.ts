@@ -1,5 +1,5 @@
 import { readOrangeCloudAccount } from "./orange-cloud-account";
-import type { OrangeCloudCollection } from "./orange-cloud-data";
+import { readOrangeCloudView, type OrangeCloudView, type OrangeCloudChange, type OrangeCloudCollection } from "./orange-cloud-data";
 
 /** 业务持久化入口由 Sync 宿主绑定，后台持久化与用户发起的前台操作共用同一个版本基线。 */
 export type OrangeBusinessCollection = Exclude<OrangeCloudCollection, "blueprints" | "blueprint-folders">;
@@ -12,7 +12,11 @@ export interface OrangeBusinessEdit {
   foreground?: boolean;
 }
 
+export type OrangeBusinessTarget = Pick<OrangeBusinessEdit, "collection" | "assetId">;
+export type OrangeBusinessSelection = (view: OrangeCloudView, drafts: ReadonlyMap<string, OrangeCloudChange>) => readonly OrangeBusinessTarget[];
+
 export interface OrangeBusinessAccess {
+  refreshSelected(select: OrangeBusinessSelection, verified?: OrangeCloudView): Promise<OrangeCloudView>;
   refresh(collections: readonly OrangeBusinessCollection[], assetId?: string): Promise<void>;
   save(edits: readonly OrangeBusinessEdit[]): Promise<void>;
 }
@@ -48,6 +52,20 @@ function getAccess(): OrangeBusinessAccess | null {
   if (!account.canSync) return null;
   if (!installed) throw new Error("酸橙云同步尚未就绪");
   return installed;
+}
+
+/** 云端目录只使用本次在线校验的索引，完整正文由使用或编辑操作单独读取。 */
+export async function readOrangeBusinessDirectory(): Promise<OrangeCloudView | null> {
+  if (getAccess()) return readOrangeCloudView();
+  await waitForOrangeLocalCopy();
+  return null;
+}
+
+export async function refreshOrangeBusinessSelection(select: OrangeBusinessSelection, verified?: OrangeCloudView): Promise<OrangeCloudView | null> {
+  const access = getAccess();
+  if (access) return access.refreshSelected(select, verified);
+  await waitForOrangeLocalCopy();
+  return null;
 }
 
 export async function refreshOrangeBusiness(

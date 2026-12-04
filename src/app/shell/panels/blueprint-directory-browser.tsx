@@ -1,7 +1,7 @@
 import type {
   BlueprintLibraryDirectoryListing,
   BlueprintLibraryFolder,
-  BlueprintLibraryRecord,
+  BlueprintLibrarySummary,
 } from "@/shared/blueprints/blueprint-library";
 import type { BlueprintLibraryDescriptor } from "@/shared/blueprints/blueprint-library";
 import LucideChevronLeft from "~icons/lucide/chevron-left";
@@ -27,7 +27,7 @@ interface BlueprintDirectoryBrowserProps {
   readonly onToggleCreateFolder: () => void;
   readonly onOpenFolder: (folder: BlueprintLibraryFolder) => void;
   readonly onEditFolder: (folder: BlueprintLibraryFolder) => void;
-  readonly onSelectBlueprint: (record: BlueprintLibraryRecord) => void;
+  readonly onSelectBlueprint: (record: BlueprintLibrarySummary) => void;
 }
 
 function formatBreadcrumbPath(options: {

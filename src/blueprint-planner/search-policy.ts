@@ -30,7 +30,10 @@
 // AI-CORRECTION 2026-11-29：所有任务共用尺寸和分支目录；组姿态由分支执行访次推进。旧目录按统一迁移规则重建。
 // AI-CORRECTION 2026-12-02：端口重配按受阻端数计罚；v40 按当前规则重新验收成品并重建搜索状态。
 // AI-CORRECTION 2026-12-03：固定外框初排补足合法边缘，v41 已验收成品重验后保留，搜索状态按新初排规则重建。
-export const PLANNER_ALGORITHM_VERSION = "hierarchical-module-routing-42-outline-placement";
+// AI-CORRECTION 2026-12-03：反应池生产分组建立独立覆盖，保留并复验 v42 已交付成果。
+// AI-CORRECTION 2026-12-04：预摆反应池按成组后的物理实体匹配，旧分支覆盖不能代表新的候选。
+// Original code: export const PLANNER_ALGORITHM_VERSION = "hierarchical-module-routing-43-reactor-production";
+export const PLANNER_ALGORITHM_VERSION = "hierarchical-module-routing-44-reactor-placement-matching";
 
 /** 首解面积随设备规模增长；70×70 是交付硬上限，不能用倍率突破。 */
 // AI-CORRECTION 2026-10-16：用户改为线性三倍面积；仓库口长度只约束可行长宽，不再平方放大面积。

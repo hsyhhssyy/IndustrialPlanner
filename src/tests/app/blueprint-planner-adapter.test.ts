@@ -67,3 +67,20 @@ describe("EDA 物理设备耗材配平", () => {
     expect(plan.recipes.some(recipe => recipe.recipeId === input.recipeChoices.get("item_liquid_xiranite"))).toBe(true);
   });
 });
+
+describe("EDA 反应池型号选择", () => {
+  it("区分自动配方与用户显式选择扩容池，并保持同样的供需", () => {
+    const target = "item_liquid_plant_grass_1";
+    const expanded = "r_mix_pool_liquid_plant_grass_1_from_powder_and_water_basic_large";
+    const input: ProductionPlanningRequest = { ...request(), targets: [port(target, 30)],
+      supplies: [port("item_plant_grass_powder_1", 30), port("item_liquid_water", 30)],
+      recipeChoices: new Map(), infiniteItemIds: new Set() };
+    const args = { index, activeActivityIds, sourceBaseId: "wuling_protocol_core", name: "锦草溶液" };
+    const automatic = createBlueprintPlannerPlan({ ...args, request: input });
+    const fixed = createBlueprintPlannerPlan({ ...args, request: { ...input, recipeChoices: new Map([[target, expanded]]) } });
+    expect(automatic.recipes).toEqual([expect.objectContaining({ poolSelection: "auto", cyclesPerMinute: 30 })]);
+    expect(fixed.recipes).toEqual([expect.objectContaining({ recipeId: expanded, poolSelection: "fixed", cyclesPerMinute: 30 })]);
+    expect(fixed.targets).toEqual(automatic.targets);
+    expect(fixed.externalSupplies).toEqual(automatic.externalSupplies);
+  });
+});

@@ -9,10 +9,13 @@ import { getPlannerPorts } from "./geometry";
 import type { PlannerNetwork, PlannerNode, PlannerWire } from "./model";
 import type { PlannerRouter } from "./router";
 import { transformManualPlacement } from "@/shared/geometry/manual-layout-transform";
-import { manualBindingKey, matchesManualWarehousePort } from "@/shared/planner-manual-binding";
+// Original code: import { manualBindingKey, matchesManualWarehousePort } from "@/shared/planner-manual-binding";
+import { matchesManualWarehousePort } from "@/shared/planner-manual-binding";
 import { assertManualFrameOutline, hasManualWarehouseEdges, manualFrameAnchor, manualWarehouseSide } from "./manual-frame";
-import { assertManualEntities, isManualNode, manualNodeView } from "./manual-constraints";
+import { assertManualEntities, isManualNode, manualNodeView, matchesManualPlacementNode } from "./manual-constraints";
 import { preparePlantPreload } from "./support";
+import { createManualProductionNetwork, selectManualReactorProduction } from "./manual-layout";
+import { configuredReactorProductionChannels } from "./reactor-production";
 import { assertPlannerSupplyExchangeProgress, type PlannerSupplyExchangeProgress } from "./equal-supply-exchange";
 
 /** 续搜只序列化可变状态和 Registry id，不复制设备定义，也不把已验证结果作为可修改对象传入。 */
@@ -119,6 +122,7 @@ export function capturePlannerSeed(request: BlueprintPlannerRequest, network: Pl
       nodes: network.nodes.filter(node => request.blueprintSource || node.purpose !== "power" || node.manualFacility || node.manualPlacement).map(node => ({
       entity: { ...node.entity, position: point(node.entity.position) }, recipeId: node.recipe?.id ?? null,
       purpose: node.purpose, inputs: node.inputs, outputs: node.outputs, external: node.external,
+      reactorChannels: node.reactorChannels,
       boundaryPort: node.boundaryPort,
       manualPlacement: node.manualPlacement && { ...node.manualPlacement, position: point(node.manualPlacement.position) },
       manualBoundarySide: node.manualBoundarySide, manualBoundaryReference: node.manualBoundaryReference, manualFacility: node.manualFacility,
@@ -143,6 +147,35 @@ export function restorePlannerSeed(registry: RegistryContract, request: Blueprin
     if (!definition || (recipeId !== null && !recipe)) throw new Error("续搜布局引用了不存在的设备或配方。");
     return { ...node, definition, recipe };
   }) };
+  const reactorIndex = network.reactorProductionIndex;
+  const savedPools = network.nodes.filter(node => node.reactorChannels !== undefined);
+  if (!request.blueprintSource && network.nodes.some(node => {
+    const configured = configuredReactorProductionChannels(node.definition, node.entity.config);
+    return configured.length > 1 && (!reactorIndex || !network.reactorProductionLayout
+      || configured.length !== node.reactorChannels?.length);
+  })) throw new Error("续搜蓝图的反应池多通道配置缺少完整生产分组。");
+  if (reactorIndex !== undefined || network.reactorProductionLayout !== undefined || savedPools.length) {
+    if (!reactorIndex || request.blueprintSource) throw new Error("续搜反应池缺少生产分组索引。");
+    const expected = createManualProductionNetwork(registry, request);
+    selectManualReactorProduction(registry, expected, reactorIndex);
+    const expectedPools = expected.nodes.filter(node => node.reactorChannels !== undefined);
+    if (expected.reactorProductionLayout?.id !== network.reactorProductionLayout?.id
+      || JSON.stringify(expected.reactorProductionLayout) !== JSON.stringify(network.reactorProductionLayout)
+      || savedPools.length !== expectedPools.length) throw new Error("续搜反应池生产分组与当前计划不一致。");
+    const flows = (items: PlannerNode["inputs"]) => items.map(flow =>
+      [flow.itemId, flow.perMinute, flow.storageGroupIds?.slice().sort() ?? []] as const)
+      .sort(([left], [right]) => left.localeCompare(right));
+    for (const pool of expectedPools) {
+      const saved = savedPools.find(node => node.entity.id === pool.entity.id);
+      if (!saved || saved.definition.id !== pool.definition.id || saved.recipe?.id !== pool.recipe?.id
+        || JSON.stringify(saved.reactorChannels) !== JSON.stringify(pool.reactorChannels)
+        || JSON.stringify(saved.entity.config.channelRecipes) !== JSON.stringify(pool.entity.config.channelRecipes)
+        || JSON.stringify(flows(saved.inputs)) !== JSON.stringify(flows(pool.inputs))
+        || JSON.stringify(flows(saved.outputs)) !== JSON.stringify(flows(pool.outputs))) {
+        throw new Error("续搜反应池通道、负荷或净物流与当前计划不一致。");
+      }
+    }
+  }
   const limits = resolvePlannerDimensionConstraint(registry, request);
   if (!request.blueprintSource && (network.baseSide !== 2 || !matchesPlannerDimensionConstraint(limits, seed.width, seed.height, 2))) {
     throw new Error("续搜布局底边必须位于下方，尺寸按横向底边与纵向侧边解释。");
@@ -213,15 +246,18 @@ export function restorePlannerSeed(registry: RegistryContract, request: Blueprin
         || anchor.y !== undefined && transform.translation.y !== anchor.y) throw new Error("续搜预摆设备组未保持锁定的边界。");
     }
     const manualNodes = network.nodes.filter(node => isManualNode(registry, node));
-    const compatible = (node: typeof manualNodes[number], reference: NonNullable<typeof node.manualBoundaryReference>) =>
-      node.definition.id === reference.definitionId
-      && (manual.mode === "device" || (node.recipe?.id ?? null) === reference.recipeId)
-      && manualBindingKey(manualNodeView(node), manual.mode) === manualBindingKey(reference, manual.mode);
+    // AI-CORRECTION 2026-12-04：恢复用同一物理实体匹配，指定配方可以位于任意已验证通道。
+    // const compatible = (node: typeof manualNodes[number], reference: NonNullable<typeof node.manualBoundaryReference>) =>
+    // node.definition.id === reference.definitionId
+    // && (manual.mode === "device" || (node.recipe?.id ?? null) === reference.recipeId)
+    // && manualBindingKey(manualNodeView(node), manual.mode) === manualBindingKey(reference, manual.mode);
     const used = new Set<string>();
     const placed = new Map<string, (typeof manual.placements)[number]>();
     for (const source of manual.placements) {
       const pose = transformManualPlacement(source, registry.queries.findEntityDefinition(source.referenceNode.definitionId)!, transform!);
-      const matches = manualNodes.filter(node => !placed.has(node.entity.id) && compatible(node, source.referenceNode)
+      // Original code: const matches = manualNodes.filter(node => !placed.has(node.entity.id) && compatible(node, source.referenceNode)
+      const matches = manualNodes.filter(node => !placed.has(node.entity.id)
+        && matchesManualPlacementNode(manualNodeView(node), source.referenceNode, manual.mode, node.reactorChannels?.map(channel => channel.recipeId))
         && node.entity.position.x === pose.position.x && node.entity.position.y === pose.position.y && node.entity.rotation === pose.rotation);
       const node = matches.find(node => node.manualPlacement?.referenceNode.id === source.referenceNode.id) ?? matches[0];
       if (!node) throw new Error("续搜丢失预摆设备的实例绑定。");

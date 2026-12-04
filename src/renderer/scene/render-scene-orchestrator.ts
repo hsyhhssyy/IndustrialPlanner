@@ -29,7 +29,7 @@ import type {
 } from "@/domain/shared/logistics"
 import { resolveAppThemeColorNumber } from "@/shared/theme/app-theme-color"
 import { resolveEffectiveCanvasTheme } from "@/shared/theme/canvas-theme"
-import { createMemorySnapshotCollector, type MemorySnapshotCollector } from "./memory-monitor"
+import { createMemorySnapshotCollector, readRenderMemoryUsage, type MemorySnapshotCollector } from "./memory-monitor"
 import { configureSceneRenderGroups } from "./render-group-policy"
 import { Container } from "pixi.js"
 import { resolveRenderResolutionFromPresentation } from "../render-resolution"
@@ -533,6 +533,14 @@ export function createRenderSceneOrchestrator(
   const diagnosticSession = createRenderDiagnosticSession({
     host: renderHost,
     documentVersion: () => committedDocumentVersion,
+    readMemoryUsage: () => {
+      const renderer = app.renderer
+      if (!renderer || ("gl" in renderer && renderer.context.isLost)) {
+        return readRenderMemoryUsage(undefined)
+      }
+      const textureSystem = renderer.texture
+      return readRenderMemoryUsage("managedTextures" in textureSystem ? textureSystem : undefined)
+    },
     layers: {
       "without-belt-cargo": beltCargoOverlayLayer,
       "without-pipe-fluid": logisticsBakedFlow.fluid,

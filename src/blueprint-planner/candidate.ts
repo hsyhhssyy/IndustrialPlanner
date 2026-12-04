@@ -18,7 +18,7 @@ import { resolveRegistryDisplayName } from "@/shared/i18n";
 // Original code:
 // import { resolveEntityGridRect } from "@/shared/geometry/power-range";
 
-import { createManualProductionNetwork, stabilizeManualNodes } from "./manual-layout";
+import { createManualProductionNetwork, selectManualReactorProduction, stabilizeManualNodes } from "./manual-layout";
 import { assertManualFrameOutline, configureManualFrame, manualPositionOutlineConstraint, manualWarehouseMask, matchesManualPositionOutline } from "./manual-frame";
 import { transformManualPlacement } from "@/shared/geometry/manual-layout-transform";
 // AI-REMOVED 2026-11-29: Reason: 候选只在自动准备前绑定一次；恢复依据种子中的组位姿。Trigger: 统一高级自动 EDA。
@@ -56,7 +56,7 @@ import { constructCompactLayout } from "./constructive-layout";
 import { capturePlannerSeed, restorePlannerSeed, plannerRequestKey, type PlannerSearchSeed } from "./search-seed";
 import { resolvePlannerAttempt } from "./search-portfolio";
 import { type PlannerOutline, PLANNER_MAX_SIDE, assertPlannerOutline, initialPlannerOutline, continuationOutline, fixedOutlineMinimum, positionedPlannerOutlines } from "./search-outline";
-import { assertPlannerCandidateBounds, resolvePlannerVerificationEngine } from "./verification";
+import { assertPlannerCandidateBounds, reactorProductionObservationSeconds, resolvePlannerVerificationEngine } from "./verification";
 import { PlannerBoundary } from "./boundary";
 import { combinePlannerRouting, createPlannerDiagnostics, startPlannerRouting } from "./search-diagnostics";
 import type { PlannerSearchSession, PlannerSearchSessions } from "./search-sessions";
@@ -293,6 +293,13 @@ async function createPlannerAttempt(
     }
   }
   let network = resumed?.network ?? restored?.network ?? createManualProductionNetwork(registry, request);
+  if (attemptStrategy.reactorProductionIndex !== undefined) {
+    if (!resumed && !restored) selectManualReactorProduction(registry, network, attemptStrategy.reactorProductionIndex);
+    else if (attemptStrategy.reactorProductionIndex !== network.reactorProductionIndex
+      && !(attemptStrategy.reactorProductionIndex === "0" && network.reactorProductionIndex === undefined)) {
+      throw new PlannerCandidateError("续搜种子与已选反应池分组不一致。");
+    }
+  }
   if (environmentLimits) {
     const counts = new Map<string, number>();
     const nodes = network.nodes.filter(node => {
@@ -1164,11 +1171,11 @@ async function createPlannerAttempt(
     const arrival = converterStartupTimes(network, wires, travelSeconds);
     const entities = [...network.nodes.map((node) => node.entity), ...router.entities];
     configureConverterStartupInventory(network, id => arrival.get(id)!);
-    assertConverterAutomaticStartup(registry, network, wires);
     // AI-CORRECTION 2026-10-26：保留手动补料仅等待普通原料的修复；储罐库存仍按完整回流时间计算。
     const manualArrival = request.options.converterStartup === "manual"
       ? converterInputArrivalTimes(registry, network, wires, travelSeconds) : arrival;
     const scheduledSlots = scheduleConverterStartups(registry, network, id => manualArrival.get(id)!, wires);
+    assertConverterAutomaticStartup(registry, network, wires, scheduledSlots);
   // AI-REMOVED 2026-10-05:
   // Reason: 存取线改为盒外边界，统一仓库口与外接入口布局。
   // Trigger: 用户确认外部存取线、最多连续面数及外接传送带互斥规则。
@@ -1265,8 +1272,8 @@ async function createPlannerAttempt(
           && (node.purpose === "product" || node.purpose === "byproduct"))
           .map(node => stashSubmissionProbe(node.entity.id, node.inputs[0]!.itemId))],
         warmupSeconds: Math.max(180, Math.ceil(Math.max(...arrival.values()) * 3)),
-        observationSeconds: 120, inventorySampleCount: 9, maxWallTimeMs: 120_000,
-        collectAnalysis: network.nodes.some(node => node.definition.id === "storager_1"
+        observationSeconds: reactorProductionObservationSeconds(network.nodes), inventorySampleCount: 9, maxWallTimeMs: 120_000,
+        collectAnalysis: !!network.reactorProductionLayout || network.nodes.some(node => node.definition.id === "storager_1"
           && (node.purpose === "product" || node.purpose === "byproduct")),
         activeActivityIds: request.plan.activeActivityIds,
       },

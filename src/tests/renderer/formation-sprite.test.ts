@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
+import { Container, Texture } from "pixi.js";
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
-import { resolveBlueprintFormationCanvasRect, resolveFormationCanvasRect, resolveFormationMarkerDirection, resolveFormationPlayback } from "@/renderer/ranges/formation-sprite";
+import { describe, expect, it, vi } from "vitest";
+import { FormationSprite, resolveBlueprintFormationCanvasRect, resolveFormationCanvasRect, resolveFormationMarkerDirection, resolveFormationPlayback } from "@/renderer/ranges/formation-sprite";
+import { FormationSpriteLayer, type FormationSpriteInstance } from "@/renderer/ranges/formation-sprite-layer";
+import { FormationTextures } from "@/renderer/ranges/formation-textures";
+import { RenderResourceScope } from "@/renderer/texture";
 import type { FormationSpriteManifest } from "@/shared/formation-sprite-assets";
 import { resolveViewportRectFromWorldGridRect } from "@/shared/geometry/viewport-transform";
 
@@ -82,5 +86,88 @@ describe("阵列贴图播放", () => {
     expect(resolveFormationPlayback(profile, 0, null, true)).toEqual({ phase: "idle", frame: 0 });
     expect(resolveFormationPlayback(profile, 11, 1, true, 1)).toEqual({ phase: "idle", frame: 24 });
     expect(resolveFormationPlayback(profile, 11.25, 1.25, true, 1.25)).toEqual({ phase: "idle", frame: 27 });
+  });
+});
+
+describe("阵列贴图层级", () => {
+  it.each(["ming", "hui", "heng"] as const)("%s 仅在阵列可绘制时随外观调整层级", async visual => {
+    const resources = new RenderResourceScope(vi.fn());
+    const background = new Container();
+    const baseBoundary = new Container();
+    const range = new Container();
+    const blueprint = new Container();
+    const beltEntities = new Container();
+    const beltInsertion = new Container();
+    const beltCargo = new Container();
+    const layer = new FormationSpriteLayer(resources, {
+      background: { parent: background, before: range },
+      blueprint: { parent: blueprint, before: beltInsertion },
+    });
+    background.addChild(baseBoundary, layer.container, range);
+    blueprint.addChild(beltEntities, beltInsertion, beltCargo);
+    const backgroundLookup = vi.spyOn(background, "getChildIndex");
+    const blueprintLookup = vi.spyOn(blueprint, "getChildIndex");
+    const backgroundInsertion = vi.spyOn(background, "addChildAt");
+    const blueprintInsertion = vi.spyOn(blueprint, "addChildAt");
+    const fetchManifest = vi.fn(async () => new Response(JSON.stringify(formations)));
+    vi.stubGlobal("fetch", fetchManifest);
+    vi.spyOn(FormationTextures.prototype, "get").mockReturnValue(Texture.EMPTY);
+    const update3D = vi.spyOn(FormationSprite.prototype, "update").mockReturnValue(false);
+    const ctx = { displayRotation: 0 as const, viewportCenter: { x: 23, y: 33 },
+      viewportBounds: { left: 0, top: 0, width: 720, height: 480 }, gridCellPixelSize: 27,
+      visibleGridRect: { x: 11, y: 24, width: 24, height: 18 }, nowMs: 1000, initializeTexture: vi.fn() };
+    const instance: FormationSpriteInstance = {
+      key: visual, visual, gridRect: { x: 20, y: 31, width: 5, height: 5 },
+      tier: 1, layoutTier: 1, incomingDirections: [], elapsedSeconds: 0, idleEnabled: false,
+      settlementOffsetSeconds: null, secondsSinceSettlement: null,
+    };
+
+    try {
+      layer.sync(ctx, [instance], true);
+      expect(layer.container.children).toHaveLength(1);
+      expect(layer.container.parent).toBe(blueprint);
+      expect(blueprint.children).toEqual([beltEntities, layer.container, beltInsertion, beltCargo]);
+      expect(background.children).toEqual([baseBoundary, range]);
+      expect(blueprintLookup).toHaveBeenCalledWith(beltInsertion);
+      expect(blueprintInsertion).toHaveBeenCalledTimes(1);
+
+      const notDrawable: readonly (readonly FormationSpriteInstance[])[] = [
+        [],
+        [{ ...instance, visual: "white" }],
+        [{ ...instance, gridRect: { ...instance.gridRect, x: 200 } }],
+      ];
+      for (const instances of notDrawable) {
+        layer.sync(ctx, instances, false);
+        layer.sync(ctx, instances, true);
+        expect(layer.container.children).toHaveLength(0);
+      }
+      expect(fetchManifest).not.toHaveBeenCalled();
+      expect(layer.container.parent).toBe(blueprint);
+      expect(backgroundLookup).not.toHaveBeenCalled();
+      expect(blueprintLookup).toHaveBeenCalledTimes(1);
+      expect(backgroundInsertion).not.toHaveBeenCalled();
+      expect(blueprintInsertion).toHaveBeenCalledTimes(1);
+
+      layer.sync(ctx, [instance], false);
+      expect(fetchManifest).toHaveBeenCalledTimes(1);
+      expect(layer.container.parent).toBe(blueprint);
+      expect(backgroundLookup).not.toHaveBeenCalled();
+      await resources.waitForIdle();
+
+      layer.sync(ctx, [instance], false);
+      expect(update3D).toHaveBeenCalledTimes(1);
+      expect(layer.container.parent).toBe(background);
+      expect(background.children).toEqual([baseBoundary, layer.container, range]);
+      expect(blueprint.children).toEqual([beltEntities, beltInsertion, beltCargo]);
+      expect(backgroundLookup).toHaveBeenCalledWith(range);
+      expect(backgroundInsertion).toHaveBeenCalledTimes(1);
+    } finally {
+      layer.destroy();
+      background.destroy({ children: true });
+      blueprint.destroy({ children: true });
+      resources.dispose();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
   });
 });

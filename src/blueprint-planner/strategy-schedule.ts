@@ -11,6 +11,8 @@ export interface PlannerAttemptStrategy {
   /** 直接搜索已验证成果的真实设备与连接，不用无身份种子替代另一组合。 */
   readonly unitReference?: string;
   readonly reactorCursor?: number;
+  /** 生产通道和设备分组的确定性索引，独立于借池接线。 */
+  readonly reactorProductionIndex?: string;
   readonly restart: boolean;
   readonly reduce: boolean;
   readonly conduitTopology: "shared" | "trunk" | "local";

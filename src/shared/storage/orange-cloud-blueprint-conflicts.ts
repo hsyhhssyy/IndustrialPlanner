@@ -35,7 +35,7 @@ export async function resolveOrangeBlueprintConflict(op: OrangeCloudWrite, confl
   const active = chooser;
   const change = op.changes[0];
   if (!active || !change || !isOrangeBlueprintWrite(op) || op.id !== conflict.operationId) throw conflict;
-  const view = await readOrangeCloudView();
+  const view = await readOrangeCloudView({items: [change]});
   guard(view);
   if (op.accountKey !== view.accountKey) throw new Error("该笔蓝图待写不属于当前账号。");
   const choices = await active.choose([change], view);

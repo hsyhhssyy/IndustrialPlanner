@@ -8,7 +8,9 @@ export function createFactorioDenseBlueprintEngine(
   options: BlueprintExecutionEngineOptions,
 ): BlueprintExecutionEngine {
   const layout = compileFactorioDenseTopologyLayout(options.topology, registry);
-  const kernel = new FactorioDenseSimulationKernel(options.topology, layout, registry);
+  // AI-CORRECTION 2026-12-03：蓝图请求开启分析时才向 Dense 订阅真实配方批次提交。
+  // Original code: const kernel = new DenseSimulationKernel(options.topology, layout, registry);
+  const kernel = new FactorioDenseSimulationKernel(options.topology, layout, registry, undefined, undefined, options.onRecipeCompleted);
   kernel.setPowerMode(options.powerMode);
   for (const patch of options.initialSlots) kernel.patchRuntimeSlot(patch);
   let disposed = false;

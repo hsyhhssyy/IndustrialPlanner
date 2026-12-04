@@ -210,6 +210,9 @@ export function assertPlannerBranchCheckpoint(checkpoint: PlannerBranchCheckpoin
       || !selection.dimension || !safe(selection.dimension.width, 1) || !safe(selection.dimension.height, 1)
       || typeof selection.strategy?.unitKey !== "string" || selection.strategy.unitKey !== selection.combinationId
         && !selection.strategy.unitKey.startsWith(selection.combinationId + "/reactor-")
+      || selection.strategy.reactorProductionIndex !== selection.values.reactorProduction
+      || selection.strategy.reactorProductionIndex !== undefined
+        && !selection.combinationId.split("/").includes(`reactorProduction=${selection.strategy.reactorProductionIndex}`)
       || selection.strategy.groupPoseVisit === undefined || !safe(selection.strategy.groupPoseVisit)
       || !Number.isFinite(selection.priority) || !isPlannerBranchFact(selection.primaryAxis) || !unsigned(selection.primaryValue)
       || !isPlannerBranchValues(selection.values) || selection.values[selection.primaryAxis] !== selection.primaryValue

@@ -2,7 +2,7 @@
 
 [返回 README](../../README.md#蓝图嵌入)
 
-通过 iframe 在自己的网站展示蓝图，复用主站的画布与仿真能力。嵌入页支持鼠标和触摸平移、缩放，但不能编辑；运行、暂停、显示模式和设备动画可由父页面控制，按钮的位置和样式由接入方决定。
+通过 iframe 在自己的网站展示蓝图，复用主站的画布与仿真能力。嵌入页支持鼠标和触摸平移、缩放，接入方也可以允许浏览者移动清单中的整张蓝图。运行、暂停、显示模式和设备动画可由父页面控制，按钮的位置和样式由接入方决定。
 
 ## 嵌入画布
 
@@ -33,6 +33,7 @@
 | `embed` | 单图传 `blueprint`，远程清单传 `layout`，内联清单传由 `{ f, p }` 条目组成的 JSON 数组文本 | 必填 |
 | `blueprintUrl` | 单图的 JSON 文件地址 | 单图模式必填 |
 | `layoutUrl` | 整份 `[{ f, p }]` 清单的 JSON 文件地址 | `embed=layout` 时必填 |
+| `allowMove` | 内联清单和远程清单传 `1` 允许拖动整张蓝图，传 `0` 使用浏览手势。单图入口沿用浏览手势 | `0` |
 | `baseId` | 整张画布的目标基地 ID | 沿用唯一的原生蓝图基地。纯游戏蓝图使用 `draft_box` |
 | `view` | `3d-top` 或 `blueprint` | `3d-top` |
 | `animations` | `1` 播放设备动画，`0` 关闭 | `0` |
@@ -63,6 +64,7 @@
 const viewer = new URL("https://endfield.amiyabot.com/");
 viewer.searchParams.set("embed", "layout");
 viewer.searchParams.set("layoutUrl", "/layouts/example/layout.json");
+viewer.searchParams.set("allowMove", "1");
 document.querySelector("iframe").src = viewer.href;
 ```
 
@@ -77,6 +79,7 @@ const layout = [
   { f: "/blueprints/dual-oven-xiranite.json", p: "60x10" },
 ];
 viewer.searchParams.set("embed", JSON.stringify(layout));
+viewer.searchParams.set("allowMove", "1");
 document.querySelector("iframe").src = viewer.href;
 ```
 
@@ -85,6 +88,14 @@ document.querySelector("iframe").src = viewer.href;
 显式传入 `baseId` 时，所有蓝图统一使用该基地。省略时，如果原生蓝图含有多个不同的基地 ID，查看器报告 `BASE_CONFLICT`，需要显式选定一个基地。相邻格上方向匹配的传送带和管道可以跨文件传输，供电设备可以覆盖相邻蓝图，仓库端点访问同一份基地库存。
 
 清单错误提示会指出相关条目，序号从 1 开始。文件地址、读取或解码错误会同时给出文件地址，无效坐标会返回 `INVALID_POSITION`。
+
+### 拖动整张蓝图
+
+在任一清单入口传入 `allowMove=1`，即可用鼠标左键或单指从设备、传送带或管道直接拖动所属的摆放实例。单条清单也适用。省略 `allowMove` 或传 `0` 时沿用浏览手势。清单链接重复传入该参数或传入其他值会返回 `INVALID_PARAMETER`。
+
+一次拖动从按下时命中的实体确定所属实例。即使途中经过其他实例，拖动的设备、物流和区域也始终随同一实例移动。从空格、仅有区域底色或仅有名称的位置起拖会平移视口。供料目标可轻点打开设置。鼠标中键平移、滚轮和双指缩放继续可用。
+
+松手时按整数格落位，并按新位置重新计算跨图连接。仿真沿用已运行的进度，保持播放或暂停状态。手势取消、转为双指缩放或松手位置发生非法冲突时，实例回到起点。新坐标在当前 iframe 会话内有效。重新打开原链接会从清单的 `p` 开始。接入方可以将父页收到的布局另存为新清单，以便下次载入相同的摆放。[父页布局消息](#父页布局消息)
 
 ## 在 JavaScript 中独立转换游戏蓝图
 
@@ -217,6 +228,57 @@ const blueprint = convertGameBlueprint(input, {
 `ready`、`state` 和 `result` 携带 `state`，包含 `ready`、`runningState`（`stop`／`start`／`pause`）、`tickNumber`、`view`、`animations`、`viewport`。连接后每 500 ms 回传当前状态；`error` 携带 `{ code, message }`，启动加载失败时可能没有 `requestId`。显示选项切换不重载 iframe，也不重置仿真进度。
 
 已连接的父页可选择监听 `supplyUrl`。查看器应用新的供料或植物选择后，消息的 `url` 字段包含更新后的直达链接，可保存或分享。
+
+### 父页布局消息
+
+内联清单和远程清单均支持 `type: "layout"`，包括 `allowMove=0` 的清单。单图入口只提供原有消息。iframe 将消息发送给通过 `connect` 绑定的直接父页来源。父页按上方示例校验 `event.source === iframe.contentWindow`、`event.origin === viewer.origin`、通道 `industrial-planner:blueprint` 和版本 `1`。
+
+- 在就绪前连接时，iframe 就绪后返回一次当前布局。就绪后每次发送 `connect` 均即时返回当前布局。这些快照的 `movedIndex` 为 `null`。
+- 每次实例成功落到新的整数格时返回一次全量布局，`movedIndex` 为该实例在输入清单中的零基下标。拖动预览、取消、非法落位、落回原格、视口变化和定时的 `state` 不触发布局消息。
+
+同一文件的第二个实例落位后，父页收到的消息示例如下。
+
+```json
+{
+  "channel": "industrial-planner:blueprint",
+  "version": 1,
+  "type": "layout",
+  "movedIndex": 1,
+  "layout": [
+    { "f": "https://example.com/layouts/first.json", "p": "-3x10" },
+    { "f": "https://example.com/layouts/first.json", "p": "23x8" }
+  ]
+}
+```
+
+`layout` 保留条目顺序和重复项。每项 `f` 为解析后的绝对 URL，内联清单以嵌入页为基准，远程清单以重定向后的最终响应地址为基准。每项 `p` 为实例实体包围盒左上角的当前整数格坐标。
+
+只需要接收布局时，保留上方的 `<iframe id="blueprint-frame">`，用下面的脚本加载内联清单。脚本先注册监听，再设置 `src`，每次 iframe 加载后发送 `connect`。收到的 JSON 可另存为下一次载入的清单。
+
+```html
+<script type="module">
+  const iframe = document.querySelector("#blueprint-frame");
+  const viewer = new URL("https://endfield.amiyabot.com/");
+  const channel = "industrial-planner:blueprint";
+  viewer.searchParams.set("embed", JSON.stringify([
+    { f: "/blueprints/getting-started-tutorial.json", p: "10x10" },
+    { f: "/blueprints/dual-oven-xiranite.json", p: "60x10" },
+  ]));
+  viewer.searchParams.set("allowMove", "1");
+  viewer.searchParams.set("showBase", "0");
+
+  iframe.addEventListener("load", () => {
+    iframe.contentWindow.postMessage({ channel, version: 1, type: "connect" }, viewer.origin);
+  });
+  window.addEventListener("message", event => {
+    if (event.source !== iframe.contentWindow || event.origin !== viewer.origin) return;
+    const message = event.data;
+    if (message?.channel !== channel || message.version !== 1 || message.type !== "layout") return;
+    console.log(JSON.stringify(message.layout, null, 2));
+  });
+  iframe.src = viewer.href;
+</script>
+```
 
 ## 使用边界
 

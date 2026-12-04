@@ -1,6 +1,6 @@
 import { BLUEPRINT_SCHEMA_VERSION, type BlueprintDocument } from "@/domain/document/blueprint-document";
 import type { ScenePresentation } from "@/domain/document/scene-view-input";
-import { createWorldDocument, type CacheLinkEndpointDefinition, type WorldDocument } from "@/domain/document/world-document";
+import { createWorldDocument, type CacheLinkEndpointDefinition, type WorldDocument, type WorldEntity } from "@/domain/document/world-document";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import { BASE_BUILTIN_ENTITY_ID_PREFIX, buildBaseBuiltinEntityId, isBaseBuiltinEntityId, resolveBaseBuiltinEntities } from "@/domain/registry/types/base-definition";
 import type { GridPoint, GridRect } from "@/domain/shared/grid";
@@ -8,7 +8,8 @@ import { convertGameBlueprint, isGameBlueprint } from "@/shared/game-blueprint";
 import { normalizeBlueprintDocument } from "@/shared/blueprints/blueprint-document-codec";
 import { MAX_BLUEPRINT_ENTITIES, MAX_BLUEPRINT_GRID_COORDINATE } from "@/shared/blueprints/blueprint-input-limits";
 import { resolveBlueprintLayoutRegions } from "@/shared/geometry/blueprint-layout-regions";
-import { resolveEntityGridGeometry } from "@/shared/geometry/entity-grid-geometry";
+import { resolveEntityGridGeometry, type ResolvedEntityGridGeometry } from "@/shared/geometry/entity-grid-geometry";
+import { getGridBoundingBox } from "@/shared/geometry/grid";
 import { translateRegionRects } from "@/shared/geometry/region-rects";
 import { toJS } from "mobx";
 
@@ -18,10 +19,10 @@ interface EmbedLayoutEntry {
 }
 
 type EmbedBlueprintSource =
-  | { blueprintUrl: string; layout?: never }
-  | { blueprintUrl?: never; layout: readonly EmbedLayoutEntry[] };
+  | { blueprintUrl: string; layout?: never; allowMove?: never }
+  | { blueprintUrl?: never; layout: readonly EmbedLayoutEntry[]; allowMove: boolean };
 
-type RemoteEmbedLayoutSource = { blueprintUrl?: never; layout?: never; layoutUrl: string };
+type RemoteEmbedLayoutSource = { blueprintUrl?: never; layout?: never; layoutUrl: string; allowMove: boolean };
 
 interface EmbedBlueprintSettings {
   baseId?: string;
@@ -38,6 +39,30 @@ export type BlueprintEmbedRequestOptions = (
   | RemoteEmbedLayoutSource
 ) & EmbedBlueprintSettings;
 
+export interface EmbedLayoutPosition {
+  readonly f: string;
+  readonly p: string;
+}
+
+interface EmbedLayoutScene {
+  blueprint: BlueprintDocument;
+  regionAnnotations: NonNullable<ScenePresentation["regionAnnotations"]>;
+}
+
+type EmbedLayoutPreview = EmbedLayoutScene & { valid: boolean };
+type EmbedLayoutMove = EmbedLayoutScene & { layout: readonly EmbedLayoutPosition[]; movedIndex: number };
+
+export type EmbedLayoutPlacementValidator = (blueprint: BlueprintDocument, movedEntityIds: readonly string[]) => boolean;
+
+export interface EmbedLayout {
+  readonly enabled: boolean;
+  getSnapshot(): readonly EmbedLayoutPosition[];
+  getInstanceIndex(entityId: string): number | undefined;
+  getPosition(index: number): GridPoint | undefined;
+  preview(index: number, position: GridPoint, validatePlacement: EmbedLayoutPlacementValidator): EmbedLayoutPreview | null;
+  move(index: number, position: GridPoint, validatePlacement: EmbedLayoutPlacementValidator): EmbedLayoutMove | null;
+}
+
 const EMBED_LAYOUT_REGION_COLORS = [
   "#3B82F6", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#06B6D4",
   "#EC4899", "#84CC16", "#F97316", "#6366F1", "#14B8A6", "#A855F7",
@@ -53,7 +78,7 @@ export function embedError(code: string, message: string): Error & { code: strin
 export function parseBlueprintEmbedOptions(href: string): BlueprintEmbedRequestOptions {
   const page = new URL(href);
   const params = page.searchParams;
-  for (const key of ["embed", "blueprintUrl", "layoutUrl", "baseId", "view", "animations", "autoplay", "showBase", "warmupSeconds"]) {
+  for (const key of ["embed", "blueprintUrl", "layoutUrl", "baseId", "view", "animations", "autoplay", "showBase", "allowMove", "warmupSeconds"]) {
     if (params.getAll(key).length > 1) throw embedError("INVALID_PARAMETER", `参数 ${key} 不可重复。`);
   }
   const embed = params.get("embed");
@@ -64,19 +89,20 @@ export function parseBlueprintEmbedOptions(href: string): BlueprintEmbedRequestO
   if (embed !== "blueprint" && params.has("blueprintUrl")) {
     throw embedError("INVALID_PARAMETER", "清单模式请通过各条目的 f 指定蓝图文件。");
   }
-  const source = embed === "blueprint"
-    ? { blueprintUrl: resolveEmbedFileUrl(params.get("blueprintUrl"), page) }
-    : embed === "layout" ? { layoutUrl: resolveEmbedFileUrl(layoutUrl, page, "蓝图清单") }
-      : { layout: parseInlineEmbedLayout(embed, page) };
-  const baseId = params.get("baseId");
-  if (baseId !== null && !baseId.trim()) throw embedError("INVALID_PARAMETER", "参数 baseId 必须为有效基地 ID。");
-  const view = params.get("view") ?? "3d-top";
-  if (view !== "3d-top" && view !== "blueprint") throw embedError("INVALID_PARAMETER", "未知的蓝图显示模式。");
   const flag = (key: string, fallback = "0") => {
     const value = params.get(key) ?? fallback;
     if (value !== "0" && value !== "1") throw embedError("INVALID_PARAMETER", `参数 ${key} 必须为 0 或 1。`);
     return value === "1";
   };
+  const allowMove = flag("allowMove");
+  const source = embed === "blueprint"
+    ? { blueprintUrl: resolveEmbedFileUrl(params.get("blueprintUrl"), page) }
+    : embed === "layout" ? { layoutUrl: resolveEmbedFileUrl(layoutUrl, page, "蓝图清单"), allowMove }
+      : { layout: parseInlineEmbedLayout(embed, page), allowMove };
+  const baseId = params.get("baseId");
+  if (baseId !== null && !baseId.trim()) throw embedError("INVALID_PARAMETER", "参数 baseId 必须为有效基地 ID。");
+  const view = params.get("view") ?? "3d-top";
+  if (view !== "3d-top" && view !== "blueprint") throw embedError("INVALID_PARAMETER", "未知的蓝图显示模式。");
   const warmup = params.get("warmupSeconds") ?? "0";
   const warmupSeconds = Number(warmup);
   if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(warmup) || !Number.isFinite(warmupSeconds)) {
@@ -195,11 +221,7 @@ export async function loadEmbedBlueprintScene(
   registrySource: RegistryContract | Promise<RegistryContract>,
   signal: AbortSignal,
   onProgress?: (progress: EmbedBlueprintLoadProgress) => void | Promise<void>,
-): Promise<{
-  blueprint: BlueprintDocument;
-  options: BlueprintEmbedOptions;
-  regionAnnotations: NonNullable<ScenePresentation["regionAnnotations"]>;
-}> {
+): Promise<EmbedLayoutScene & { options: BlueprintEmbedOptions; layout?: EmbedLayout }> {
   let reportFiles = true;
   let registryReady = false;
   const [registry, { options, entries, decoded, nativeBaseIds }] = await Promise.all([
@@ -254,14 +276,37 @@ export async function loadEmbedBlueprintScene(
   if (first === undefined) throw embedError("INVALID_PARAMETER", "蓝图清单必须为非空数组。");
   if (!options.layout) return { blueprint: first, options, regionAnnotations: [] };
 
-  const layout: BlueprintDocument = {
-    ...first, initialGridPoint: { x: 0, y: 0 }, entities: {}, entityOrder: [], slotLinks: [], regions: [],
-  };
-  const regions: BlueprintDocument["regions"][number][] = [];
-  const layoutInstances: Parameters<typeof resolveBlueprintLayoutRegions>[0][number][] = [];
+  return { ...createEmbedLayoutScene(first, blueprints, options.layout, options.allowMove, registry, signal), options };
+}
+
+interface EmbedLayoutInstance {
+  readonly instanceId: string;
+  readonly url: string;
+  readonly name: string;
+  readonly geometry: ResolvedEntityGridGeometry | null;
+  readonly entities: readonly WorldEntity[];
+  readonly slotLinks: BlueprintDocument["slotLinks"];
+  readonly regions: BlueprintDocument["regions"];
+}
+
+interface PlacedEmbedLayoutInstance {
+  readonly position: GridPoint;
+  readonly entities: readonly WorldEntity[];
+  readonly regions: BlueprintDocument["regions"];
+  readonly rects: readonly GridRect[];
+}
+
+function createEmbedLayoutScene(
+  first: BlueprintDocument,
+  blueprints: readonly BlueprintDocument[],
+  entries: readonly EmbedLayoutEntry[],
+  enabled: boolean,
+  registry: RegistryContract,
+  signal: AbortSignal,
+): EmbedLayoutScene & { layout: EmbedLayout } {
   const entityDefinitionMap = new Map(registry.entityDefinitions.map(definition => [definition.id, definition]));
   const geometryByBlueprint = new Map<BlueprintDocument, ReturnType<typeof resolveEntityGridGeometry>>();
-  for (const [index, entry] of options.layout.entries()) {
+  const instances = entries.map((entry, index): EmbedLayoutInstance => {
     signal.throwIfAborted();
     const blueprint = blueprints[index]!;
     if (!geometryByBlueprint.has(blueprint)) {
@@ -269,60 +314,179 @@ export async function loadEmbedBlueprintScene(
         entities: Object.values(blueprint.entities), entityDefinitionMap,
       }));
     }
-    const geometry = geometryByBlueprint.get(blueprint);
-    const bounds = geometry?.boundingBox;
-    const offset = { x: entry.position.x - (bounds?.left ?? 0), y: entry.position.y - (bounds?.top ?? 0) };
-    const ensurePosition = (position: GridPoint) => {
-      if (!point(position)) throw layoutEntryError(index, entry.url,
-        embedError("INVALID_POSITION", "蓝图摆放后超出可支持的网格范围。"));
-    };
-    if (bounds !== undefined) {
-      ensurePosition({ x: entry.position.x + bounds.width - 1, y: entry.position.y + bounds.height - 1 });
-    }
     const prefix = `embed-${index + 1}:`;
-    layoutInstances.push({
-      instanceId: `embed-layout-${index + 1}`,
-      rects: geometry?.entries.map(({ gridArea: { position, footprint } }) => ({
-        x: position.x + offset.x, y: position.y + offset.y, width: footprint.width, height: footprint.height,
-      })) ?? [],
-    });
-    for (const id of blueprint.entityOrder) {
-      const entity = blueprint.entities[id]!;
-      const instanceId = prefix + id;
-      layout.entities[instanceId] = {
-        ...structuredClone(entity), id: instanceId,
-        position: { x: entity.position.x + offset.x, y: entity.position.y + offset.y },
-      };
-      layout.entityOrder.push(instanceId);
-    }
     const remapEndpoint = (endpoint: CacheLinkEndpointDefinition): CacheLinkEndpointDefinition => {
       const { entityId, storageSlotGroupId, slotId } = endpoint;
       return { entityId: isWarehouseEndpoint(entityId) || isBaseBuiltinEntityId(entityId) ? entityId : prefix + entityId,
         storageSlotGroupId, slotId };
     };
-    for (const link of blueprint.slotLinks) {
-      layout.slotLinks.push({
+    return {
+      instanceId: `embed-layout-${index + 1}`,
+      url: entry.url,
+      name: blueprint.name,
+      geometry: geometryByBlueprint.get(blueprint) ?? null,
+      entities: blueprint.entityOrder.map(id => ({ ...structuredClone(blueprint.entities[id]!), id: prefix + id })),
+      slotLinks: blueprint.slotLinks.map(link => ({
         ...link, id: prefix + link.id, source: remapEndpoint(link.source), target: remapEndpoint(link.target),
-      });
+      })),
+      regions: blueprint.regions.map(region => ({ ...region, id: prefix + region.id })),
+    };
+  });
+  const placements = entries.map((entry, index) => {
+    signal.throwIfAborted();
+    const placement = placeEmbedLayoutInstance(instances[index]!, entry.position);
+    if (placement === null) {
+      throw layoutEntryError(index, entry.url, embedError("INVALID_POSITION", "蓝图摆放后超出可支持的网格范围。"));
     }
-    for (const region of blueprint.regions) {
-      for (const rect of region.rects) {
-        ensurePosition({ x: rect.x + offset.x, y: rect.y + offset.y });
-        ensurePosition({ x: rect.x + rect.width + offset.x - 1, y: rect.y + rect.height + offset.y - 1 });
-      }
-      regions.push({ ...region, id: prefix + region.id, rects: translateRegionRects(region.rects, offset) });
+    return placement;
+  });
+  const entityOrder = instances.flatMap(instance => instance.entities.map(entity => entity.id));
+  const slotLinks = instances.flatMap(instance => instance.slotLinks);
+  const compose = (placed: readonly PlacedEmbedLayoutInstance[]): EmbedLayoutScene => {
+    const entities: BlueprintDocument["entities"] = {};
+    for (const placement of placed) {
+      for (const entity of placement.entities) entities[entity.id] = entity;
+    }
+    const bounds = getGridBoundingBox(placed.flatMap(({ position }, index) => {
+      const footprint = instances[index]!.geometry?.boundingBox;
+      return footprint === undefined ? [] : [{ position, footprint }];
+    }));
+    const regionAnnotations = resolveBlueprintLayoutRegions(placed.map(({ rects }, index) => ({
+      instanceId: instances[index]!.instanceId, rects,
+    }))).flatMap(({ instanceId, rects, labelAnchor }, index) => {
+      if (labelAnchor === null) return [];
+      const color = EMBED_LAYOUT_REGION_COLORS[index % EMBED_LAYOUT_REGION_COLORS.length]!;
+      const name = instances[index]!.name;
+      return [{ annotation: { id: instanceId, name, description: "", color, rects }, labelAnchor }];
+    });
+    const blueprint: BlueprintDocument = {
+      ...first, entities, entityOrder, slotLinks, regions: placed.flatMap(placement => placement.regions),
+      initialGridPoint: { x: bounds?.left ?? 0, y: bounds?.top ?? 0 },
+    };
+    return { blueprint, regionAnnotations };
+  };
+  const initial = compose(placements);
+  signal.throwIfAborted();
+  const layout = enabled ? createMovableEmbedLayout(instances, placements, initial, compose)
+    : createFixedEmbedLayout(getEmbedLayoutPositions(instances, placements));
+  return { ...initial, layout };
+}
+
+function placeEmbedLayoutInstance(instance: EmbedLayoutInstance, position: GridPoint): PlacedEmbedLayoutInstance | null {
+  if (!point(position)) return null;
+  const bounds = instance.geometry?.boundingBox;
+  // AI-REMOVED 2026-12-04:
+  // Reason: 拼合初次加载与拖动预览共用同一坐标校验，预览失败需要返回空候选。
+  // Trigger: ST3-RQ-018 拒绝越界落位，并保留初次加载的清单行号错误。
+  // Evidence: createEmbedLayoutScene 包装无效位置错误，preview/move 不提交空候选。
+  // Replacement: 本函数直接返回 null，由调用入口决定错误行为。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // const ensurePosition = (position: GridPoint) => {
+  //   if (!point(position)) throw layoutEntryError(index, entry.url,
+  //     embedError("INVALID_POSITION", "蓝图摆放后超出可支持的网格范围。"));
+  // };
+  if (bounds !== undefined && !point({ x: position.x + bounds.width - 1, y: position.y + bounds.height - 1 })) return null;
+  const offset = { x: position.x - (bounds?.left ?? 0), y: position.y - (bounds?.top ?? 0) };
+  for (const region of instance.regions) {
+    for (const rect of region.rects) {
+      if (!point({ x: rect.x + offset.x, y: rect.y + offset.y })
+        || !point({ x: rect.x + rect.width + offset.x - 1, y: rect.y + rect.height + offset.y - 1 })) return null;
     }
   }
-  const regionAnnotations = resolveBlueprintLayoutRegions(layoutInstances).flatMap(({ instanceId, rects, labelAnchor }, index) => {
-    if (labelAnchor === null) return [];
-    const color = EMBED_LAYOUT_REGION_COLORS[index % EMBED_LAYOUT_REGION_COLORS.length]!;
-    const name = blueprints[index]!.name;
-    return [{ annotation: { id: instanceId, name, description: "", color, rects }, labelAnchor }];
-  });
-  signal.throwIfAborted();
-  const bounds = resolveEmbedBlueprintBounds(layout, registry);
-  const blueprint = { ...layout, regions, initialGridPoint: { x: bounds.x, y: bounds.y } };
-  return { blueprint, options, regionAnnotations };
+  const regions = instance.regions.map(region => ({ ...region, rects: translateRegionRects(region.rects, offset) }));
+  const rects = instance.geometry?.entries.map(({ gridArea: { position, footprint } }) => ({
+    x: position.x + offset.x, y: position.y + offset.y, width: footprint.width, height: footprint.height,
+  })) ?? [];
+  const entities = instance.entities.map(entity => ({
+    ...entity, position: { x: entity.position.x + offset.x, y: entity.position.y + offset.y },
+  }));
+  return { position: { ...position }, entities, regions, rects };
+}
+
+function getEmbedLayoutPositions(
+  instances: readonly EmbedLayoutInstance[],
+  placements: readonly PlacedEmbedLayoutInstance[],
+): readonly EmbedLayoutPosition[] {
+  return Object.freeze(placements.map(({ position: { x, y } }, index) =>
+    Object.freeze({ f: instances[index]!.url, p: `${x}x${y}` })));
+}
+
+function createFixedEmbedLayout(snapshot: readonly EmbedLayoutPosition[]): EmbedLayout {
+  return {
+    enabled: false,
+    getSnapshot: () => snapshot,
+    getInstanceIndex: () => undefined,
+    getPosition: () => undefined,
+    preview: () => null,
+    move: () => null,
+  };
+}
+
+function createMovableEmbedLayout(
+  instances: readonly EmbedLayoutInstance[],
+  placements: PlacedEmbedLayoutInstance[],
+  initial: EmbedLayoutScene,
+  compose: (placements: readonly PlacedEmbedLayoutInstance[]) => EmbedLayoutScene,
+): EmbedLayout {
+  const entityOwners = new Map<string, number>();
+  const memberIds = instances.map((instance, index) => instance.entities.map(({ id }) => {
+    entityOwners.set(id, index);
+    return id;
+  }));
+  let current = initial;
+  let snapshot = getEmbedLayoutPositions(instances, placements);
+  let cached: {
+    index: number;
+    placement: PlacedEmbedLayoutInstance;
+    result: EmbedLayoutPreview;
+    validatePlacement: EmbedLayoutPlacementValidator;
+  } | undefined;
+  const candidate = (index: number, position: GridPoint, validatePlacement: EmbedLayoutPlacementValidator) => {
+    const instance = instances[index];
+    const movedEntityIds = memberIds[index];
+    if (instance === undefined || movedEntityIds === undefined || movedEntityIds.length === 0) return null;
+    if (cached?.index === index && cached.validatePlacement === validatePlacement
+      && cached.placement.position.x === position.x && cached.placement.position.y === position.y) return cached;
+    const placement = placeEmbedLayoutInstance(instance, position);
+    if (placement === null) return null;
+    const result = compose(placements.map((existing, currentIndex) => currentIndex === index ? placement : existing));
+    cached = {
+      index,
+      placement,
+      result: { ...result, valid: validatePlacement(result.blueprint, movedEntityIds) },
+      validatePlacement,
+    };
+    return cached;
+  };
+  return {
+    enabled: true,
+    getSnapshot: () => snapshot,
+    getInstanceIndex: entityId => entityOwners.get(entityId),
+    getPosition: index => {
+      const position = placements[index]?.position;
+      return position === undefined ? undefined : { ...position };
+    },
+    preview: (index, position, validatePlacement) => {
+      const original = placements[index]?.position;
+      if (original?.x === position.x && original.y === position.y) return { ...current, valid: true };
+      return candidate(index, position, validatePlacement)?.result ?? null;
+    },
+    move: (index, position, validatePlacement) => {
+      const original = placements[index]?.position;
+      if (original?.x === position.x && original.y === position.y) return null;
+      const next = candidate(index, position, validatePlacement);
+      if (next?.result.valid !== true) return null;
+      placements[index] = next.placement;
+      const { blueprint, regionAnnotations } = next.result;
+      current = { blueprint, regionAnnotations };
+      snapshot = getEmbedLayoutPositions(instances, placements);
+      cached = undefined;
+      return { ...current, layout: snapshot, movedIndex: index };
+    },
+  };
 }
 
 export async function loadEmbedBlueprintLayout(

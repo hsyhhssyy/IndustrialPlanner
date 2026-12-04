@@ -1,26 +1,28 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { observer } from "mobx-react-lite";
-import { getEmbedSupplyKey, type BlueprintEmbedSupply, type EmbedInteractiveSupplyTarget, type EmbedSupplySelection } from "../embed";
+import { getEmbedSupplyKey, type BlueprintEmbedLayoutDrag, type BlueprintEmbedSupply, type EmbedInteractiveSupplyTarget, type EmbedSupplySelection } from "../embed";
 import type { AppHost } from "../host";
 import { createDefaultDialogStateForKey } from "../state";
 import { rotateGridEdge, resolveGridEdgeDelta } from "@/shared/geometry/port";
 import { DialogShell } from "./shared/dialog-shell";
 
 export const BlueprintEmbedSupplyMarkers = observer(function BlueprintEmbedSupplyMarkers({
-  appHost, targets, selections, open, suspended,
+  appHost, targets, selections, open, suspended, layoutDrag,
 }: {
   appHost: AppHost;
   targets: readonly EmbedInteractiveSupplyTarget[];
   selections: readonly EmbedSupplySelection[];
   open(target: EmbedInteractiveSupplyTarget): void;
   suspended: boolean;
+  layoutDrag?: BlueprintEmbedLayoutDrag;
 }) {
   const view = appHost.mainCanvas.view;
   const viewport = view.state.clientRect;
   const rotation = view.state.displayRotation;
   const t = appHost.actions.translate;
   const established = new Set(selections.map(getEmbedSupplyKey));
-  return targets.flatMap(target => {
+  return targets.flatMap(supplyTarget => {
+    const target = layoutDrag?.getSupplyTarget(supplyTarget) ?? supplyTarget;
     if (target.kind !== "fluid") return [];
     const cell = view.queries.findClientRectForGridCell(target.position);
     if (!cell) return [];

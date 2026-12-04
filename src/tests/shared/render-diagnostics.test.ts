@@ -4,6 +4,7 @@ import { getRenderDiagnosticChannel, type RenderDiagnosticSurface } from "@/shar
 const surface: RenderDiagnosticSurface = {
   beginProfile: () => ({ restore: () => {}, environment: {} }),
   documentVersion: () => 1,
+  readMemoryUsage: () => ({ jsHeapUsedBytes: null, textureBytes: null }),
   setCondition: () => () => {},
 };
 
@@ -16,6 +17,7 @@ describe("渲染诊断通道", () => {
     const detach = a.attachSurface(surface);
     const dispose = a.connect(commands);
     const changed = vi.fn(); const unsubscribe = a.subscribe(changed);
+    expect(a.getSurface()?.readMemoryUsage()).toEqual({ jsHeapUsedBytes: null, textureBytes: null });
     a.start("manual", "without-belt-cargo");
     b.start("automatic");
     expect(commands.start).toHaveBeenCalledExactlyOnceWith("manual", "without-belt-cargo");
@@ -29,6 +31,7 @@ describe("渲染诊断通道", () => {
     a.start("automatic");
     expect(commands.start).toHaveBeenCalledOnce();
     detach();
+    expect(a.getSurface()).toBeNull();
   });
 
   it("旧 renderer 的延迟销毁不解除新 renderer 的连接", () => {

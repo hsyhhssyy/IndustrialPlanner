@@ -13,6 +13,7 @@ import { capturePlannerSeed, type PlannerSearchSeed } from "./search-seed";
 import type { PlannerSearchSession } from "./search-sessions";
 import { createSha256CanonicalHash } from "@/shared/storage/hash-utils";
 import { isRoutingReactor } from "./reactor-routing";
+import type { ReactorProductionDomain } from "./reactor-production";
 import { frozenManualTopology } from "./manual-constraints";
 import { isPlannerOutputBranchDomain, plannerOutputBranchDomain, type PlannerOutputBranchDomain } from "./deterministic-branch-output";
 
@@ -21,6 +22,7 @@ export interface PlannerUnitCatalog {
   /** 已验证成果本身也是一个具体设备与拓扑候选，不能被新构网候选挤掉。 */
   readonly reference?: { readonly id: string; readonly seed: PlannerSearchSeed };
   readonly reactors?: true;
+  readonly reactorProduction?: ReactorProductionDomain;
   readonly outputs: readonly number[];
   readonly packings: readonly string[];
   readonly outputBranches?: PlannerOutputBranchDomain;
@@ -44,11 +46,14 @@ export function plannerUnitCount(catalog: PlannerUnitCatalog): bigint {
     * BigInt(catalog.converters.length) * BigInt(catalog.conduits.length) * (1n << BigInt(catalog.reductions.length))
     * BigInt(catalog.partitionDepths?.length ?? 1);
   if (count <= 0n) throw new Error("搜索组合数量无效。");
-  return count * (catalog.reactors ? 2n : 1n) + BigInt(catalog.reference !== undefined);
+  return count * (catalog.reactors ? 2n : 1n) * BigInt(catalog.reactorProduction?.count ?? "1")
+    + BigInt(catalog.reference !== undefined);
 }
 
 export function assertPlannerUnitCatalog(catalog: PlannerUnitCatalog): void {
   if (!catalog || catalog.outputBranches !== undefined && !isPlannerOutputBranchDomain(catalog.outputBranches)
+    || catalog.reactorProduction !== undefined && (!catalog.reactorProduction
+      || typeof catalog.reactorProduction.count !== "string" || !/^[1-9]\d*$/.test(catalog.reactorProduction.count))
     || catalog.reactors !== undefined && catalog.reactors !== true || !Array.isArray(catalog.outputs) || !Array.isArray(catalog.converters) || !Array.isArray(catalog.conduits)
     || catalog.partitionDepths !== undefined && (!Array.isArray(catalog.partitionDepths) || !catalog.partitionDepths.length
       || catalog.partitionDepths.some(depth => !Number.isSafeInteger(depth) || depth < 0 || depth > 2))
@@ -68,7 +73,7 @@ export function assertPlannerUnitCatalog(catalog: PlannerUnitCatalog): void {
 }
 
 export async function createPlannerUnitCatalog(registry: RegistryContract, request: BlueprintPlannerRequest, network: PlannerNetwork,
-  checkBudget: () => void = () => undefined): Promise<PlannerUnitCatalog> {
+  checkBudget: () => void = () => undefined, reactorProduction?: ReactorProductionDomain): Promise<PlannerUnitCatalog> {
   const modes = new Set<string>(), outputs: number[] = [];
   for (let index = 0; index < MAX_PLANNER_OUTPUT_MODES; index++) {
     const key = JSON.stringify(resolvePlannerOutputAttempt(request, index).request.options);
@@ -81,6 +86,11 @@ export async function createPlannerUnitCatalog(registry: RegistryContract, reque
   for (let index = 0; index < variants; index++) {
     checkBudget();
     if (index > 0 && index % 64 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
+    if (reactorProduction) {
+      // 共池会改变消费者数量和排序。同一分池结果不能作为其它分组的重复证明。
+      converters.push(index);
+      continue;
+    }
     try {
       const flows = planConverterSupply(registry, network, index, context);
       const rows = flows.map(flow => [flow.entityId, flow.itemId, flow.sourceId, flow.perMinute, flow.storageGroupIds]);
@@ -122,6 +132,7 @@ export async function createPlannerUnitCatalog(registry: RegistryContract, reque
     .map(node => node.entity.id).sort() : [];
   const outputBranches = plannerOutputBranchDomain(registry, request, network);
   const catalog: PlannerUnitCatalog = { outputs, packings, converters, reductions, ...(outputBranches ? { outputBranches } : {}),
+    ...(reactorProduction ? { reactorProduction } : {}),
     ...(!request.blueprintSource && !frozenManualTopology(network) && network.nodes.some(isRoutingReactor) ? { reactors: true as const } : {}),
     conduits: hasFluidSupply ? ["shared", "trunk", "local"] : ["shared"],
     ...(!request.blueprintSource ? { partitionDepths: [0, 1, 0, 2] } : {}) };
@@ -178,6 +189,9 @@ export function plannerUnitStrategy(catalog: PlannerUnitCatalog, dimension: stri
     }
     index--;
   }
+  const productionCount = BigInt(catalog.reactorProduction?.count ?? "1");
+  const reactorProductionIndex = catalog.reactorProduction ? String(index % productionCount) : undefined;
+  index /= productionCount;
   const reactorSlot = catalog.reactors && index % 2n === 1n;
   if (catalog.reactors) index /= 2n;
   const take = (size: bigint) => { const value = index % size; index /= size; return value; };
@@ -196,14 +210,15 @@ export function plannerUnitStrategy(catalog: PlannerUnitCatalog, dimension: stri
   let outputIndex = 0;
   while (index >= BigInt(catalog.packings[outputIndex]!)) index -= BigInt(catalog.packings[outputIndex++]!);
   const packing = Number(index), output = catalog.outputs[outputIndex]!;
-  const structuralKey = `${dimension}/${output}/${packing}/${conduitTopology}/${converter}/${mask.toString(16)}`;
+  const grouping = reactorProductionIndex === undefined ? "" : `/reactorProduction=${reactorProductionIndex}`;
+  const structuralKey = `${dimension}/${output}/${packing}/${conduitTopology}/${converter}/${mask.toString(16)}${grouping}`;
   // 偶数槽始终推进普通目录。奇数槽轮转借池接法，每种接法还会重访以尝试新的摆位。
   let visit = round;
   while (visit % 2n) visit /= 2n;
   const reactorCursor = reactorSlot ? Number(visit / 2n) + 1 : 0;
   const unitKey = structuralKey + (reactorCursor ? `/reactor-${reactorCursor}` : "") + (partitionSlot ? `/partition-${partitionSlot}` : "");
   const random = plannerUnitRandomFields(seed, structuralKey, unitKey, round);
-  return { ...random, unitKey, groupPoseVisit: Number(round), reactorCursor: reactorCursor || undefined, unitReduction, partitionDepth, outputSeed: output, packingSeed: packing, converterSeed: converter,
+  return { ...random, unitKey, groupPoseVisit: Number(round), reactorProductionIndex, reactorCursor: reactorCursor || undefined, unitReduction, partitionDepth, outputSeed: output, packingSeed: packing, converterSeed: converter,
     conduitTopology, restart: true, reduce: unitReduction.length > 0 };
 }
 

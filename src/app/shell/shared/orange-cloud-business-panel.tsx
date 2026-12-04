@@ -1,11 +1,47 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { AppHost } from "@/app/host/app-host";
 import { readOrangeCloudAccount, reportOrangeCloudError, subscribeToOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
-import { refreshOrangeBusiness, isOrangeBusinessBusy, subscribeOrangeBusinessBusy, type OrangeBusinessCollection } from "@/shared/storage/orange-cloud-business-access";
+import { readOrangeBusinessDirectory, refreshOrangeBusinessSelection, refreshOrangeBusiness, type OrangeBusinessTarget, type OrangeBusinessSelection, isOrangeBusinessBusy, subscribeOrangeBusinessBusy, type OrangeBusinessCollection } from "@/shared/storage/orange-cloud-business-access";
 import { reportStorageFailure } from "@/shared/storage/storage-failure";
 import { WorkbenchIcon } from "./workbench-icons";
 import { cm } from "./css-module-class";
 import styles from "../app-shell.module.scss";
+
+import { orangeCloudAssetKey, subscribeOrangeCloudCommits, type OrangeCloudView } from "@/shared/storage/orange-cloud-data";
+
+const ModuleDirectory = createContext<{
+  view: OrangeCloudView | null;
+  canvasId: string | null;
+  refresh(): Promise<void>;
+  openCanvas(id: string): Promise<void>;
+}>({
+  view: null, canvasId: null, refresh: async () => {}, openCanvas: async () => {},
+});
+
+export function useOrangeModuleDirectory() { return useContext(ModuleDirectory); }
+
+/** 当前画布及其实际引用的自定义模块共同参与配平。 */
+export function orangeCanvasTargets(id: string, view: OrangeCloudView, drafts: Parameters<OrangeBusinessSelection>[1]): OrangeBusinessTarget[] {
+  const key = orangeCloudAssetKey("module-canvases", id);
+  const canvas = view.assets[key];
+  if (!canvas || canvas.deletedAt !== null) throw new Error("模块画布已删除。");
+  const ids = new Set(canvas.moduleSummary?.moduleIds);
+  const draft = drafts.get(key)?.value;
+  if (draft && typeof draft === "object" && "stages" in draft && Array.isArray(draft.stages)) {
+    for (const stage of draft.stages) {
+      if (Array.isArray(stage?.entries)) for (const entry of stage.entries) if (typeof entry?.moduleId === "string") ids.add(entry.moduleId);
+    }
+  }
+  const targets: OrangeBusinessTarget[] = [{collection: "module-canvases", assetId: id}];
+  for (const assetId of ids) {
+    if (view.assets[orangeCloudAssetKey("custom-modules", assetId)]) targets.push({collection: "custom-modules", assetId});
+  }
+  return targets;
+}
+
+export async function refreshOrangeModuleCanvas(id: string, verified?: OrangeCloudView): Promise<OrangeCloudView | null> {
+  return refreshOrangeBusinessSelection((view, drafts) => orangeCanvasTargets(id, view, drafts), verified);
+}
 
 const moduleCollections = ["custom-module-folders", "custom-modules", "module-canvas-folders", "module-canvases"] as const;
 const plannerCollections = ["custom-module-folders", "custom-modules", "production-planning"] as const;
@@ -42,6 +78,20 @@ function VerifiedPanel({ host, online, collections, children }: {
 }) {
   const t = host.actions.translate;
   const saving = useSyncExternalStore(subscribeOrangeBusinessBusy, isOrangeBusinessBusy);
+  const [directory, setDirectory] = useState<OrangeCloudView | null>(null);
+  const [canvasId, setCanvasId] = useState<string | null>(null);
+  const openCanvas = useCallback(async (id: string) => {
+    const verified = await refreshOrangeModuleCanvas(id);
+    if (verified) { setDirectory(verified); setCanvasId(id); }
+  }, []);
+  const refreshDirectory = useCallback(async () => { setDirectory(await readOrangeBusinessDirectory()); }, []);
+  useEffect(() => {
+    if (!online || collections !== moduleCollections) return;
+    return subscribeOrangeCloudCommits((_id, view) => {
+      const account = readOrangeCloudAccount();
+      if (account.accountKey === view.accountKey && account.sessionId === view.sessionId) setDirectory(view);
+    });
+  }, [online, collections]);
   const [loaded, setLoaded] = useState(false);
   const [activity, setActivity] = useState<"open" | "save" | null>("open");
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +111,7 @@ function VerifiedPanel({ host, online, collections, children }: {
         if (!mounted.current || sequence.current !== generation) return;
         activeRequest.current = false;
         finish();
-        setActivity(null);
+        if (sequence.current === generation) setActivity(null);
       }).catch(cause => {
         if (!mounted.current || sequence.current !== generation) return;
         activeRequest.current = false;
@@ -78,10 +128,20 @@ function VerifiedPanel({ host, online, collections, children }: {
     let opening = true;
     mounted.current = true;
     queueMicrotask(() => {
-      if (opening) run(() => refreshOrangeBusiness(collections), () => setLoaded(true), "open");
+      if (opening) run(async () => {
+        if (!online || collections !== moduleCollections) return refreshOrangeBusiness(collections);
+        const view = await readOrangeBusinessDirectory();
+        if (!view) throw new Error("酸橙云同步已停用。");
+        const activeId = host.internalState.workbench.toolbox.moduleBalancing.activeCanvasId;
+        const canvases = Object.values(view.assets).filter(asset => asset.collection === "module-canvases" && asset.deletedAt === null);
+        const id = canvases.find(asset => asset.assetId === activeId)?.assetId ?? canvases[0]?.assetId;
+        const latest = id ? await refreshOrangeModuleCanvas(id, view) : view;
+        setDirectory(latest);
+        setCanvasId(id ?? null);
+      }, () => setLoaded(true), "open");
     });
     return () => { opening = false; mounted.current = false; activeRequest.current = false; };
-  }, [run, collections]);
+  }, [run, collections, host, online]);
   useEffect(() => {
     const button = retryButton.current;
     if (error !== null && button && button.ownerDocument.activeElement === button.ownerDocument.body) {
@@ -100,6 +160,6 @@ function VerifiedPanel({ host, online, collections, children }: {
         <p>{t(activity === "save" || saving ? "syncSave.saving" : "workbench.history.loading")}</p>
       </>}
     </section>}
-    {loaded && <div style={{ display: waiting ? "none" : "contents" }} inert={waiting}>{children}</div>}
+    {loaded && <ModuleDirectory.Provider value={{view: directory, canvasId, refresh: refreshDirectory, openCanvas}}><div style={{ display: waiting ? "none" : "contents" }} inert={waiting}>{children}</div></ModuleDirectory.Provider>}
   </Actions.Provider>;
 }

@@ -1,10 +1,10 @@
 import { readOrangeCloudAccount, subscribeToOrangeCloudAccount, reportOrangeCloudError, checkOrangeCloudQuotaAfterSync } from '@/shared/storage/orange-cloud-account';
-import { bindOrangeCloudData } from '@/shared/storage/orange-cloud-data';
+import { bindOrangeCloudData, bindOrangeCloudIndexReader } from '@/shared/storage/orange-cloud-data';
 import { assertLocalStorageGeneration, withStorageGeneration } from '@/shared/storage/storage-generation';
 import { yituliuRequest } from '@/shared/storage/yituliu-session';
 import { IndexedOrangeCloudJournal } from './orange-cloud-journal';
 import { OrangeCloudStore } from './orange-cloud-store';
-import type { OrangeCloudScope } from './orange-cloud-record';
+import { OrangeCloudRecord, type OrangeCloudScope } from './orange-cloud-record';
 
 function currentScope(): OrangeCloudScope | null {
   const { canSync, accountKey, sessionId } = readOrangeCloudAccount();
@@ -41,7 +41,26 @@ export function installOrangeCloudData(): () => void {
       };
     },
   });
+  const unbindIndex = bindOrangeCloudIndexReader(async () => {
+    const { accountKey, sessionId } = readOrangeCloudAccount();
+    if (!accountKey || !sessionId) throw new Error('请先登录酸橙云。');
+    const assertActive = () => {
+      const account = readOrangeCloudAccount();
+      if (account.accountKey !== accountKey || account.sessionId !== sessionId) throw new Error('酸橙云账号已切换。');
+    };
+    const record = new OrangeCloudRecord({accountKey, sessionId}, {
+      assertActive,
+      async request(path, init) {
+        assertActive();
+        if (init?.method && init.method !== 'GET') throw new Error('用量读取仅可查询已发布清单。');
+        const value = await yituliuRequest(sessionId, path, {...init, cache: 'no-store'});
+        assertActive();
+        return value;
+      },
+    });
+    return record.readView();
+  });
   const unbind = bindOrangeCloudData(store);
   const unsubscribe = subscribeToOrangeCloudAccount(() => store.syncScope());
-  return () => { unsubscribe(); store.dispose(); unbind(); };
+  return () => { unsubscribe(); store.dispose(); unbind(); unbindIndex(); };
 }

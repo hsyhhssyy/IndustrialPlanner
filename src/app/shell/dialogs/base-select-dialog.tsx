@@ -1,4 +1,4 @@
-import { refreshOrangeBusiness } from "@/shared/storage/orange-cloud-business-access";
+import { readOrangeBusinessDirectory, refreshOrangeBusiness } from "@/shared/storage/orange-cloud-business-access";
 import { readOrangeCloudAccount, subscribeToOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
 import { selectDocumentIdentity } from "@/shared/snapshot/world-document-selection";
 import { shallowSnapshotEqual } from "@/shared/snapshot/snapshot-selector";
@@ -92,7 +92,16 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
 
     let disposed = false;
 
-    void refreshOrangeBusiness(["world-documents"]).then(() => editor.queries.listBaseDocumentSummaries())
+    void readOrangeBusinessDirectory().then((view) => {
+      if (view === null) return editor.queries.listBaseDocumentSummaries();
+      const summaries: EditorBaseDocumentSummary[] = [];
+      for (const asset of Object.values(view.assets)) {
+        if (asset.collection !== "world-documents" || asset.deletedAt !== null) continue;
+        if (!asset.baseSummary) throw new Error(copy.loadFailed);
+        summaries.push({ ...asset.baseSummary, baseId: asset.assetId });
+      }
+      return summaries;
+    })
       .then((summaries) => {
         if (!disposed) {
           setSummaryResult({ request: summaryRequest, summaries });
@@ -107,7 +116,7 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
     return () => {
       disposed = true;
     };
-  }, [summaryRequest]);
+  }, [summaryRequest, copy.loadFailed]);
 
   const groupedBases = useMemo(
     () => groupBaseDefinitionsByTag(appHost.workspace.registry.baseDefinitions),

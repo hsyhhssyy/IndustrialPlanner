@@ -1,11 +1,11 @@
 import { isOrangeBlueprintWrite, resolveOrangeBlueprintConflict } from "@/shared/storage/orange-cloud-blueprint-conflicts";
 import type { SyncAssetEntry, SyncAssetSource, SyncConflictDecision } from "@/domain/sync";
 import { createUuid } from "@/domain/shared/uuid";
-import { applyIndexedDbStoreMutations, readFromIndexedDb } from "@/shared/storage/browser-storage";
+import { applyIndexedDbTransactionMutations, applyIndexedDbStoreMutations, readFromIndexedDb } from "@/shared/storage/browser-storage";
 import { RECOVERY_DATABASE } from "@/shared/storage/storage-generation";
 import { stringifyCanonicalJson } from "@/shared/storage/hash-utils";
 import { checkOrangeCloudQuotaAfterSync, readOrangeCloudAccount, reportOrangeCloudError } from "@/shared/storage/orange-cloud-account";
-import type { OrangeBusinessAccess, OrangeBusinessCollection, OrangeBusinessEdit } from "@/shared/storage/orange-cloud-business-access";
+import type { OrangeBusinessAccess, OrangeBusinessCollection, OrangeBusinessEdit, OrangeBusinessSelection } from "@/shared/storage/orange-cloud-business-access";
 import {
   discardOrangeCloudWrite, listOrangeCloudPending, orangeCloudAssetKey, OrangeCloudConflictError,
   queueOrangeCloudCanvas, readOrangeCloudView, replaceOrangeCloudConflict, retryOrangeCloudChanges, subscribeOrangeCloudCommits,
@@ -33,7 +33,7 @@ interface BusinessOptions {
   pause(): void;
 }
 
-const checkpointLocation = { databaseName: RECOVERY_DATABASE, storeName: "orange-cloud-business", key: "confirmed" };
+const checkpointLocation = { databaseName: RECOVERY_DATABASE, storeName: "orange-cloud-business", key: "v2:confirmed" };
 
 function currentSession(): Session | null {
   const account = readOrangeCloudAccount();
@@ -60,6 +60,7 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
   const sources = new Map(options.sources.filter(source => BUSINESS_COLLECTIONS.some(id => source.id === id)).map(source => [source.id, source]));
   let checkpoint: Checkpoint | null = null;
   let loaded = false;
+  let legacyAttachedOwner: string | undefined;
   let readySession: Session | null = null;
   let disposed = false;
   const editingRevisions = new Map<string, number | null>();
@@ -84,7 +85,7 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
     const write = async () => {
       const saved = await applyIndexedDbStoreMutations(checkpointLocation, [
         { type: "put", key: checkpointLocation.key, value: snapshot },
-        { type: "put", key: "account:" + snapshot.accountKey, value: snapshot },
+        { type: "put", key: "v2:account:" + snapshot.accountKey, value: snapshot },
       ], { strict: true });
       if (!saved) throw new Error("无法保存酸橙云已确认副本。");
     };
@@ -106,7 +107,7 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
   }
 
   async function materialize(local: LocalMap, remote: Readonly<AssetMap>, collections: readonly OrangeBusinessCollection[], assetId: string | undefined,
-    guard: () => void, pending: ReadonlyMap<string, OrangeCloudChange> = new Map()): Promise<void> {
+    guard: () => void, pending: ReadonlyMap<string, OrangeCloudChange> = new Map(), keysInScope?: ReadonlySet<string>): Promise<void> {
     const selected = new Set<string>(collections);
     const keys = [...new Set([...local.keys(), ...Object.keys(remote), ...pending.keys(), ...incomingCanvas.keys()])];
     const collectionAt = (key: string) => (pending.get(key) ?? remote[key] ?? local.get(key) ?? incomingCanvas.get(key)?.change)?.collection;
@@ -114,6 +115,7 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
     // 先落目录，再落引用目录的模块与画布，防止本地规范化时丢失所属目录。
     for (const key of keys.sort((left, right) => rank(left) - rank(right))) {
       guard();
+      if (keysInScope && !keysInScope.has(key)) continue;
       const previous = local.get(key);
       const confirmed = remote[key];
       const editing = incomingCanvas.get(key);
@@ -127,6 +129,7 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
       const raw = draft ? draft.value : confirmed?.value;
       if (deleted && !previous) continue;
       if (!deleted && source.isRemoteVersionUnsupported?.(raw)) throw new Error("酸橙云数据由更新版本创建，请更新应用后再打开。");
+      if (!deleted && raw === undefined) throw new Error("酸橙云业务正文未就绪，已保留本机副本。");
       const value = deleted ? previous?.value : source.normalizeRemote ? source.normalizeRemote(raw) : raw;
       if (!deleted && value == null) throw new Error("酸橙云业务数据格式无效，已保留本机副本。");
       if (!deleted && previous && stringifyCanonicalJson(previous.value) === stringifyCanonicalJson(value)) continue;
@@ -137,10 +140,10 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
   }
 
   function remember(view: OrangeCloudView, collections: readonly OrangeBusinessCollection[], assetId?: string,
-    pending: ReadonlyMap<string, OrangeCloudChange> = new Map()): void {
+    pending: ReadonlyMap<string, OrangeCloudChange> = new Map(), keysInScope?: ReadonlySet<string>): void {
     if (!checkpoint || !matches(checkpoint, view)) return;
     const selected = new Set<string>(collections);
-    const accepted = (asset: OrangeCloudAsset) => selected.has(asset.collection) && (assetId === undefined || asset.assetId === assetId);
+    const accepted = (asset: OrangeCloudAsset) => (!keysInScope || keysInScope.has(orangeCloudAssetKey(asset.collection, asset.assetId))) && selected.has(asset.collection) && (assetId === undefined || asset.assetId === assetId);
     for (const [key, asset] of Object.entries(checkpoint.assets)) {
       if (!accepted(asset) || view.assets[key]) continue;
       delete checkpoint.assets[key];
@@ -193,7 +196,7 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
   }
 
   async function resolveRejected(scope: Session, changes: readonly OrangeCloudChange[], conflict: OrangeCloudConflictError): Promise<OrangeCloudView> {
-    const view = await readOrangeCloudView();
+    const view = await readOrangeCloudView({items: changes});
     assertActive(scope);
     const keys = new Set(conflict.items.map(item => orangeCloudAssetKey(item.collection, item.assetId)));
     const choices = await options.choose(changes.filter(item => keys.has(orangeCloudAssetKey(item.collection, item.assetId))), view);
@@ -218,6 +221,7 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
         result = await resolveRejected(scope, edits, error);
       }
     } else await discardOrangeCloudWrite(conflict.operationId);
+    if (fromRemote.length && edits.length) result = await readOrangeCloudView({items: changes});
     for (const item of fromRemote) {
       const collection = item.collection as OrangeBusinessCollection;
       const local = await localEntries([collection], item.assetId);
@@ -240,10 +244,48 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
     }
   }
 
+  async function completeBusinessView(view: OrangeCloudView, collections: readonly OrangeBusinessCollection[] = BUSINESS_COLLECTIONS,
+    assetId?: string, keysInScope?: ReadonlySet<string>): Promise<OrangeCloudView> {
+    const selected = new Set<string>(collections);
+    const needsBody = (asset: OrangeCloudAsset) => sources.has(asset.collection) && selected.has(asset.collection)
+      && (!keysInScope || keysInScope.has(orangeCloudAssetKey(asset.collection, asset.assetId)))
+      && (assetId === undefined || assetId === asset.assetId) && asset.deletedAt === null && asset.value === undefined;
+    const assets = { ...view.assets };
+    const missing: OrangeCloudAsset[] = [];
+    for (const [key, asset] of Object.entries(assets)) {
+      if (!needsBody(asset)) continue;
+      const cached = checkpoint?.accountKey === view.accountKey ? checkpoint.assets[key] : undefined;
+      if (cached?.revision === asset.revision && cached.contentHash === asset.contentHash && cached.value !== undefined) {
+        assets[key] = { ...asset, value: cached.value };
+      } else missing.push(asset);
+    }
+    if (!missing.length) return { ...view, assets };
+    // 首次接管工作区或停用后恢复需要完整的非蓝图本地副本，仅下载未持有的已发布版本。
+    const fetched = await readOrangeCloudView({items: missing});
+    assertActive(view);
+    const combined = { ...fetched.assets };
+    for (const [key, asset] of Object.entries(combined)) {
+      const previous = assets[key];
+      if (asset.value === undefined && previous?.revision === asset.revision && previous.contentHash === asset.contentHash) {
+        combined[key] = { ...asset, value: previous.value };
+      }
+    }
+    if (!keysInScope && Object.values(combined).some(needsBody)) {
+      throw new Error("酸橙云接管期间其他设备已更新工作区，请重新同步。");
+    }
+    return { ...fetched, assets: combined };
+  }
+
   async function activate(scope = currentSession()): Promise<OrangeCloudView | undefined> {
     if (!loaded) {
       if (!scope && typeof indexedDB === "undefined") return;
       checkpoint = await readFromIndexedDb<Checkpoint>(checkpointLocation, { strict: true });
+      if (!checkpoint) {
+        // 旧副本只提取归属，不能把其中的正文、基线或待写意图带到新清单。
+        const legacy = await readFromIndexedDb<Pick<Checkpoint, "accountKey" | "attached">>(
+          {...checkpointLocation, key: "confirmed"}, {strict: true});
+        if (legacy?.attached) legacyAttachedOwner = legacy.accountKey;
+      }
       loaded = true;
     }
     if (!scope && !checkpoint?.attached) { readySession = null; return; }
@@ -266,17 +308,52 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
     let view = await readOrangeCloudView();
     const local = await localEntries(BUSINESS_COLLECTIONS);
     assertActive(scope);
+    const copyKey = (owner: string) => "v2:local-work:" + owner;
+    if (legacyAttachedOwner && !checkpoint) {
+      // 接管 B 的工作区之前，先把 A 实际工作存储的非蓝图内容放回 A 的账号范围。
+      // AI-CORRECTION 2026-12-04: A 自身已有新清单时，首次接管同样必须保全实际工作数据。
+      // 同账号多标签页或物化中断后再次启动时，首个快照不可被已部分覆盖的工作区替换。
+      const key = copyKey(legacyAttachedOwner);
+      const {storeName} = checkpointLocation;
+      const preserved = await applyIndexedDbTransactionMutations(checkpointLocation,
+        [{storeName, operations: [{type: "put", key, value: [...local.values()]}]}], {strict: true},
+        {expectedValues: [{storeName, key, value: null}, {storeName, key: checkpointLocation.key, value: null}]});
+      if (!preserved && !(await readFromIndexedDb({...checkpointLocation, key}, {strict: true}))) {
+        throw new Error("工作区归属已改变，请重新打开后切换酸橙云账号。");
+      }
+      assertActive(scope);
+    }
     const previous = checkpoint?.accountKey === scope.accountKey ? checkpoint : null;
-    const known = previous ?? await readFromIndexedDb<Checkpoint>({ ...checkpointLocation, key: "account:" + scope.accountKey }, { strict: true });
+    const known = previous ?? await readFromIndexedDb<Checkpoint>({ ...checkpointLocation, key: "v2:account:" + scope.accountKey }, { strict: true });
+    const preserved = !known
+      ? await readFromIndexedDb<OrangeBusinessEdit[]>({...checkpointLocation, key: copyKey(scope.accountKey)}, {strict: true})
+      : null;
+    const canSeedCurrent = (!legacyAttachedOwner || legacyAttachedOwner === scope.accountKey) && checkpoint?.blockSeedFor !== scope.accountKey;
+    const seed = preserved ?? (canSeedCurrent ? [...local.values()] : []);
     const initialization = (await listOrangeCloudPending()).find(write => write.requireEmpty);
-    if (initialization && Object.keys(view.assets).length) {
+    if (initialization && view.recordId !== null) {
       // 首次写入可能丢回执，也可能由其他设备先建库。两者都无需拿本机初始副本再覆盖。
-      if (initialization.changes.every(change => view.assets[orangeCloudAssetKey(change.collection, change.assetId)]?.operationId === initialization.id)) {
-        view = await writeOrangeCloudChanges({ ...initialization, ...scope });
-      } else await discardOrangeCloudWrite(initialization.id);
-    } else if (!known && checkpoint?.blockSeedFor !== scope.accountKey && !Object.keys(view.assets).length && (initialization || local.size)) {
+      // AI-REMOVED 2026-12-04:
+      // Reason: 末次操作 ID 无法证明旧初始化操作未提交。
+      // Trigger: REQ-020 回执未知时保留待写。
+      // Evidence: 其他客户端可改写同项的末次操作标识。
+      // Replacement: 下方按发布回执核实。
+      // Risk: Low
+      // Human Review: Required
+      // Original code:
+      // if (initialization.changes.every(change => view.assets[orangeCloudAssetKey(change.collection, change.assetId)]?.operationId === initialization.id)) {
+      //   view = await writeOrangeCloudChanges({ ...initialization, ...scope });
+      // } else await discardOrangeCloudWrite(initialization.id);
+      try { view = await writeOrangeCloudChanges({...initialization, ...scope}); }
+      catch (error) {
+        // 确切前提冲突允许放弃初始化；结果未知由日志保留，等可核实后再继续。
+        if (!(error instanceof OrangeCloudConflictError)) throw error;
+        await discardOrangeCloudWrite(initialization.id);
+        view = await readOrangeCloudView();
+      }
+    } else if (!known && view.recordId === null && (initialization || seed.length)) {
       const operation = initialization ? { ...initialization, ...scope } : { ...scope, id: createUuid(), requireEmpty: true,
-        changes: [...local.values()].map(edit => ({ ...edit, expectedRevision: null })) };
+        changes: seed.map(edit => ({ ...edit, expectedRevision: null })) };
       try { view = await writeOrangeCloudChanges(operation); }
       catch (error) {
         if (!(error instanceof OrangeCloudConflictError)) throw error;
@@ -285,6 +362,28 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
       }
     }
     assertActive(scope);
+    view = await completeBusinessView(view);
+    if (preserved && view.recordId !== null) {
+      const conflicts: OrangeCloudChange[] = [];
+      for (const item of preserved) {
+        const remote = view.assets[orangeCloudAssetKey(item.collection, item.assetId)];
+        if (!sameContent(item, remote)) conflicts.push({...item, expectedRevision: remote?.revision ?? null});
+      }
+      if (conflicts.length) {
+        const choices = await options.choose(conflicts, view);
+        assertActive(scope);
+        const localChanges: OrangeCloudChange[] = [];
+        for (const change of conflicts) {
+          const choice = choices.find(item => item.adapterId === change.collection && item.assetId === change.assetId);
+          if (!choice || choice.resolution === "pause") {
+            options.pause();
+            throw new Error("已暂停同步，本账号的本机工作副本已保留。");
+          }
+          if (choice.resolution === "use-local") localChanges.push(change);
+        }
+        if (localChanges.length) view = await completeBusinessView(await commit(scope, localChanges));
+      }
+    }
     const pending = await drafts();
     if (previous && !previous.attached) {
       const edits: OrangeCloudChange[] = [];
@@ -298,13 +397,13 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
         const priorDraft = pending.get(key);
         if (priorDraft && priorDraft.deleted === change.deleted && stringifyCanonicalJson(priorDraft.value) === stringifyCanonicalJson(change.value)) continue;
         // 停用前的待写继续保留在原日志。另一份本地编辑具有独立操作 ID 和原始版本。
-        if (!priorDraft && item && canvasBody(item.collection) && change.expectedRevision === (view.assets[key]?.revision ?? null)) {
+        if (!priorDraft && item && change.expectedRevision !== null && canvasBody(item.collection) && change.expectedRevision === (view.assets[key]?.revision ?? null)) {
           queueOrangeCloudCanvas({ ...scope, id: createUuid(), changes: [change] });
           pending.set(key, change);
         } else edits.push(change);
       }
       if (edits.length) {
-        view = await commit(scope, edits);
+        view = await completeBusinessView(await commit(scope, edits));
         for (const edit of edits) pending.delete(orangeCloudAssetKey(edit.collection, edit.assetId));
       }
     }
@@ -314,6 +413,7 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
     remember(view, BUSINESS_COLLECTIONS, undefined, pending);
     await persist();
     assertActive(scope);
+    legacyAttachedOwner = undefined;
     readySession = scope;
     return view;
   }
@@ -321,15 +421,57 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
   async function refresh(collections: readonly OrangeBusinessCollection[], assetId?: string): Promise<OrangeCloudView> {
     const scope = currentSession();
     if (!scope) throw new Error("酸橙云同步当前不可用。");
+    if (assetId !== undefined && collections.some(collection => collection === "custom-modules" || collection === "module-canvases")) {
+      return refreshSelected(() => collections.map(collection => ({collection, assetId})));
+    }
     await activate();
     assertActive(scope);
-    const view = await readOrangeCloudView();
+    const view = await completeBusinessView(await readOrangeCloudView(), collections, assetId);
     const local = await localEntries(collections, assetId);
     const pending = await drafts();
     await materialize(local, view.assets, collections, assetId, () => assertActive(scope), pending);
     remember(view, collections, assetId, pending);
     await persist();
     return view;
+  }
+
+  async function refreshSelected(select: OrangeBusinessSelection, verified?: OrangeCloudView): Promise<OrangeCloudView> {
+    const scope = currentSession();
+    if (!scope || (verified && !matches(scope, verified))) throw new Error("酸橙云账号已切换。");
+    await activate(scope);
+    assertActive(scope);
+    let view = verified ?? await readOrangeCloudView();
+    const pending = await drafts();
+    const selectedTargets = (snapshot: OrangeCloudView) => {
+      const requested = [...select(snapshot, pending)];
+      for (const {collection, assetId} of [...requested]) {
+        if (collection !== "custom-modules" && collection !== "module-canvases") continue;
+        const parent = snapshot.assets[orangeCloudAssetKey(collection, assetId)]?.moduleSummary?.folderId;
+        if (parent) requested.push({collection: collection === "custom-modules" ? "custom-module-folders" : "module-canvas-folders", assetId: parent});
+      }
+      return requested;
+    };
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const requested = selectedTargets(view);
+      const keys = new Set(requested.map(item => orangeCloudAssetKey(item.collection, item.assetId)));
+      view = await completeBusinessView(view, BUSINESS_COLLECTIONS, undefined, keys);
+      assertActive(scope);
+      const latest = selectedTargets(view);
+      if (latest.some(item => {
+        const key = orangeCloudAssetKey(item.collection, item.assetId);
+        const asset = view.assets[key];
+        return !keys.has(key) || (asset?.deletedAt === null && asset.value === undefined);
+      })) continue;
+      const collections = [...new Set(latest.map(item => item.collection))];
+      const selected = new Set(latest.map(item => orangeCloudAssetKey(item.collection, item.assetId)));
+      const local = await localEntries(collections);
+      await materialize(local, view.assets, collections, undefined, () => assertActive(scope), pending, selected);
+      remember(view, collections, undefined, pending, selected);
+      await persist();
+      assertActive(scope);
+      return view;
+    }
+    throw new Error("酸橙云依赖在读取期间持续变化，请重新打开。");
   }
 
   const run = <T>(scope: Session | null, task: () => Promise<T>): Promise<T> => serialized(async () => {
@@ -345,6 +487,7 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
       const scope = currentSession();
       return run(scope, () => activate(scope));
     },
+    refreshSelected: (select, verified) => run(currentSession(), () => refreshSelected(select, verified)),
     refresh: (collections, assetId) => run(currentSession(), async () => { await refresh(collections, assetId); }),
     save: edits => {
       const scope = currentSession();
@@ -354,7 +497,7 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
       };
       const changes = edits.map(edit => ({ ...edit, expectedRevision: version(edit) }));
       const background = edits.every(edit => canvasBody(edit.collection) && !edit.deleted && !edit.foreground);
-      if (scope && background && matches(readySession, scope)) {
+      if (scope && background && changes.every(change => change.expectedRevision !== null) && matches(readySession, scope)) {
         // 编辑事件发生时固定基线和正文，避免较早启动的下载覆盖正在编辑的画布。
         for (const change of changes) incomingCanvas.set(orangeCloudAssetKey(change.collection, change.assetId), { scope, change });
       }
@@ -364,7 +507,7 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
         await activate();
         assertActive(scope);
         if (!alreadyReady) for (const change of changes) change.expectedRevision = version(change);
-        if (background) {
+        if (background && changes.every(change => change.expectedRevision !== null)) {
           for (const change of changes) {
             const key = orangeCloudAssetKey(change.collection, change.assetId);
             queueOrangeCloudCanvas({ ...scope, id: createUuid(), changes: [change] });
@@ -372,8 +515,9 @@ export function createOrangeCloudBusiness(options: BusinessOptions): OrangeBusin
           }
           return;
         }
-        const result = await commit(scope, changes);
+        let result = await commit(scope, changes);
         for (const edit of edits) {
+          result = await completeBusinessView(result, [edit.collection], edit.assetId);
           const local = await localEntries([edit.collection], edit.assetId);
           await materialize(local, result.assets, [edit.collection], edit.assetId, () => assertActive(scope));
           remember(result, [edit.collection], edit.assetId);

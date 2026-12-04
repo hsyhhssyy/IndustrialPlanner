@@ -44,4 +44,8 @@ export const PLANNER_BRANCH_DOMAIN_RULES: readonly PlannerBranchDomainRule[] = [
     }) };
   } },
   { declare: catalog => plannerIndexedBranchAxis("reactor", catalog.reactors ? 2n : 1n) },
+  { declare: catalog => catalog.reactorProduction && {
+    ...plannerIndexedBranchAxis("reactorProduction", BigInt(catalog.reactorProduction.count)),
+    apply: (strategy, values) => ({ ...strategy, reactorProductionIndex: values.reactorProduction }),
+  } },
 ];

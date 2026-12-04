@@ -11,15 +11,18 @@ import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import { BLUEPRINT_SCHEMA_VERSION, type BlueprintDocument } from "@/domain/document/blueprint-document";
 import type { WorldEntity } from "@/domain/document/world-document";
 import { createEmbedWorldDocument, decodeEmbedBlueprint, parseBlueprintEmbedOptions, loadEmbedBlueprint, loadEmbedBlueprintLayout, loadEmbedBlueprintScene, resolveEmbedBlueprintBounds, EMBED_BLUEPRINT_MAX_BYTES } from "@/app/embed/blueprint-source";
-import type { EmbedBlueprintLoadProgress } from "@/app/embed/blueprint-source";
+import type { EmbedBlueprintLoadProgress, EmbedLayoutPosition } from "@/app/embed/blueprint-source";
+import { applyEmbedLayoutDocument, createBlueprintEmbedLayoutDrag, createBlueprintEmbedSupplySession, resolveBlueprintEmbedOptions } from "@/app/embed";
 import { BLUEPRINT_EMBED_CHANNEL, createBlueprintEmbedBridge, applyBlueprintEmbedSettings } from "@/app/embed/message-bridge";
+import { resolvePlacementValidations } from "@/editor/placement-validation";
 import { prepareCurrentSimulationDocument } from "@/simulation/topology/document-preparation";
 import { createSimulationHost } from "@/simulation/simulation-host";
 import { findDarkPipeSlotLinkForEntity } from "@/shared/dark-pipe-link";
 import { createWarehouseSlotLink, loadBlueprintFromFile } from "@/tests/simulation/blueprint-test-helpers";
-import { createElement } from "react";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BlueprintEmbedStatus } from "@/app/shell/blueprint-embed";
+import { BlueprintEmbed, BlueprintEmbedStatus } from "@/app/shell/blueprint-embed";
 import { observable } from "mobx";
 import akeSitePreview from "../fixtures/blueprints/ake-site-preview.json";
 
@@ -27,10 +30,11 @@ const source = readFileSync("public/blueprints/getting-started-tutorial.json", "
 const cleanups: Array<() => void> = [];
 const layoutPage = "https://planner.example/viewer/";
 
-function layoutOptions(layout: unknown, baseId?: string) {
+function layoutOptions(layout: unknown, baseId?: string, allowMove = false) {
   const page = new URL(layoutPage);
   page.searchParams.set("embed", JSON.stringify(layout));
   if (baseId !== undefined) page.searchParams.set("baseId", baseId);
+  if (allowMove) page.searchParams.set("allowMove", "1");
   return parseBlueprintEmbedOptions(page.href);
 }
 
@@ -54,6 +58,11 @@ function fixture(filename: string) {
   return loadBlueprintFromFile(`src/tests/fixtures/blueprints/simulation/${filename}`);
 }
 
+function partition(blueprint: BlueprintDocument, entities: WorldEntity[]): BlueprintDocument {
+  return { ...blueprint, entityOrder: entities.map(entity => entity.id),
+    entities: Object.fromEntries(entities.map(entity => [entity.id, entity])) };
+}
+
 afterEach(() => {
   while (cleanups.length) cleanups.pop()?.();
   vi.restoreAllMocks();
@@ -73,6 +82,11 @@ async function session(
   const app = createAppTestHost(workspace, { mode: "embed" });
   cleanups.push(() => app.dispose());
   const editor = createEditorTestHost(workspace, { persistence: "memory", initialDocument,
+    policy: placementBounds === "base" ? undefined : {
+      getOperationAvailability: () => ({ supported: true, enabled: true, reason: null }),
+      resolvePlacementAreaIds: () => [initialDocument.baseId],
+      validateTransition: () => [],
+    },
     space: placementBounds === "base" ? undefined : { areas: [{ id: initialDocument.baseId,
       bounds: { minX: null, maxX: null, minY: null, maxY: null }, outerRing: { top: 0, right: 0, bottom: 0, left: 0 } }] },
   });
@@ -84,6 +98,51 @@ async function session(
   await editor.internalHistory.flush();
   getTestView(editor.workspace).actions.setViewportClientRect({ left: 0, top: 0, width: 800, height: 600 });
   return { app, editor, initialDocument };
+}
+
+type EmbedDragOptions = Parameters<typeof createBlueprintEmbedLayoutDrag>[0];
+
+function layoutDrag(scene: Awaited<ReturnType<typeof loadEmbedBlueprintScene>>,
+  editor: Awaited<ReturnType<typeof session>>["editor"], {
+    present = () => {}, onCommit,
+  }: { present?: EmbedDragOptions["present"]; onCommit?: EmbedDragOptions["commit"] } = {}) {
+  return createBlueprintEmbedLayoutDrag({
+    layout: scene.layout!, initialFrame: scene,
+    validatePlacement(blueprint, ids) {
+      const candidate = applyEmbedLayoutDocument(editor.document.getSnapshot(), blueprint);
+      const validations = resolvePlacementValidations({ document: candidate, workspace: editor.services });
+      return ids.every(id => validations[id]?.canPlace === true);
+    },
+    present,
+    commit(frame, movedIndex) {
+      if (onCommit) onCommit(frame, movedIndex);
+      else editor.internalDocument.setSnapshot(applyEmbedLayoutDocument(editor.document.getSnapshot(), frame.blueprint));
+    },
+  });
+}
+
+function layoutBridge() {
+  const frame = document.createElement("iframe");
+  document.body.appendChild(frame);
+  cleanups.push(() => frame.remove());
+  const child = frame.contentWindow!;
+  const parentWindow = child.parent;
+  const bridge = createBlueprintEmbedBridge(child);
+  cleanups.push(() => bridge.dispose());
+  const replies = vi.spyOn(parentWindow, "postMessage");
+  const parentOrigin = "https://customer.example";
+  const send = (payload: Record<string, unknown>, origin = parentOrigin, sender: Window = parentWindow) => {
+    child.dispatchEvent(new MessageEvent("message", { source: sender, origin,
+      data: { channel: BLUEPRINT_EMBED_CHANNEL, version: 1, ...payload } }));
+  };
+  const messages = (type: string) => replies.mock.calls.filter(([message]) => message.type === type);
+  const layouts = (): Array<{ movedIndex: number | null; layout: EmbedLayoutPosition[] }> =>
+    messages("layout").map(([message, origin]) => {
+      expect(origin).toBe(parentOrigin);
+      expect(message).toMatchObject({ channel: BLUEPRINT_EMBED_CHANNEL, version: 1 });
+      return { movedIndex: message.movedIndex, layout: message.layout };
+    });
+  return { bridge, child, send, messages, layouts };
 }
 
 describe("蓝图嵌入输入", () => {
@@ -563,6 +622,421 @@ describe("蓝图嵌入输入", () => {
       .rejects.toMatchObject({ code: "INVALID_POSITION" });
     await expect(loadEmbedBlueprintLayout(layoutOptions([{ f: "region.json", p: "0x0" }]), registry, signal))
       .rejects.toMatchObject({ code: "INVALID_POSITION" });
+  });
+});
+
+describe("拼合蓝图整图拖动", () => {
+  it.each([
+    ["inline", undefined, false], ["inline", "0", false], ["inline", "1", true],
+    ["remote", undefined, false], ["remote", "0", false], ["remote", "1", true],
+  ] as const)("%s 清单的 allowMove=%s 控制一项清单是否可落位", async (sourceKind, allowMove, enabled) => {
+    const belt = fixture("belt-transport/scene-01-belt-transport-56e0e3f4.schema7.json");
+    const entries = [{ f: "a.json", p: "10x10" }];
+    serveBlueprints({ "a.json": partition(belt, [belt.entities.belt!]), "list.json": entries });
+    const page = new URL(layoutPage);
+    page.searchParams.set("embed", sourceKind === "remote" ? "layout" : JSON.stringify(entries));
+    if (sourceKind === "remote") page.searchParams.set("layoutUrl", "list.json");
+    if (allowMove !== undefined) page.searchParams.set("allowMove", allowMove);
+    const scene = await loadEmbedBlueprintScene(parseBlueprintEmbedOptions(page.href),
+      createRegistryContract(), new AbortController().signal);
+    expect(scene.layout?.enabled).toBe(enabled);
+    const { editor } = await session("unbounded", "unbounded", scene.blueprint);
+    const drag = layoutDrag(scene, editor);
+    expect(drag.start("embed-1:belt")).toBe(enabled);
+    drag.finish({ x: 3, y: -2 });
+    expect(scene.layout?.getSnapshot()).toEqual([{ f: `${layoutPage}a.json`, p: enabled ? "13x8" : "10x10" }]);
+    expect(editor.document.getSnapshot().entities["embed-1:belt"]?.position).toEqual(enabled ? { x: 13, y: 8 } : { x: 10, y: 10 });
+  });
+
+  it.each(["allowMove=2", "allowMove=true", "allowMove=", "allowMove=1&allowMove=0"])(
+    "清单拒绝非法移动参数 %s", query => {
+      expect(() => parseBlueprintEmbedOptions(`${layoutPage}?embed=layout&layoutUrl=list.json&${query}`))
+        .toThrow(expect.objectContaining({ code: "INVALID_PARAMETER" }));
+    },
+  );
+
+  it("单图忽略 allowMove，固定清单仍向已连接父页报告布局", async () => {
+    const belt = fixture("belt-transport/scene-01-belt-transport-56e0e3f4.schema7.json");
+    serveBlueprints({ "a.json": belt });
+    const registry = createRegistryContract();
+    const signal = new AbortController().signal;
+    const options = parseBlueprintEmbedOptions(`${layoutPage}?embed=blueprint&blueprintUrl=a.json&allowMove=1`);
+    const single = await loadEmbedBlueprintScene(options, registry, signal);
+    const fixed = await loadEmbedBlueprintScene(layoutOptions([{ f: "a.json", p: "10x10" }]), registry, signal);
+    expect(single.layout).toBeUndefined();
+    const { app } = await session("unbounded", "unbounded", single.blueprint);
+    const parent = layoutBridge();
+    parent.bridge.attach(app);
+    parent.send({ type: "connect" });
+    expect(parent.messages("ready")).toHaveLength(1);
+    expect(parent.layouts()).toEqual([]);
+    parent.bridge.attach(app, () => fixed.layout!.getSnapshot());
+    expect(parent.layouts()).toEqual([{ movedIndex: null, layout: [{ f: `${layoutPage}a.json`, p: "10x10" }] }]);
+  });
+
+  it.each(["inline", "remote"] as const)("%s 同源实例只在有效落位后通知父页，并可重载保存的清单", async sourceKind => {
+    const native = fixture("belt-transport/scene-01-belt-transport-56e0e3f4.schema7.json");
+    const authored = fixture("dark-pipe-throughput/scene-01-single-dark-pipe-linked-throughput-c7499722.schema7.json");
+    const belt = { ...native.entities.belt!, position: { x: 20, y: 4 } };
+    const blueprint = partition({ ...authored, regions: [{ id: "outer", name: "分离区域", description: "",
+      color: "#43adaa", rects: [{ x: 26, y: 7, width: 2, height: 1 }] }] },
+    [...Object.values(authored.entities), belt]);
+    const manifestUrl = `${layoutPage}list.json`;
+    const redirectedUrl = "https://cdn.example/layout/group/list.json";
+    const entries = [{ f: "./a.json", p: "10x10" }, { f: "a.json", p: "45x10" }];
+    const blueprintUrl = new URL("a.json", sourceKind === "remote" ? redirectedUrl : layoutPage).href;
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>((url) => {
+      if (String(url) === blueprintUrl) return Promise.resolve(new Response(JSON.stringify(blueprint)));
+      if (String(url) !== manifestUrl) return Promise.resolve(new Response(null, { status: 404 }));
+      const response = new Response(JSON.stringify(entries));
+      Object.defineProperty(response, "url", { value: redirectedUrl });
+      return Promise.resolve(response);
+    }));
+    const page = new URL(layoutPage);
+    page.searchParams.set("embed", sourceKind === "remote" ? "layout" : JSON.stringify(entries));
+    if (sourceKind === "remote") page.searchParams.set("layoutUrl", "list.json");
+    page.searchParams.set("allowMove", "1");
+    const registry = createRegistryContract();
+    const signal = new AbortController().signal;
+    const options = parseBlueprintEmbedOptions(page.href);
+    const scene = await loadEmbedBlueprintScene(options, registry, signal);
+    const { app, editor } = await session("unbounded", "unbounded", scene.blueprint);
+    const parent = layoutBridge();
+    if (sourceKind === "inline") {
+      parent.send({ type: "connect" });
+      expect(parent.messages("state")).toHaveLength(1);
+      expect(parent.layouts()).toEqual([]);
+    }
+    parent.bridge.attach(app, () => scene.layout!.getSnapshot());
+    if (sourceKind === "remote") {
+      expect(parent.layouts()).toEqual([]);
+      parent.send({ type: "connect" });
+    }
+    const initial = entries.map(({ p }) => ({ f: blueprintUrl, p }));
+    expect(parent.layouts()).toEqual([{ movedIndex: null, layout: initial }]);
+    parent.send({ type: "connect" }, "https://wrong.example");
+    parent.send({ type: "connect" }, undefined, parent.child);
+    expect(parent.layouts()).toHaveLength(1);
+
+    const present = vi.fn<EmbedDragOptions["present"]>();
+    const drag = layoutDrag(scene, editor, { present, onCommit(frame, movedIndex) {
+      editor.internalDocument.setSnapshot(applyEmbedLayoutDocument(editor.document.getSnapshot(), frame.blueprint));
+      parent.bridge.reportLayoutChange(movedIndex);
+    } });
+    expect(drag.start("region:outer")).toBe(false);
+    expect(drag.start("embed-2:belt")).toBe(true);
+    drag.preview({ x: 3, y: -2 });
+    expect(present.mock.lastCall?.[0].blueprint.entities["embed-2:belt"]?.position).toEqual({ x: 68, y: 12 });
+    expect(scene.layout?.getSnapshot()).toEqual(initial);
+    drag.cancel();
+    expect(present.mock.lastCall?.[0]).toMatchObject({ blueprint: scene.blueprint });
+    expect(drag.start("embed-2:belt")).toBe(true);
+    drag.preview({ x: -35, y: 0 });
+    expect(present.mock.lastCall?.[1]).toEqual(instance(scene.blueprint, 2).entityOrder);
+    drag.finish({ x: -35, y: 0 });
+    expect(present.mock.lastCall?.[1]).toEqual([]);
+    expect(editor.document.getSnapshot().entities).toEqual(scene.blueprint.entities);
+    expect(drag.start("embed-2:belt")).toBe(true);
+    drag.finish({ x: 0, y: 0 });
+    parent.send({ type: "command", requestId: "pan", command: "pan", dx: 12, dy: -8 });
+    parent.send({ type: "command", requestId: "zoom", command: "zoom", step: 1 });
+    await vi.waitFor(() => expect(parent.messages("state").length).toBeGreaterThan(sourceKind === "inline" ? 1 : 0));
+    expect(parent.messages("result").map(([message]) => message.requestId)).toEqual(["pan", "zoom"]);
+    expect(parent.layouts()).toHaveLength(1);
+
+    expect(drag.start("embed-2:belt")).toBe(true);
+    drag.preview({ x: 3, y: -2 });
+    drag.finish({ x: 3, y: -2 });
+    const moved = [{ f: blueprintUrl, p: "10x10" }, { f: blueprintUrl, p: "48x8" }];
+    expect(parent.layouts()).toEqual([{ movedIndex: null, layout: initial }, { movedIndex: 1, layout: moved }]);
+    const committed = editor.document.getSnapshot();
+    expect(committed.entityOrder).toEqual(scene.blueprint.entityOrder);
+    expect(committed.slotLinks).toEqual(scene.blueprint.slotLinks);
+    for (const [id, entity] of Object.entries(scene.blueprint.entities)) {
+      const { x, y } = entity.position;
+      expect(committed.entities[id]).toEqual(id.startsWith("embed-2:")
+        ? { ...entity, position: { x: x + 3, y: y - 2 } } : entity);
+    }
+    expect(committed.regions.map(region => region.rects[0])).toEqual([
+      { x: 36, y: 17, width: 2, height: 1 }, { x: 74, y: 15, width: 2, height: 1 },
+    ]);
+    parent.send({ type: "connect" });
+    expect(parent.layouts().at(-1)).toEqual({ movedIndex: null, layout: moved });
+    expect(parent.layouts()).toHaveLength(3);
+    const saved = await loadEmbedBlueprintScene(layoutOptions(parent.layouts().at(-1)?.layout), registry, signal);
+    expect(saved.blueprint.entities).toEqual(committed.entities);
+    expect(saved.blueprint.regions).toEqual(committed.regions);
+    expect((await loadEmbedBlueprintScene(options, registry, signal)).layout?.getSnapshot()).toEqual(initial);
+
+    expect(drag.start("embed-2:belt")).toBe(true);
+    drag.finish({ x: 1, y: 1 });
+    expect(parent.layouts().at(-1)).toEqual({ movedIndex: 1,
+      layout: [{ f: blueprintUrl, p: "10x10" }, { f: blueprintUrl, p: "49x9" }] });
+    expect(parent.layouts()).toHaveLength(4);
+  });
+
+  it("用真实画布命中决定交叉处的实例，并在挪开后重算区域空格与标签", async () => {
+    const belt = fixture("belt-transport/scene-01-belt-transport-56e0e3f4.schema7.json");
+    const pipe = fixture("pipe-transport/scene-01-pipe-transport-0b364cc6.schema7.json");
+    const perimeter = [[0, 0], [1, 0], [2, 0], [0, 1], [2, 1], [0, 2], [1, 2], [2, 2]] as const;
+    serveBlueprints({
+      "belt.json": partition(belt, perimeter.map(([x, y]) => ({ ...belt.entities.belt!, id: `belt-${x}-${y}`, position: { x, y } }))),
+      "pipe.json": partition(pipe, [pipe.entities.pipe!]),
+    });
+    const scene = await loadEmbedBlueprintScene(layoutOptions([
+      { f: "belt.json", p: "10x10" }, { f: "pipe.json", p: "11x11" },
+    ], undefined, true), createRegistryContract(), new AbortController().signal);
+    const { editor } = await session("unbounded", "unbounded", scene.blueprint);
+    const view = getTestView(editor.workspace);
+    const hit = (x: number, y: number) => {
+      const rect = view.queries.findClientRectForGridCell({ x, y })!;
+      return editor.queries.findEntityAtClientPixelPoint({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, view.state)?.id;
+    };
+    const coversCenter = (annotations: typeof scene.regionAnnotations) => annotations[0]?.annotation.rects.some(
+      ({ x, y, width, height }) => x <= 11 && 11 < x + width && y <= 11 && 11 < y + height,
+    );
+    const present = vi.fn<EmbedDragOptions["present"]>();
+    const drag = layoutDrag(scene, editor, { present });
+    expect(coversCenter(scene.regionAnnotations)).toBe(false);
+    expect(hit(11, 11)).toBe("embed-2:pipe");
+    expect(drag.start(hit(11, 11)!)).toBe(true);
+    drag.preview({ x: -1, y: 0 });
+    expect(present.mock.lastCall?.[1]).toEqual([]);
+    drag.finish({ x: -1, y: 0 });
+    expect(scene.layout?.getSnapshot().map(({ p }) => p)).toEqual(["10x10", "10x11"]);
+    expect(hit(10, 11)).toBe("embed-2:pipe");
+    expect(hit(10, 10)).toBe("embed-1:belt-0-0");
+    expect(hit(11, 11)).toBeUndefined();
+
+    expect(drag.start(hit(10, 11)!)).toBe(true);
+    drag.preview({ x: 6, y: 3 });
+    const preview = present.mock.lastCall?.[0];
+    expect(coversCenter(preview?.regionAnnotations ?? [])).toBe(true);
+    expect(preview?.regionAnnotations?.[1]?.labelAnchor).toEqual({ x: 16.5, y: 14 });
+    drag.finish({ x: 6, y: 3 });
+    expect(scene.layout?.getSnapshot().map(({ p }) => p)).toEqual(["10x10", "16x14"]);
+    expect(drag.start(hit(10, 11)!)).toBe(true);
+    drag.finish({ x: 3, y: -2 });
+    expect(scene.layout?.getSnapshot().map(({ p }) => p)).toEqual(["13x8", "16x14"]);
+  });
+
+  it.each([true, false])("按 showBase=%s 判断边界，越界回退后仍能从原格再次起拖", async showBase => {
+    const belt = fixture("belt-transport/scene-01-belt-transport-56e0e3f4.schema7.json");
+    serveBlueprints({ "a.json": partition(belt, [belt.entities.belt!]) });
+    const options = { ...layoutOptions([{ f: "a.json", p: "10x10" }], undefined, true), showBase };
+    const scene = await loadEmbedBlueprintScene(options, createRegistryContract(), new AbortController().signal);
+    const { editor } = await session("unbounded", showBase ? "base" : "unbounded", scene.blueprint);
+    const drag = layoutDrag(scene, editor);
+    expect(drag.start("embed-1:belt")).toBe(true);
+    drag.preview({ x: -1010, y: -1010 });
+    drag.finish({ x: -1010, y: -1010 });
+    expect(scene.layout?.getSnapshot()[0]?.p).toBe(showBase ? "10x10" : "-1000x-1000");
+    const current = editor.document.getSnapshot().entities["embed-1:belt"]?.position;
+    expect(current).toEqual(showBase ? { x: 10, y: 10 } : { x: -1000, y: -1000 });
+    expect(drag.start("embed-1:belt")).toBe(true);
+    drag.finish({ x: 101_010, y: 101_010 });
+    expect(editor.document.getSnapshot().entities["embed-1:belt"]?.position).toEqual(current);
+  });
+
+  it("运行时断开和恢复跨图运料，暂停时落位保持暂停与仿真进度", async () => {
+    const belt = fixture("belt-transport/scene-01-belt-transport-56e0e3f4.schema7.json");
+    serveBlueprints({
+      "source.json": partition(belt, [belt.entities["source-storage"]!, belt.entities.belt!]),
+      "sink.json": partition(belt, [
+        { ...belt.entities.belt!, position: { x: 0, y: -2 } },
+        { ...belt.entities["sink-storage"]!, position: { x: 0, y: -5 } },
+      ]),
+    });
+    const registry = createRegistryContract();
+    const signal = new AbortController().signal;
+    const options = await resolveBlueprintEmbedOptions(layoutOptions([
+      { f: "source.json", p: "20x23" }, { f: "sink.json", p: "20x19" },
+    ], undefined, true), signal);
+    const scene = await loadEmbedBlueprintScene(options, registry, signal);
+    const { app, editor } = await session("unbounded", "unbounded", scene.blueprint);
+    const supply = createBlueprintEmbedSupplySession({ document: editor.document.getSnapshot(), registry, options,
+      activeActivityIds: [], href: layoutPage });
+    const simulation = createSimulationHost(app.workspace, { engineKind: "factorio-dense", workerMode: "runtime",
+      initialFactorioDenseTickRate: 4, prepareSimulationDocument: supply.prepareSimulationDocument });
+    cleanups.push(() => simulation.dispose());
+    const drag = layoutDrag(scene, editor, { onCommit(frame) {
+      const document = applyEmbedLayoutDocument(editor.document.getSnapshot(), frame.blueprint);
+      supply.replaceDocument(document);
+      editor.internalDocument.setSnapshot(document);
+    } });
+    const itemId = "item_iron_ore";
+    const crossing = { sourceDeviceId: "embed-1:belt", targetDeviceId: "embed-2:belt", itemId, amount: 1 };
+    const tick = () => simulation.queries.getDocumentRuntimeStatus()!.tickNumber!;
+    const step = async (duration: number) => {
+      const first = tick() + 1;
+      const transfers = [];
+      for (let current = first; current < first + duration; current++) {
+        await expect(simulation.internalActions.syncToTick(current)).resolves.toMatchObject({ status: "ready" });
+        transfers.push(...simulation.queries.getCurrentTickItemTransfers());
+      }
+      return transfers;
+    };
+    const move = async (dx: number) => {
+      const previous = simulation.topology.getSnapshot();
+      const lastTick = tick();
+      expect(drag.start("embed-1:belt")).toBe(true);
+      drag.preview({ x: dx, y: 0 });
+      expect(simulation.topology.getSnapshot()).toBe(previous);
+      drag.finish({ x: dx, y: 0 });
+      await vi.waitFor(() => expect(simulation.topology.getSnapshot()).not.toBe(previous));
+      expect(tick()).toBe(lastTick);
+    };
+
+    await simulation.actions.start();
+    const rate = simulation.queries.getDocumentRuntimeStatus()!.standardTickRate;
+    expect(await step(rate * 6)).toContainEqual(crossing);
+    await move(5);
+    expect(simulation.state.runningState).toBe("start");
+    expect(await step(rate * 5)).not.toContainEqual(crossing);
+    await move(-5);
+    expect(simulation.state.runningState).toBe("start");
+    expect(await step(rate * 5)).toContainEqual(crossing);
+
+    simulation.actions.pause();
+    await move(5);
+    expect(simulation.state.runningState).toBe("pause");
+    simulation.actions.resume();
+    expect(await step(rate * 5)).not.toContainEqual(crossing);
+    simulation.actions.pause();
+    await move(-5);
+    expect(simulation.state.runningState).toBe("pause");
+    simulation.actions.resume();
+    expect(await step(rate * 5)).toContainEqual(crossing);
+  });
+
+  it("预览与实际落位更新流体供料标记，接回真实水源后移除虚拟补料", async () => {
+    const supplyBlueprint = loadBlueprintFromFile("src/tests/fixtures/blueprints/collections/app/blueprint-embed-supply/scene-01-runtime.schema7.json");
+    const pipe = fixture("pipe-transport/scene-01-pipe-transport-0b364cc6.schema7.json");
+    serveBlueprints({
+      "target.json": partition({ ...supplyBlueprint, slotLinks: [] }, [supplyBlueprint.entities.valve!, supplyBlueprint.entities.furnace!]),
+      "water.json": partition(pipe, [pipe.entities["source-liquid-storage"]!]),
+    });
+    const registry = createRegistryContract();
+    const signal = new AbortController().signal;
+    const options = await resolveBlueprintEmbedOptions(layoutOptions([
+      { f: "target.json", p: "15x10" }, { f: "water.json", p: "7x10" },
+    ], supplyBlueprint.baseId, true), signal);
+    const scene = await loadEmbedBlueprintScene(options, registry, signal);
+    const { app, editor } = await session("unbounded", "unbounded", scene.blueprint);
+    const supply = createBlueprintEmbedSupplySession({ document: editor.document.getSnapshot(), registry, options,
+      activeActivityIds: [], href: layoutPage });
+    const simulation = createSimulationHost(app.workspace, { engineKind: "factorio-dense", workerMode: "runtime",
+      prepareSimulationDocument: supply.prepareSimulationDocument });
+    cleanups.push(() => simulation.dispose());
+    const target = () => supply.bind(simulation).targets.find(value => value.kind === "fluid" && value.entityId === "embed-1:valve");
+    const virtualSources = () => Object.values(supply.prepareSimulationDocument(editor.document.getSnapshot()).entities)
+      .filter(value => value.definitionId === "cheat_infinite_liquid").map(value => value.position);
+    const drag = layoutDrag(scene, editor, { onCommit(frame) {
+      const document = applyEmbedLayoutDocument(editor.document.getSnapshot(), frame.blueprint);
+      supply.replaceDocument(document);
+      editor.internalDocument.setSnapshot(document);
+    } });
+    const original = target()!;
+    expect(original).toMatchObject({ position: { x: 15, y: 11 }, sourcePosition: { x: 14, y: 11 },
+      automaticItemId: "item_liquid_water" });
+    expect(virtualSources()).toEqual([{ x: 14, y: 11 }]);
+    expect(drag.start("embed-1:valve")).toBe(true);
+    drag.preview({ x: 6, y: 0 });
+    expect(drag.getSupplyTarget(original)).toMatchObject({ position: { x: 21, y: 11 }, sourcePosition: { x: 20, y: 11 } });
+    expect(virtualSources()).toEqual([{ x: 14, y: 11 }]);
+    drag.finish({ x: 6, y: 0 });
+    expect(target()).toMatchObject({ position: { x: 21, y: 11 }, sourcePosition: { x: 20, y: 11 } });
+    expect(virtualSources()).toEqual([{ x: 20, y: 11 }]);
+    expect(drag.start("embed-2:source-liquid-storage")).toBe(true);
+    drag.finish({ x: 11, y: 0 });
+    expect(target()).toBeUndefined();
+    expect(virtualSources()).toEqual([]);
+    expect(drag.start("embed-2:source-liquid-storage")).toBe(true);
+    drag.finish({ x: -11, y: 0 });
+    expect(target()).toMatchObject({ sourcePosition: { x: 20, y: 11 }, automaticItemId: "item_liquid_water" });
+    expect(virtualSources()).toEqual([{ x: 20, y: 11 }]);
+  });
+
+  it("轻点后焦点从画布进入其供料标记，兼容 click 仍打开供料面板", async () => {
+    const blueprint = loadBlueprintFromFile("src/tests/fixtures/blueprints/collections/app/blueprint-embed-supply/scene-01-runtime.schema7.json");
+    serveBlueprints({ "a.json": partition(blueprint,
+      [blueprint.entities.uncertain!, blueprint.entities.cleaner!, blueprint.entities["cleaner-power"]!]) });
+    const registry = createRegistryContract();
+    const signal = new AbortController().signal;
+    const options = await resolveBlueprintEmbedOptions(layoutOptions([{ f: "a.json", p: "10x10" }], undefined, true), signal);
+    const scene = await loadEmbedBlueprintScene(options, registry, signal);
+    const { app, editor } = await session("unbounded", "unbounded", scene.blueprint);
+    const supply = createBlueprintEmbedSupplySession({ document: editor.document.getSnapshot(), registry, options,
+      activeActivityIds: [], href: layoutPage });
+    const simulation = createSimulationHost(app.workspace, { engineKind: "factorio-dense", workerMode: "runtime" });
+    cleanups.push(() => simulation.dispose());
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    cleanups.push(() => { act(() => root.unmount()); container.remove(); });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    act(() => root.render(createElement(BlueprintEmbed, { appHost: app, onReady: () => {},
+      supply: supply.bind(simulation), layoutDrag: layoutDrag(scene, editor) })));
+    const surface = container.querySelector<HTMLDivElement>(".blueprint-embed")!;
+    Object.defineProperties(surface, { clientWidth: { value: 800 }, clientHeight: { value: 600 } });
+    const view = getTestView(editor.workspace);
+    act(() => view.actions.setViewportClientRect({ left: 0, top: 0, width: 800, height: 600 }));
+    const marker = surface.querySelector<HTMLButtonElement>('[data-entity-id="embed-1:uncertain"]')!;
+    expect(marker).toBeInstanceOf(HTMLButtonElement);
+    const pointer = { bubbles: true, cancelable: true, clientX: 200, clientY: 180, button: 0,
+      pointerId: 1, pointerType: "touch", isPrimary: true };
+    act(() => {
+      marker.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, buttons: 1 }));
+      marker.dispatchEvent(new PointerEvent("pointerup", pointer));
+    });
+    expect(document.activeElement).toBe(surface);
+    expect(container.querySelector("#embed-supply-inspector-title")).toBeNull();
+    act(() => marker.focus());
+    expect(document.activeElement).toBe(marker);
+    act(() => marker.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
+    expect(container.querySelector('select[name="embed-supply-item"]')).toBeInstanceOf(HTMLSelectElement);
+    expect(scene.layout?.getSnapshot()[0]?.p).toBe("10x10");
+  });
+
+  it("拼合拖动接回仓库取货口至邻图的实际供料", async () => {
+    const belt = fixture("belt-transport/scene-01-belt-transport-56e0e3f4.schema7.json");
+    const itemId = "item_carbon_mtl";
+    const bus: WorldEntity = { id: "bus", definitionId: "log_hongs_bus_source", position: { x: 0, y: -4 }, rotation: 0, config: {}, tags: [] };
+    const depot: WorldEntity = { id: "depot", definitionId: "unloader_1", position: { x: 0, y: 0 }, rotation: 0,
+      config: { "storageSlotGroups[0].slots[0].ignoreStock": false }, tags: [] };
+    serveBlueprints({
+      "warehouse.json": partition({ ...belt, slotLinks: [createWarehouseSlotLink("depot", itemId, "unloader_buffer")] }, [bus, depot]),
+      "receiver.json": partition(belt, [{ ...belt.entities.belt!, rotation: 90 }]),
+    });
+    const registry = createRegistryContract();
+    const signal = new AbortController().signal;
+    const options = await resolveBlueprintEmbedOptions(layoutOptions([
+      { f: "warehouse.json", p: "22x16" }, { f: "receiver.json", p: "30x21" },
+    ], undefined, true), signal);
+    const scene = await loadEmbedBlueprintScene(options, registry, signal);
+    const { app, editor } = await session("unbounded", "unbounded", scene.blueprint);
+    const supply = createBlueprintEmbedSupplySession({ document: editor.document.getSnapshot(), registry, options,
+      activeActivityIds: [], href: layoutPage });
+    const simulation = createSimulationHost(app.workspace, { engineKind: "factorio-dense", workerMode: "runtime",
+      initialFactorioDenseTickRate: 2, prepareSimulationDocument: supply.prepareSimulationDocument });
+    cleanups.push(() => simulation.dispose());
+    const received = () => simulation.queries.getDeviceRuntimeStatus("embed-2:belt")?.slotItems
+      .find(slot => slot.itemType === itemId)?.count ?? 0;
+    const drag = layoutDrag(scene, editor, { onCommit(frame) {
+      const document = applyEmbedLayoutDocument(editor.document.getSnapshot(), frame.blueprint);
+      supply.replaceDocument(document);
+      editor.internalDocument.setSnapshot(document);
+    } });
+    await simulation.actions.start();
+    await expect(simulation.internalActions.syncToTick(12)).resolves.toMatchObject({ status: "ready" });
+    expect(received()).toBe(0);
+    expect(drag.start("embed-2:belt")).toBe(true);
+    drag.finish({ x: -7, y: 0 });
+    expect(scene.layout?.getSnapshot()[1]?.p).toBe("23x21");
+    await expect(simulation.internalActions.syncToTick(24)).resolves.toMatchObject({ status: "ready" });
+    expect(received()).toBeGreaterThan(0);
+    expect(simulation.queries.getWarehouseStats()?.items[itemId]?.warehouseCount ?? 0).toBe(0);
+    expect(editor.document.getSnapshot().entities["embed-1:depot"]?.config["storageSlotGroups[0].slots[0].ignoreStock"]).toBe(false);
   });
 });
 

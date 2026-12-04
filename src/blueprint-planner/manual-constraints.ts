@@ -10,6 +10,7 @@ import type {
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import type { WorldEntity } from "@/domain/document/world-document";
 import { areGridRectsIntersecting, resolveEntityGridRect } from "@/shared/geometry/power-range";
+import { PlannerRandom, plannerRandomSeed } from "./search-random";
 import { PlannerCandidateError, type PlannerNetwork, type PlannerNode } from "./model";
 import type { SceneSpace } from "@/domain/shared/scene-space";
 // AI-REMOVED 2026-11-13:
@@ -200,13 +201,72 @@ export function validateManualLayout(registry: RegistryContract, request: Bluepr
 
 type ManualConstraint = BlueprintPlannerManualPlacement | BlueprintPlannerManualLayout["boundary"]["assignments"][number];
 
+export function matchesManualPlacementNode(node: BlueprintPlannerManualNode, reference: BlueprintPlannerManualNode,
+  mode: BlueprintPlannerManualLayout["mode"], otherRecipes: readonly string[] = []): boolean {
+  if (node.definitionId !== reference.definitionId) return false;
+  if (mode === "recipe" && reference.recipeId !== null) {
+    return node.recipeId === reference.recipeId || otherRecipes.includes(reference.recipeId);
+  }
+  return (mode !== "topology" || node.recipeId === reference.recipeId)
+    && manualBindingKey(node, mode) === manualBindingKey(reference, mode);
+}
+
+function matchGroupedManualPlacements(nodes: readonly BlueprintPlannerManualNode[], constraints: readonly ManualConstraint[],
+  mode: "device" | "recipe", variant: number,
+  recipesByNode: ReadonlyMap<string, readonly string[]>): ReturnType<typeof matchManualPlacements> {
+  const references = [...new Map(constraints.map(({ referenceNode }) => [referenceNode.id, referenceNode])).values()];
+  const choices = new Map(references.map(reference => {
+    const candidates = nodes.filter(node => matchesManualPlacementNode(node, reference, mode, recipesByNode.get(node.id)));
+    const order = variant ? new PlannerRandom(plannerRandomSeed(`${variant}/${reference.id}`)).shuffle(candidates)
+      : candidates.sort((a, b) => Number(b.id === reference.id) - Number(a.id === reference.id));
+    return [reference.id, order] as const;
+  }));
+  const assigned = new Map<string, string>();
+  const assignments = new Map<string, BlueprintPlannerManualNode>();
+  const issues: ReturnType<typeof matchManualPlacements>["issues"] = [];
+  // 同一实体可满足多种配方职责，但每个实体只能占一个预摆位置。沿增广路径释放稀缺匹配。
+  const assign = (id: string, visited: Set<string>): boolean => {
+    const candidates = choices.get(id)!;
+    const free = candidates.find(node => !visited.has(node.id) && !assigned.has(node.id));
+    if (free) {
+      assigned.set(free.id, id);
+      assignments.set(id, free);
+      return true;
+    }
+    for (const node of candidates) {
+      if (visited.has(node.id)) continue;
+      visited.add(node.id);
+      const prior = assigned.get(node.id)!;
+      if (!assign(prior, visited)) continue;
+      assigned.set(node.id, id);
+      assignments.set(id, node);
+      return true;
+    }
+    return false;
+  };
+  for (const reference of references) if (!assign(reference.id, new Set())) {
+    issues.push({ kind: "incompatible", nodeIds: [reference.id] });
+  }
+  return { assignments, issues };
+}
+
 export function matchManualLayoutNodes(nodes: readonly BlueprintPlannerManualNode[], constraints: readonly ManualConstraint[],
-  mode: BlueprintPlannerManualLayout["mode"], variant = 0): ReturnType<typeof matchManualPlacements> {
+  mode: BlueprintPlannerManualLayout["mode"], variant = 0,
+  live: readonly PlannerNode[] = []): ReturnType<typeof matchManualPlacements> {
   const nodesById = new Map(nodes.map(node => [node.id, node]));
   const portReferences = new Map(constraints.filter(constraint => "side" in constraint)
     .map(({ referenceNode }) => [referenceNode.id, referenceNode]));
-  const matching = matchManualPlacements(nodes.filter(node => !portReferences.has(node.id)),
-    constraints.filter(constraint => !portReferences.has(constraint.referenceNode.id)), mode, variant);
+  // AI-CORRECTION 2026-12-04：多通道职责可能重叠，仍需给每个预摆位置分配不同实体。
+  // Original code:
+  // const matching = matchManualPlacements(nodes.filter(node => !portReferences.has(node.id)),
+  //   constraints.filter(constraint => !portReferences.has(constraint.referenceNode.id)), mode, variant);
+  const placements = constraints.filter(constraint => !portReferences.has(constraint.referenceNode.id));
+  const candidates = nodes.filter(node => !portReferences.has(node.id));
+  const recipesByNode = new Map(live.filter(node => (node.reactorChannels?.length ?? 0) > 1)
+    .map(node => [node.entity.id, node.reactorChannels!.map(channel => channel.recipeId)]));
+  const matching = mode !== "topology" && recipesByNode.size
+    ? matchGroupedManualPlacements(candidates, placements, mode, variant, recipesByNode)
+    : matchManualPlacements(candidates, placements, mode, variant);
   for (const reference of portReferences.values()) {
     const node = nodesById.get(reference.id);
     if (node && matchesManualWarehousePort(node, reference)) matching.assignments.set(reference.id, node);
@@ -314,13 +374,16 @@ export function bindManualPositions(registry: RegistryContract, network: Planner
   const portIds = new Set(manual.boundary.assignments.map(assignment => assignment.referenceNode.id));
   const constraints = [...manual.placements, ...manual.boundary.assignments].filter(constraint => complete || views.some(node =>
     portIds.has(constraint.referenceNode.id) ? node.id === constraint.referenceNode.id
-      : manualBindingKey(node, manual.mode) === manualBindingKey(constraint.referenceNode, manual.mode)));
+      // Original code: : manualBindingKey(node, manual.mode) === manualBindingKey(constraint.referenceNode, manual.mode)));
+      : matchesManualPlacementNode(node, constraint.referenceNode, manual.mode,
+        nodes.find(entry => entry.entity.id === node.id)?.reactorChannels?.map(channel => channel.recipeId))));
   // AI-CORRECTION 2026-12-03：预摆组的轮换只适用于普通设备。显式仓库口按实例固定。
   // Original code:
   // const constraints = [...manual.placements, ...manual.boundary.assignments].filter(constraint => complete || views.some(node =>
   //   manualBindingKey(node, manual.mode) === manualBindingKey(constraint.referenceNode, manual.mode)));
   // const { assignments, issues } = matchManualPlacements(views, constraints, manual.mode, variant);
-  const { assignments, issues } = matchManualLayoutNodes(views, constraints, manual.mode, variant);
+  // Original code: const { assignments, issues } = matchManualLayoutNodes(views, constraints, manual.mode, variant);
+  const { assignments, issues } = matchManualLayoutNodes(views, constraints, manual.mode, variant, nodes);
   if (issues.length) throw new PlannerCandidateError("当前候选无法满足人工设备绑定。");
   for (const node of nodes) { node.manualPlacement = undefined; node.manualBoundarySide = undefined; node.manualBoundaryReference = undefined; }
   for (const constraint of constraints) {

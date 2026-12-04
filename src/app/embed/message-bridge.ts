@@ -1,6 +1,6 @@
 import { runInAction } from "mobx";
 import type { AppHost } from "../host";
-import { embedError, type BlueprintEmbedOptions } from "./blueprint-source";
+import { embedError, type BlueprintEmbedOptions, type EmbedLayoutPosition } from "./blueprint-source";
 
 export const BLUEPRINT_EMBED_CHANNEL = "industrial-planner:blueprint";
 
@@ -17,6 +17,7 @@ export function applyBlueprintEmbedSettings(app: AppHost, options: Pick<Blueprin
 export function createBlueprintEmbedBridge(target: Window = window) {
   let parentOrigin: string | null = null;
   let app: AppHost | null = null;
+  let readLayout: (() => readonly EmbedLayoutPosition[]) | undefined;
   let failure: { code: string; message: string } | null = null;
   let disposed = false;
   let queue: Promise<void> = Promise.resolve();
@@ -38,6 +39,11 @@ export function createBlueprintEmbedBridge(target: Window = window) {
   const send = (type: string, extra: Record<string, unknown> = {}) => {
     if (!disposed && parentOrigin !== null) {
       target.parent.postMessage({ channel: BLUEPRINT_EMBED_CHANNEL, version: 1, type, ...extra }, parentOrigin);
+    }
+  };
+  const sendLayout = (movedIndex: number | null) => {
+    if (app !== null && parentOrigin !== null && readLayout !== undefined) {
+      send("layout", { movedIndex, layout: readLayout() });
     }
   };
   const reportError = (error: unknown, requestId?: string) => {
@@ -102,6 +108,7 @@ export function createBlueprintEmbedBridge(target: Window = window) {
     if (input.type === "connect") {
       parentOrigin = event.origin;
       send(app ? "ready" : "state", { state: state() });
+      sendLayout(null);
       if (failure) send("error", { error: failure });
       return;
     }
@@ -123,15 +130,20 @@ export function createBlueprintEmbedBridge(target: Window = window) {
   };
   target.addEventListener("message", onMessage);
   return {
-    attach(host: AppHost) {
+    attach(host: AppHost, getLayout?: () => readonly EmbedLayoutPosition[]) {
       if (disposed) return;
       app = host;
+      readLayout = getLayout;
       failure = null;
       send("ready", { state: state() });
+      sendLayout(null);
       if (timer === undefined) timer = setInterval(() => send("state", { state: state() }), 500);
     },
     play,
     reportError,
+    reportLayoutChange(movedIndex: number) {
+      sendLayout(movedIndex);
+    },
     reportSupplyUrl(url: string) {
       send("supplyUrl", { url });
     },
@@ -140,6 +152,7 @@ export function createBlueprintEmbedBridge(target: Window = window) {
       clearInterval(timer);
       target.removeEventListener("message", onMessage);
       app = null;
+      readLayout = undefined;
     },
   };
 }

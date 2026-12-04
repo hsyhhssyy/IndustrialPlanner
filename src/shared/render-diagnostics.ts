@@ -84,9 +84,17 @@ interface RenderDiagnosticControls {
   cancel(): void;
 }
 
+export interface RenderMemoryUsage {
+  /** 浏览器提供的 JS 堆已用字节数。 */
+  readonly jsHeapUsedBytes: number | null;
+  /** 当前画布渲染器管理的纹理字节数估算。 */
+  readonly textureBytes: number | null;
+}
+
 export interface RenderDiagnosticSurface {
   beginProfile(): { restore(): void; environment: Record<string, unknown> };
   documentVersion(): number;
+  readMemoryUsage(): RenderMemoryUsage;
   setCondition(condition: RenderDiagnosticCondition): () => void;
 }
 
@@ -99,6 +107,7 @@ export interface RenderDiagnosticFrameObserver {
 
 /** 临时诊断通道按 workspace 隔离；不写文档、用户设置或跨端同步数据。 */
 // AI-CORRECTION 2026-11-12: 通道改按独立 View 隔离；App 拥有诊断操作，Renderer 只提供帧观测和图层控制。
+// AI-CORRECTION 2026-12-04: Renderer 也提供当前 View 的内存诊断读数，读取不发布通道快照。
 function createRenderDiagnosticChannel() {
   const store = createSnapshotStore<RenderDiagnosticState>({ available: false, progress: null, report: null, error: null });
   let controls: RenderDiagnosticControls | null = null;

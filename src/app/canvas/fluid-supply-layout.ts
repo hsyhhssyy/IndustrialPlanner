@@ -113,10 +113,11 @@ export function planFluidSupplyLayout(
     return { inlet, emitters, relays };
   }
 
-  function planTarget(target: FluidSupplyEndpoint, index: number) {
+  function planTarget(target: FluidSupplyEndpoint) {
     const entity = document.entities[target.entityId];
     if (entity === undefined) return;
-    const prefix = `${idPrefix}:${index}`;
+    // 跨图接通会移除已被供给的端口，其他端口保留各自的仿真身份。
+    const prefix = `${idPrefix}:${encodeURIComponent(target.key)}`;
     const requestedDomains = [...new Set(target.itemIds.flatMap(id => resolveFluidSupplyDomain(registry, id) ?? []))];
     const domains = requestedDomains.filter(domain => {
       if (findInfiniteFluidSourceDefinition(registry, domain) !== null) return true;
@@ -200,9 +201,9 @@ export function planFluidSupplyLayout(
     placed.add(headKey);
   }
 
-  for (const [index, target] of targets.entries()) {
+  for (const target of targets) {
     try {
-      planTarget(target, index);
+      planTarget(target);
     } catch (error) {
       if (!(error instanceof FluidSupplyLayoutError)) throw error;
       logger.warn("外接流体线路无法装配，保留原有管路。", {

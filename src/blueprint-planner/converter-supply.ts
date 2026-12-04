@@ -1,4 +1,5 @@
 import type { RegistryContract } from "@/domain/registry/registry-contract";
+import type { SimulationRuntimeSlotPatch } from "@/domain/simulation/types/simulation-types";
 import { PlannerSupplyRules } from "@/shared/planner-supply";
 import { PlannerCandidateError, type MaterialDemand, type PlannerNetwork, type PlannerNode, type PlannerWire } from "./model";
 import { buildLayoutGraph } from "./layout-graph";
@@ -42,8 +43,12 @@ function startupStorageGroups(registry: RegistryContract, node: PlannerNode, por
 }
 
 /** 根据真实库存绑定回溯所有开机条件，普通配方同样必须先取得原料和运行耗材。 */
-export function converterNetworkStartup(registry: RegistryContract, network: PlannerNetwork, wires?: readonly PlannerWire[]) {
+// AI-CORRECTION 2026-12-03：仅实际验证场景已经安排的启动补料也可成为可达性起点。
+// Original code: export function converterNetworkStartup(registry: RegistryContract, network: PlannerNetwork, wires?: readonly PlannerWire[]) {
+export function converterNetworkStartup(registry: RegistryContract, network: PlannerNetwork, wires?: readonly PlannerWire[],
+  scheduledSlots: readonly SimulationRuntimeSlotPatch[] = []) {
   const operations: PlannerStartupOperation[] = [];
+  const pooledOperations: string[] = [];
   // AI-REMOVED 2026-10-29:
   // Reason: Registry 的可采集属性不能替代本任务实际声明的输入边界。
   // Trigger: 原图供气回归发现转换机自产物被误当作免费外供，启动罐未生成。
@@ -65,7 +70,9 @@ export function converterNetworkStartup(registry: RegistryContract, network: Pla
       const item = node.entity.config[`${prefix}.initialItemType`];
       if (typeof item === "string" && Number(node.entity.config[`${prefix}.initialCount`] ?? 0) > 0) boundaries.add(token(id, item, group.id));
     }));
-    for (const slot of network.initialSlots) if (slot.entityId === id && slot.count > 0 && slot.itemType !== null) {
+    // AI-CORRECTION 2026-12-03：当前候选实际安排的启动补料与已有库存都可推动后续通道启动。
+    // Original code: for (const slot of network.initialSlots) if (slot.entityId === id && slot.count > 0 && slot.itemType !== null) {
+    for (const slot of [...network.initialSlots, ...scheduledSlots]) if (slot.entityId === id && slot.count > 0 && slot.itemType !== null) {
       boundaries.add(token(id, slot.itemType, slot.storageGroupId));
     }
     const outputs = node.outputs.flatMap(flow => {
@@ -75,7 +82,44 @@ export function converterNetworkStartup(registry: RegistryContract, network: Pla
         .flatMap(wire => groups(wire.source)) ?? [];
       return [token(id, flow.itemId), ...storageGroups.map(group => token(id, flow.itemId, group))];
     });
-    if (node.recipe) {
+    if (node.reactorChannels) {
+      const starts: string[] = [];
+      for (const assignment of node.reactorChannels) {
+        const recipe = registry.queries.findRecipeDefinition(assignment.recipeId);
+        const channel = node.definition.recipeChannels.find(entry => entry.id === assignment.channelId);
+        if (!recipe || !channel) throw new PlannerCandidateError("反应池配置缺少已注册的通道或配方。");
+        const requirements = recipe.inputs.filter(flow => flow.amount > 0).map(({ itemId }) => {
+          const sources = channel.ingredientStorageGroupIds.map(group => token(id, itemId, group));
+          if (wires) {
+            return [...sources, ...wires.filter(wire => wire.target.entityId === id && wire.itemIds.includes(itemId)
+              && groups(wire.target).some(group => channel.ingredientStorageGroupIds.includes(group)))
+              .flatMap(wire => groups(wire.source).map(group => token(wire.source.entityId, itemId, group)))];
+          }
+          for (const demand of node.inputs.filter(flow => flow.itemId === itemId
+            && flow.storageGroupIds?.some(group => channel.ingredientStorageGroupIds.includes(group)))) {
+            const upstream = demand.sourceEntityIds ?? network.nodes.filter(source =>
+              source.outputs.some(output => output.itemId === itemId && output.perMinute > 1e-6)).map(source => source.entity.id);
+            sources.push(...upstream.map(source => token(source, itemId)));
+            if (!demand.sourceEntityIds && externalItems.has(itemId)) {
+              const boundary = `boundary:${itemId}`;
+              boundaries.add(boundary);
+              sources.push(boundary);
+            }
+          }
+          return sources;
+        });
+        const products = recipe.outputs.filter(flow => flow.amount > 0).flatMap(({ itemId }) => [
+          ...channel.productStorageGroupIds.map(group => token(id, itemId, group)),
+          ...outputs.includes(token(id, itemId)) ? [token(id, itemId)] : [],
+        ]);
+        const start = token(id, "@reactor-start", assignment.channelId);
+        const operationId = `${id}/${assignment.channelId}`;
+        starts.push(start);
+        operations.push({ id: operationId, requirements, outputs: [...products, start] });
+        pooledOperations.push(operationId);
+      }
+      operations.push({ id, requirements: starts.map(start => [start]), outputs: [] });
+    } else if (node.recipe) {
       const demands = new Map<string, MaterialDemand>();
       for (const flow of node.inputs.filter(flow => flow.perMinute > 1e-6)) {
         const key = JSON.stringify([flow.itemId, [...flow.storageGroupIds ?? []].sort()]);
@@ -114,7 +158,11 @@ export function converterNetworkStartup(registry: RegistryContract, network: Pla
           .map(source => token(source, flow.itemId))], outputs: [token(id, flow.itemId)] });
     }
   }
-  return plannerStartupClosure(operations, boundaries);
+  // AI-CORRECTION 2026-12-03：共池按通道证明启动，内部产物仍使用真实库存组。
+  // Original code: return plannerStartupClosure(operations, boundaries);
+  const closure = plannerStartupClosure(operations, boundaries);
+  const blockedReactorChannels = pooledOperations.filter(operation => !closure.started.has(operation));
+  return { ...closure, blockedReactorChannels };
 }
 
 /** 依据配方及库存通道识别直接耗材循环，不按设备或物品名称建立特例。 */

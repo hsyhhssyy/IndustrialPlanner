@@ -78,10 +78,10 @@ export interface BlueprintSyncEntry<TValue extends BlueprintStorageEntry> {
   readonly deletedAt: string | null;
 }
 
-export interface BlueprintDirectoryListing {
+export interface BlueprintDirectoryListing<TBlueprint = BlueprintRecord> {
   parentFolderId: string | null;
   folders: BlueprintFolderRecord[];
-  blueprints: BlueprintRecord[];
+  blueprints: TBlueprint[];
 }
 
 export interface CreateBlueprintFolderInput {

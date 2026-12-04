@@ -20,14 +20,15 @@ import LucideTrash2 from "~icons/lucide/trash-2";
 import LucideUpload from "~icons/lucide/upload";
 import LucideX from "~icons/lucide/x";
 
-import { useOrangeBusinessAction, useOrangeBusinessWaiting } from "@/app/shell/shared/orange-cloud-business-panel";
-import { refreshOrangeBusiness } from "@/shared/storage/orange-cloud-business-access";
+import { orangeCanvasTargets, refreshOrangeModuleCanvas, useOrangeModuleDirectory, useOrangeBusinessAction, useOrangeBusinessWaiting } from "@/app/shell/shared/orange-cloud-business-panel";
+import { refreshOrangeBusinessSelection, refreshOrangeBusiness } from "@/shared/storage/orange-cloud-business-access";
+import type { OrangeCloudView, OrangeCloudAsset } from "@/shared/storage/orange-cloud-data";
 import { readOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
 import { cloneModuleBalancingState, saveModuleBalancingState } from "@/app/storage/module-balancing-storage";
 import { waitForModuleBalancingSave } from "@/app/state/storage-hook";
 import type { AppHost } from "@/app/host/app-host";
 import { createPublicAssetUrl } from "@/shared/browser/public-asset-url";
-import { resolveEffectiveActivityIds } from "@/shared/registry/activity-availability";
+import { isItemAvailableByActivity, resolveEffectiveActivityIds } from "@/shared/registry/activity-availability";
 import { ActivityIconStrip } from "@/app/shell/shared/activity-icon-strip";
 import { CompositeItemIcon } from "@/app/shell/shared";
 import {
@@ -51,7 +52,6 @@ import {
 import type {
   ModuleBalancingCustomModule,
   ModuleBalancingIOPort,
-  ModuleBalancingModule,
   ModuleBalancingRecommendedModule,
   // AI-REMOVED 2026-07-27:
   // Reason: ModuleCard 不再直接访问系统配方 recipeId，标题和图标统一由 module-balancing-model 解析。
@@ -87,7 +87,7 @@ import {
   resolveModuleOutputs,
   resolveInfiniteSystemInputItemIds,
   type ModuleBalancingDispatchTicketGroup,
-  type ModuleBalancingIndex,
+  type ModuleBalancingIndex, type LibraryModule, type LibraryCustomModule, resolveModuleForActivityLookup,
   type ModuleBalancingItemBalance,
   type ModuleBalancingWarehouseForecast,
 } from "@/app/shell/module-balancing/module-balancing-model";
@@ -194,6 +194,40 @@ interface PendingPortTarget {
   kind: "global" | "custom-input" | "custom-output";
 }
 
+type CanvasDirectoryRow = Pick<ModuleBalancingCanvasReadWrite, "id" | "name" | "folderId">;
+
+function moduleDirectoryRows(view: OrangeCloudView, verifiedNotes: ReadonlyMap<string, {hash: string | null; notes: string}>) {
+  const modules = new Map<string, LibraryCustomModule>();
+  const canvases: (CanvasDirectoryRow & {inputItemIds: readonly string[]; moduleIds: readonly string[]})[] = [];
+  const folders: ModuleBalancingFolderReadWrite[] = [];
+  const canvasFolders: ModuleBalancingFolderReadWrite[] = [];
+  for (const asset of Object.values(view.assets)) {
+    if (asset.deletedAt !== null) continue;
+    const id = asset.assetId;
+    const summary = asset.moduleSummary;
+    if (asset.collection === "module-canvases" || asset.collection === "custom-modules") {
+      if (!summary) throw new Error("酸橙云模块目录缺少条目摘要。");
+      const {name, folderId} = summary;
+      if (asset.collection === "module-canvases") {
+        canvases.push({id, name, folderId, inputItemIds: summary.inputItemIds ?? [], moduleIds: summary.moduleIds ?? []});
+      } else {
+        if (!summary.color || !summary.iconItemIds || !summary.inputs || !summary.outputs) throw new Error("酸橙云模块卡片摘要无效。");
+        const verified = verifiedNotes.get(id);
+        modules.set(id, {id, name, folderId, sourceType: "custom", color: summary.color, iconItemIds: summary.iconItemIds,
+          notes: verified?.hash === asset.contentHash ? verified.notes : summary.notes ?? "", inputs: summary.inputs.map(([itemId, perMinute]) => ({itemId, perMinute})),
+          outputs: summary.outputs.map(([itemId, perMinute]) => ({itemId, perMinute}))});
+      }
+    } else if (asset.collection === "custom-module-folders" || asset.collection === "module-canvas-folders") {
+      const folder = asset.value;
+      if (!folder || typeof folder !== "object" || !("name" in folder) || typeof folder.name !== "string") {
+        throw new Error("酸橙云模块目录数据无效。");
+      }
+      (asset.collection === "custom-module-folders" ? folders : canvasFolders).push({id, name: folder.name});
+    }
+  }
+  return {modules, canvases, folders, canvasFolders};
+}
+
 export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
   appHost,
   isTouch,
@@ -207,6 +241,9 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
 }) {
   const t = appHost.actions.translate;
   const runBusiness = useOrangeBusinessAction();
+  const directory = useOrangeModuleDirectory();
+  const [verifiedNotes, setVerifiedNotes] = useState<ReadonlyMap<string, {hash: string | null; notes: string}>>(() => new Map());
+  const cloudRows = useMemo(() => directory.view && moduleDirectoryRows(directory.view, verifiedNotes), [directory.view, verifiedNotes]);
   const afterSave = (finish: () => void) => runBusiness(() => waitForModuleBalancingSave(appHost), finish, "save", async () => {
     const sync = appHost.workspace.sync;
     if (sync) await sync.actions.syncNow();
@@ -341,9 +378,25 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
     : recommendedCanvases.filter((canvas) =>
       !canvasContainsInactiveActivityContent(canvas, index, activeActivityIds),
     );
-  const activeCanvas = visibleCanvases.find((canvas) => canvas.id === balancingState.activeCanvasId)
-    ?? visibleCanvases[0]
-    ?? null;
+  const directoryCanvases = cloudRows ? cloudRows.canvases.filter(canvas => showAllActivityContent || (
+        canvas.inputItemIds.every(id => { const item = index.itemById.get(id); return !item || isItemAvailableByActivity(item, activeActivityIds); })
+        && canvas.moduleIds.every(id => {
+          const module = cloudRows.modules.get(id) ?? resolveModuleForActivityLookup(id, index);
+          return !module || !moduleContainsInactiveActivityContent(module, index, activeActivityIds);
+        })
+      )) : visibleCanvases;
+  const requestedCanvasId = directoryCanvases.find(canvas => canvas.id === balancingState.activeCanvasId)?.id ?? directoryCanvases[0]?.id;
+  const needsCanvas = Boolean(cloudRows && requestedCanvasId && directory.canvasId !== requestedCanvasId);
+  const {openCanvas: openVerifiedCanvas} = directory;
+  useEffect(() => {
+    if (!needsCanvas || !requestedCanvasId) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) runBusiness(() => openVerifiedCanvas(requestedCanvasId), () => {}, "open");
+    });
+    return () => { active = false; };
+  }, [needsCanvas, requestedCanvasId, openVerifiedCanvas, runBusiness]);
+  const activeCanvas = !needsCanvas ? balancingState.canvases.find(canvas => canvas.id === requestedCanvasId) ?? null : null;
   const computation = activeCanvas === null ? null : computeModuleBalancing(activeCanvas, index);
   const selectedStage = activeCanvas?.stages.find((stage) => stage.id === selectedStageId)
     ?? activeCanvas?.stages[0]
@@ -688,11 +741,20 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
     }, () => { setNewFolderName(""); setNewFolderDialogOpen(false); });
   };
 
-  const openCanvasLibrary = () => runBusiness(() => refreshOrangeBusiness(["module-canvas-folders", "module-canvases"]),
+  const verifyDirectoryEntries = async (select: (asset: OrangeCloudAsset) => boolean, confirmed?: (view: OrangeCloudView) => void) => {
+    const latest = await refreshOrangeBusinessSelection(view => Object.values(view.assets).flatMap(asset =>
+      asset.collection !== "blueprints" && asset.collection !== "blueprint-folders" && select(asset)
+        ? [{collection: asset.collection, assetId: asset.assetId}] : []));
+    if (latest) confirmed?.(latest);
+  };
+  const openCanvasLibrary = () => runBusiness(directory.refresh,
     () => setCanvasLibraryDialogOpen(true), "open");
-  const openModuleLibrary = () => runBusiness(() => refreshOrangeBusiness(["custom-module-folders", "custom-modules"]),
+  const openModuleLibrary = () => runBusiness(directory.refresh,
     () => setLibraryOpen(true), "open");
-  const selectCanvas = (canvasId: string) => runBusiness(() => refreshOrangeBusiness(["module-canvases"], canvasId), () => {
+  const verifyCanvas = async (id: string) => {
+    await refreshOrangeModuleCanvas(id);
+  };
+  const selectCanvas = (canvasId: string) => runBusiness(() => openVerifiedCanvas(canvasId), () => {
     const current = appHost.internalState.workbench.toolbox.moduleBalancing;
     if (!current.canvases.some(canvas => canvas.id === canvasId)) throw new Error("模块画布已删除。");
     runInAction(() => { current.activeCanvasId = canvasId; });
@@ -702,20 +764,32 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
   }, "open");
 
   const deleteCanvas = (canvasId: string) => {
-    editModules(next => {
+    let successor: string | undefined;
+    const verify = async () => {
+      await refreshOrangeBusinessSelection((view, drafts) => {
+        const live = Object.values(view.assets).filter(asset => asset.collection === "module-canvases" && asset.deletedAt === null);
+        if (!live.some(asset => asset.assetId === canvasId)) throw new Error("模块画布已删除。");
+        const remaining = new Set(live.filter(asset => asset.assetId !== canvasId).map(asset => asset.assetId));
+        const activeId = balancingState.activeCanvasId;
+        const keepActive = activeId !== null && remaining.has(activeId);
+        successor = keepActive ? activeId : directoryCanvases.find(canvas => remaining.has(canvas.id))?.id ?? remaining.values().next().value;
+        if (!successor) throw new Error("请保留至少一张画布。");
+        return [{collection: "module-canvases", assetId: canvasId}, ...orangeCanvasTargets(successor, view, drafts)];
+      });
+    };
+    runBusiness(verify, () => editModules(next => {
       const indexToDelete = next.canvases.findIndex((canvas) => canvas.id === canvasId);
-      if (indexToDelete < 0 || next.canvases.length <= 1) {
-        return;
-      }
+      if (indexToDelete < 0) throw new Error("模块画布已删除。");
+      if (next.canvases.length <= 1) throw new Error("请保留至少一张画布。");
 
-      const deletingActiveCanvas = next.activeCanvasId === canvasId;
+      const deletingActiveCanvas = next.activeCanvasId === canvasId || successor !== undefined;
       next.canvases.splice(indexToDelete, 1);
       if (deletingActiveCanvas) {
-        next.activeCanvasId = next.canvases[
+        next.activeCanvasId = successor ?? next.canvases[
           Math.max(0, indexToDelete - 1)
         ]?.id ?? null;
       }
-    }, () => { setSelectedStageId(null); setActivePage({ kind: "canvas" }); });
+    }, () => { setSelectedStageId(null); setActivePage({ kind: "canvas" }); }), "open");
   };
 
   const handleExportCanvas = () => {
@@ -723,7 +797,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
       return;
     }
 
-    runBusiness(() => refreshOrangeBusiness(["module-canvases", "custom-modules"]), () => {
+    runBusiness(() => verifyCanvas(activeCanvas.id), () => {
       const current = appHost.internalState.workbench.toolbox.moduleBalancing;
       const verified = current.canvases.find(canvas => canvas.id === activeCanvas.id);
       if (!verified) throw new Error("模块画布已删除。");
@@ -741,7 +815,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
     downloadModuleCollectionExportJson(exportData, options.name);
   };
 
-  const handleExportCustomModule = (customModule: ModuleBalancingCustomModule) => {
+  const handleExportCustomModule = (customModule: LibraryCustomModule) => {
     runBusiness(() => refreshOrangeBusiness(["custom-modules"], customModule.id), () => {
       const current = appHost.internalState.workbench.toolbox.moduleBalancing.customModules.find(module => module.id === customModule.id);
       if (!current) throw new Error("自定义模块已删除。");
@@ -750,11 +824,15 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
   };
 
   const handleExportCustomModuleFolder = (folder: ModuleBalancingFolderReadWrite) => {
-    runBusiness(() => refreshOrangeBusiness(["custom-module-folders", "custom-modules"]), () => {
+    const exportIds = new Set<string>();
+    const member = (asset: OrangeCloudAsset) => asset.collection === "custom-modules"
+      && asset.deletedAt === null && asset.moduleSummary?.folderId === folder.id;
+    runBusiness(() => verifyDirectoryEntries(asset => member(asset) || (asset.collection === "custom-module-folders" && asset.assetId === folder.id),
+      view => { for (const asset of Object.values(view.assets)) if (member(asset)) exportIds.add(asset.assetId); }), () => {
       const current = appHost.internalState.workbench.toolbox.moduleBalancing;
       const verified = current.folders.find(item => item.id === folder.id);
       if (!verified) throw new Error("模块文件夹已删除。");
-      exportModuleCollection({ name: verified.name, folders: [verified], modules: current.customModules.filter(module => module.folderId === folder.id) });
+      exportModuleCollection({ name: verified.name, folders: [verified], modules: current.customModules.filter(module => module.folderId === folder.id && (!readOrangeCloudAccount().canSync || exportIds.has(module.id))) });
     }, "open");
   };
 
@@ -935,9 +1013,8 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
 
     editModules(next => {
       const folder = next.canvasFolders.find((entry) => entry.id === folderId);
-      if (folder !== undefined) {
-        folder.name = normalizedName;
-      }
+      if (!folder) throw new Error("模块画布文件夹已删除。");
+      folder.name = normalizedName;
     }, done);
   };
 
@@ -955,13 +1032,9 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
   const moveCanvasToFolder = (canvasId: string, folderId: string | null, done?: () => void) => {
     editModules(next => {
       const canvas = next.canvases.find((entry) => entry.id === canvasId);
-      const safeFolderId = folderId !== null
-        && next.canvasFolders.some((folder) => folder.id === folderId)
-        ? folderId
-        : null;
-      if (canvas !== undefined) {
-        canvas.folderId = safeFolderId;
-      }
+      if (!canvas) throw new Error("模块画布已删除。");
+      if (folderId !== null && !next.canvasFolders.some(folder => folder.id === folderId)) throw new Error("模块画布目标文件夹已删除。");
+      canvas.folderId = folderId;
     }, done);
   };
 
@@ -973,9 +1046,8 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
 
     editModules(next => {
       const canvas = next.canvases.find((entry) => entry.id === canvasId);
-      if (canvas !== undefined) {
-        canvas.name = normalizedName;
-      }
+      if (!canvas) throw new Error("模块画布已删除。");
+      canvas.name = normalizedName;
     }, done);
   };
 
@@ -1002,20 +1074,25 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
     });
   };
 
+  const canDeleteCanvas = (cloudRows?.canvases.length ?? balancingState.canvases.length) > 1;
   const canvasLibraryDialog = canvasLibraryDialogOpen ? (
     <CanvasLibraryDialog
       activeCanvasId={balancingState.activeCanvasId}
-      canDeleteCanvas={balancingState.canvases.length > 1}
-      canvasFolders={balancingState.canvasFolders}
-      canvases={visibleCanvases}
+      canDeleteCanvas={canDeleteCanvas}
+      canvasFolders={cloudRows?.canvasFolders ?? balancingState.canvasFolders}
+      canvases={directoryCanvases}
       onClose={() => setCanvasLibraryDialogOpen(false)}
       onCreateFolder={createCanvasFolder}
       onDeleteCanvas={deleteCanvas}
-      onDeleteFolder={deleteCanvasFolder}
+      onDeleteFolder={id => runBusiness(() => verifyDirectoryEntries(asset =>
+        asset.collection === "module-canvas-folders" ? asset.assetId === id :
+          asset.collection === "module-canvases" && asset.moduleSummary?.folderId === id), () => deleteCanvasFolder(id), "open")}
       onLoadRecommendedCanvas={loadRecommendedCanvas}
-      onMoveCanvas={moveCanvasToFolder}
-      onRenameCanvas={renameCanvas}
-      onRenameFolder={renameCanvasFolder}
+      onMoveCanvas={(id, folder, done) => runBusiness(() => verifyDirectoryEntries(asset =>
+        (asset.collection === "module-canvases" && asset.assetId === id) ||
+        (asset.collection === "module-canvas-folders" && asset.assetId === folder)), () => moveCanvasToFolder(id, folder, done), "open")}
+      onRenameCanvas={(id, name, done) => runBusiness(() => refreshOrangeBusiness(["module-canvases"], id), () => renameCanvas(id, name, done), "open")}
+      onRenameFolder={(id, name, done) => runBusiness(() => refreshOrangeBusiness(["module-canvas-folders"], id), () => renameCanvasFolder(id, name, done), "open")}
       onSelectCanvas={selectCanvas}
       recommendedCanvasLoadFailed={recommendedCanvasLoadFailed}
       recommendedCanvases={visibleRecommendedCanvases}
@@ -1074,9 +1151,9 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
   const moveCustomModuleToFolder = (moduleId: string, folderId: string | null, done?: () => void) => {
     editModules(next => {
       const customModule = next.customModules.find((module) => module.id === moduleId);
-      if (customModule !== undefined) {
-        customModule.folderId = folderId;
-      }
+      if (!customModule) throw new Error("自定义模块已删除。");
+      if (folderId !== null && !next.folders.some(folder => folder.id === folderId)) throw new Error("自定义模块目标文件夹已删除。");
+      customModule.folderId = folderId;
     }, done);
   };
   const addModuleToSelectedStage = (moduleId: string) => {
@@ -1109,7 +1186,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
           <CanvasSettingsPanel
             activeCanvas={activeCanvas}
             activityIds={showAllActivityContent ? resolveCanvasActivityIds(activeCanvas, index) : []}
-            canDelete={balancingState.canvases.length > 1}
+            canDelete={canDeleteCanvas}
             onCreateCanvas={() => {
               setNewCanvasName("");
               setNewCanvasDialogOpen(true);
@@ -1212,15 +1289,24 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
         highlight={libraryHighlight}
         index={index}
         isTouch={isTouch}
-        folders={balancingState.folders}
+        folders={cloudRows?.folders ?? balancingState.folders}
+        directoryModules={cloudRows?.modules}
         libraryUiState={libraryUiState}
-        onAddModule={addModuleToSelectedStage}
+        onAddModule={id => {
+          if (!cloudRows?.modules.has(id)) { addModuleToSelectedStage(id); return; }
+          runBusiness(() => refreshOrangeBusiness(["custom-modules"], id), () => {
+            if (!balancingState.customModules.some(module => module.id === id)) throw new Error("自定义模块已删除。");
+            addModuleToSelectedStage(id);
+          }, "open");
+        }}
         onCreateCustomModule={openNewCustomModuleForm}
         onCreateFolder={() => {
           setNewFolderName("");
           setNewFolderDialogOpen(true);
         }}
-        onDeleteCustomModule={deleteCustomModule}
+        onDeleteCustomModule={id => runBusiness(() => verifyDirectoryEntries(asset =>
+          (asset.collection === "custom-modules" && asset.assetId === id) ||
+          (asset.collection === "module-canvases" && asset.moduleSummary?.moduleIds?.includes(id) === true)), () => deleteCustomModule(id), "open")}
         onEditCustomModule={module => runBusiness(() => refreshOrangeBusiness(["custom-modules"], module.id), () => {
           const latest = appHost.internalState.workbench.toolbox.moduleBalancing.customModules.find(item => item.id === module.id);
           if (!latest) throw new Error("自定义模块已删除。");
@@ -1230,9 +1316,25 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
         onExportCustomModuleFolder={handleExportCustomModuleFolder}
         onExportCustomModuleRoot={handleExportCustomModuleRoot}
         onImportModuleCollection={handleImportModuleCollection}
-        onMoveCustomModule={moveCustomModuleToFolder}
+        onMoveCustomModule={(id, folder, done) => runBusiness(() => verifyDirectoryEntries(asset =>
+          (asset.collection === "custom-modules" && asset.assetId === id) ||
+          (asset.collection === "custom-module-folders" && asset.assetId === folder)), () => moveCustomModuleToFolder(id, folder, done), "open")}
         searchQuery={searchQuery}
-        setSearchQuery={setSearchQuery}
+        setSearchQuery={query => {
+          const missing = query.trim() && directory.view ? Object.values(directory.view.assets).filter(asset =>
+            asset.collection === "custom-modules" && asset.deletedAt === null && asset.moduleSummary?.notesTruncated
+            && verifiedNotes.get(asset.assetId)?.hash !== asset.contentHash) : [];
+          if (!missing.length) { setSearchQuery(query); return; }
+          const notes = new Map(verifiedNotes);
+          const needsNotes = (asset: OrangeCloudAsset) => asset.collection === "custom-modules" && asset.deletedAt === null
+            && asset.moduleSummary?.notesTruncated === true && verifiedNotes.get(asset.assetId)?.hash !== asset.contentHash;
+          runBusiness(() => verifyDirectoryEntries(needsNotes, view => {
+            for (const asset of Object.values(view.assets)) {
+              if (!needsNotes(asset) || !asset.value || typeof asset.value !== "object" || !("notes" in asset.value)) continue;
+              if (typeof asset.value.notes === "string") notes.set(asset.assetId, {hash: asset.contentHash, notes: asset.value.notes});
+            }
+          }), () => { setVerifiedNotes(notes); setSearchQuery(query); }, "open");
+        }}
         showActivityIcons={showAllActivityContent}
         t={t}
       />
@@ -1535,6 +1637,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
 });
 
 function ModuleLibrary({
+  directoryModules,
   activeCanvas,
   activeActivityIds,
   folders,
@@ -1557,6 +1660,7 @@ function ModuleLibrary({
   showActivityIcons,
   t,
 }: {
+  directoryModules?: ReadonlyMap<string, LibraryCustomModule>;
   activeCanvas: ModuleBalancingCanvasReadWrite;
   activeActivityIds: readonly string[];
   folders: readonly ModuleBalancingFolderReadWrite[];
@@ -1568,8 +1672,8 @@ function ModuleLibrary({
   onCreateCustomModule: () => void;
   onCreateFolder: () => void;
   onDeleteCustomModule: (moduleId: string) => void;
-  onEditCustomModule: (module: ModuleBalancingCustomModule) => void;
-  onExportCustomModule: (module: ModuleBalancingCustomModule) => void;
+  onEditCustomModule: (module: LibraryCustomModule) => void;
+  onExportCustomModule: (module: LibraryCustomModule) => void;
   onExportCustomModuleFolder: (folder: ModuleBalancingFolderReadWrite) => void;
   onExportCustomModuleRoot: () => void;
   onImportModuleCollection: (file: File) => void;
@@ -1580,6 +1684,7 @@ function ModuleLibrary({
   t: (key: string) => string;
 }) {
   const runBusiness = useOrangeBusinessAction();
+  const directory = useOrangeModuleDirectory();
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const isSearching = normalizedQuery.length > 0;
   const [expandedSections, setExpandedSections] = useState<Record<ModuleLibrarySectionId, boolean>>(
@@ -1598,7 +1703,7 @@ function ModuleLibrary({
       || !moduleContainsInactiveActivityContent(module, index, activeActivityIds),
     )
     .filter((module) => matchesModuleQuery(module, normalizedQuery, index, t));
-  const customModules = Array.from(index.customModuleById.values())
+  const customModules = Array.from((directoryModules ?? index.customModuleById).values())
     .filter((module) =>
       showActivityIcons
       || !moduleContainsInactiveActivityContent(module, index, activeActivityIds),
@@ -1646,7 +1751,7 @@ function ModuleLibrary({
       return next;
     });
     if (sectionId === "custom" && !expandedSections.custom) {
-      runBusiness(() => refreshOrangeBusiness(["custom-module-folders", "custom-modules"]), toggle, "open");
+      runBusiness(directory.refresh, toggle, "open");
     } else toggle();
   };
   const updateCollapsedFolderIds = (
@@ -1761,7 +1866,7 @@ function ModuleLibrary({
           <button
             aria-label={t("moduleBalancing.exportModuleLibrary")}
             className={cm(styles, "module-balancing-mini-icon-button")}
-            disabled={folders.length === 0 && index.customModuleById.size === 0}
+            disabled={folders.length === 0 && (directoryModules ?? index.customModuleById).size === 0}
             title={t("moduleBalancing.exportModuleLibrary")}
             type="button"
             onClick={onExportCustomModuleRoot}
@@ -1862,7 +1967,7 @@ function ModuleLibrary({
                         onClick={() => {
                           const toggle = () => updateCollapsedFolderIds(current => toggleSetValue(current, folder.id));
                           if (expanded) toggle();
-                          else runBusiness(() => refreshOrangeBusiness(["custom-module-folders", "custom-modules"]), toggle, "open");
+                          else runBusiness(directory.refresh, toggle, "open");
                         }}
                       >
                         {expanded ? <LucideChevronDown aria-hidden="true" /> : <LucideChevronRight aria-hidden="true" />}
@@ -1979,13 +2084,13 @@ function ModuleList({
 }: {
   index: ModuleBalancingIndex;
   isTouch: boolean;
-  modules: readonly ModuleBalancingModule[];
+  modules: readonly LibraryModule[];
   onAddModule: (moduleId: string) => void;
   onCustomModuleDragEnd?: () => void;
   onCustomModuleDragStart?: (moduleId: string) => void;
   onDeleteCustomModule?: (moduleId: string) => void;
-  onEditCustomModule?: (module: ModuleBalancingCustomModule) => void;
-  onExportCustomModule?: (module: ModuleBalancingCustomModule) => void;
+  onEditCustomModule?: (module: LibraryCustomModule) => void;
+  onExportCustomModule?: (module: LibraryCustomModule) => void;
   showActivityIcons: boolean;
   t: (key: string) => string;
 }) {
@@ -2030,13 +2135,13 @@ function ModuleCard({
 }: {
   index: ModuleBalancingIndex;
   isTouch: boolean;
-  module: ModuleBalancingModule;
+  module: LibraryModule;
   onAdd: () => void;
   onCustomModuleDragEnd?: () => void;
   onCustomModuleDragStart?: (moduleId: string) => void;
   onDeleteCustomModule?: (moduleId: string) => void;
-  onEditCustomModule?: (module: ModuleBalancingCustomModule) => void;
-  onExportCustomModule?: (module: ModuleBalancingCustomModule) => void;
+  onEditCustomModule?: (module: LibraryCustomModule) => void;
+  onExportCustomModule?: (module: LibraryCustomModule) => void;
   showActivityIcons: boolean;
   t: (key: string) => string;
 }) {
@@ -2515,7 +2620,7 @@ function CanvasLibraryDialog({
   activeCanvasId: string | null;
   canDeleteCanvas: boolean;
   canvasFolders: readonly ModuleBalancingFolderReadWrite[];
-  canvases: readonly ModuleBalancingCanvasReadWrite[];
+  canvases: readonly CanvasDirectoryRow[];
   onClose: () => void;
   onCreateFolder: (done: (id: string) => void) => void;
   onDeleteCanvas: (canvasId: string) => void;
@@ -2530,6 +2635,7 @@ function CanvasLibraryDialog({
   t: (key: string) => string;
 }) {
   const runBusiness = useOrangeBusinessAction();
+  const directory = useOrangeModuleDirectory();
   const waitingForBusiness = useOrangeBusinessWaiting();
   const movingRequest = useRef(false);
   const [collapsedRootIds, setCollapsedRootIds] = useState<Set<string>>(() => new Set());
@@ -2580,7 +2686,7 @@ function CanvasLibraryDialog({
     event.dataTransfer.types.includes(CANVAS_FOLDER_DRAG_TYPE)
     || activeDragCanvasIdRef.current !== null;
 
-  const renderUserCanvas = (canvas: ModuleBalancingCanvasReadWrite) => {
+  const renderUserCanvas = (canvas: CanvasDirectoryRow) => {
     const isActive = canvas.id === activeCanvasId;
     const isEditing = editingCanvasId === canvas.id;
     const isMoving = movingCanvasId === canvas.id;
@@ -2748,7 +2854,7 @@ function CanvasLibraryDialog({
                     onClick={() => {
                       const toggle = () => setCollapsedRootIds(current => toggleSetValue(current, "user"));
                       if (userExpanded) toggle();
-                      else runBusiness(() => refreshOrangeBusiness(["module-canvas-folders", "module-canvases"]), toggle, "open");
+                      else runBusiness(directory.refresh, toggle, "open");
                     }}
                   >
                     {userExpanded ? <LucideChevronDown aria-hidden="true" /> : <LucideChevronRight aria-hidden="true" />}
@@ -2822,7 +2928,7 @@ function CanvasLibraryDialog({
                               onClick={() => {
                                 const toggle = () => setCollapsedFolderIds(current => toggleSetValue(current, folder.id));
                                 if (expanded) toggle();
-                                else runBusiness(() => refreshOrangeBusiness(["module-canvas-folders", "module-canvases"]), toggle, "open");
+                                else runBusiness(directory.refresh, toggle, "open");
                               }}
                             >
                               {expanded ? <LucideChevronDown aria-hidden="true" /> : <LucideChevronRight aria-hidden="true" />}
@@ -3717,7 +3823,7 @@ function QuantityEditor({
 }
 
 function resolveModuleTitle(
-  module: ModuleBalancingModule,
+  module: LibraryModule,
   index: ModuleBalancingIndex,
   t: (key: string) => string,
 ): string {
@@ -3743,7 +3849,7 @@ function formatPortList(
 }
 
 function formatModuleTooltip(
-  module: ModuleBalancingModule,
+  module: LibraryModule,
   index: ModuleBalancingIndex,
   t: (key: string) => string,
 ): string {
@@ -3753,7 +3859,7 @@ function formatModuleTooltip(
 }
 
 function matchesModuleQuery(
-  module: ModuleBalancingModule,
+  module: LibraryModule,
   normalizedQuery: string,
   index: ModuleBalancingIndex,
   t: (key: string) => string,

@@ -27,6 +27,7 @@ import {
   assertPlannerWarehousePorts,
   meetsOperatingLimits,
   meetsProductionTargets,
+  meetsReactorProduction,
 } from "./verification";
 import { assertBlueprintRecognition, assertBlueprintSteadyState } from "./blueprint-analysis";
 import { assertBlueprintPreserved } from "./blueprint-constraints";
@@ -266,7 +267,8 @@ export async function straightenVerifiedDelivery(
           stats.truncated = true;
           return false;
         }
-        if (!meetsProductionTargets(request, report) || !meetsOperatingLimits(supplyAudit, report)) {
+        if (!meetsProductionTargets(request, report) || !meetsOperatingLimits(supplyAudit, report)
+          || !meetsReactorProduction(registry, candidate, report)) {
           stats.lastRejection =
             report.diagnostics.find((d) => d.severity === "error")?.message ?? "候选未通过产量或运行供料验收。";
           return false;

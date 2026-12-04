@@ -17,6 +17,7 @@ import { resolveRegistryDisplayName } from "@/shared/i18n";
 import { PlannerSupplyRules } from "@/shared/planner-supply";
 import { PlannerCandidateError, sumMaterial, type PlannerNetwork, type PlannerNode } from "./model";
 import { assertPlannerEvaluationBudget } from "./evaluation-budget";
+import { applyReactorProductionLayout, type ReactorProductionLayout } from "./reactor-production";
 
 const EPSILON = 1e-6;
 
@@ -50,7 +51,10 @@ export function normalizePlannerSources(registry: RegistryContract, request: Blu
   } };
 }
 
-export function createProductionNetwork(registry: RegistryContract, request: BlueprintPlannerRequest): PlannerNetwork {
+// AI-CORRECTION 2026-12-03：反应池分组可以在基础配方负荷创建后应用，缺省保留原网表。
+// Original code: export function createProductionNetwork(registry: RegistryContract, request: BlueprintPlannerRequest): PlannerNetwork {
+export function createProductionNetwork(registry: RegistryContract, request: BlueprintPlannerRequest,
+  reactorLayout?: ReactorProductionLayout): PlannerNetwork {
   if (!request.blueprintSource) request = { ...request, options: normalizePlannerProductionDimensionOptions(request.options) };
   validatePlannerRequest(registry, request);
   assertPlannerTaskCycles(registry, request.plan);
@@ -74,8 +78,14 @@ export function createProductionNetwork(registry: RegistryContract, request: Blu
     }
   }
   // 生产布局轴在网表构造时即成立，直接捕获的准备/供气种子也必须携带同一南向声明。
-  return { request, nodes, slotLinks: [], initialSlots: [], preferredGasCount,
+  // AI-CORRECTION 2026-12-03：先保留原台数和各台通道负荷，再用选定的分组生成实际设备。
+  // Original code:
+  // return { request, nodes, slotLinks: [], initialSlots: [], preferredGasCount,
+  //   ...(request.blueprintSource ? {} : { baseSide: 2 }) };
+  const network: PlannerNetwork = { request, nodes, slotLinks: [], initialSlots: [], preferredGasCount,
     ...(request.blueprintSource ? {} : { baseSide: 2 }) };
+  if (reactorLayout) applyReactorProductionLayout(registry, network, reactorLayout);
+  return network;
 }
 
 export function createRecipeNode(
@@ -151,6 +161,9 @@ export function validatePlannerRequest(registry: RegistryContract, request: Blue
     throw new Error("请提供有效的目标产物与产量。");
   }
   for (const recipePlan of plan.recipes) {
+    if (recipePlan.poolSelection !== undefined && recipePlan.poolSelection !== "auto" && recipePlan.poolSelection !== "fixed") {
+      throw new Error(`未知反应池选型方式：${recipePlan.recipeId}`);
+    }
     const recipe = registry.queries.findRecipeDefinition(recipePlan.recipeId);
     if (recipe === null || !isRecipeAvailableByActivity(recipe, plan.activeActivityIds)) throw new Error(`配方当前不可用：${recipePlan.recipeId}`);
     if (recipe.tags.includes("StateControlled")) throw new Error(`阶段配方不能独立规划：${recipePlan.recipeId}`);
@@ -202,10 +215,21 @@ export function supplyAuxiliaryDemand(
     + node.outputs.filter(flow => flow.itemId === item).reduce((total, flow) => total + flow.perMinute, 0)
     - node.inputs.filter(flow => flow.itemId === item).reduce((total, flow) => total + flow.perMinute, 0),
   -network.request.plan.targets.filter(flow => flow.itemId === item).reduce((sum, flow) => sum + flow.perMinute, 0));
-  const cyclesFor = (recipe: RecipeDefinition, item: string) => network.nodes
-    .filter(node => node.recipe?.id === recipe.id && node.purpose !== "environment")
-    .reduce((sum, node) => sum + node.outputs.find(flow => flow.itemId === item)!.perMinute
-      / recipe.outputs.find(flow => flow.itemId === item)!.amount, 0);
+  // AI-CORRECTION 2026-12-03：已有共池负荷从通道账读取，其池内产物可以没有净出口。
+  // Original code:
+  // const cyclesFor = (recipe: RecipeDefinition, item: string) => network.nodes
+  //   .filter(node => node.recipe?.id === recipe.id && node.purpose !== "environment")
+  //   .reduce((sum, node) => sum + node.outputs.find(flow => flow.itemId === item)!.perMinute
+  //     / recipe.outputs.find(flow => flow.itemId === item)!.amount, 0);
+  const cyclesFor = (recipe: RecipeDefinition, item: string) => network.nodes.reduce((sum, node) => {
+    if (node.purpose === "environment") return sum;
+    if (node.reactorChannels) return sum + node.reactorChannels
+      .filter(channel => channel.sourceRecipeId === recipe.id || channel.recipeId === recipe.id)
+      .reduce((total, channel) => total + channel.cyclesPerMinute, 0);
+    if (node.recipe?.id !== recipe.id) return sum;
+    const perCycle = recipe.outputs.find(flow => flow.itemId === item)?.amount;
+    return perCycle ? sum + (node.outputs.find(flow => flow.itemId === item)?.perMinute ?? 0) / perCycle : sum;
+  }, 0);
   const add = (item: string, rate: number, path: readonly string[]): void => {
     if (rate <= EPSILON) return;
     const policy = rules.resolve(item).policy;
@@ -240,7 +264,10 @@ export function supplyAuxiliaryDemand(
         } else { network.nodes.push(current); changed.add(current); }
       };
       // 同一配方的已有设备先提高负载，达到容量后再增补实体；运行消耗按实际台数计算。
-      for (const node of network.nodes.filter(entry => entry.recipe?.id === currentRecipe.id && entry.purpose !== "environment")) {
+      // AI-CORRECTION 2026-12-03：共池的净出口不能反推任一通道的毛负荷；环境增量使用其他设备补足。
+      // Original code: for (const node of network.nodes.filter(entry => entry.recipe?.id === currentRecipe.id && entry.purpose !== "environment")) {
+      for (const node of network.nodes.filter(entry => entry.recipe?.id === currentRecipe.id && entry.purpose !== "environment"
+        && !entry.reactorChannels)) {
         const cycles = node.outputs.find(flow => flow.itemId === outputItem)!.perMinute / output.amount;
         const extra = Math.min(remaining, Math.max(0, maximumCycles - cycles));
         if (extra > EPSILON) { grow(node, cycles + extra); remaining -= extra; }
@@ -251,7 +278,10 @@ export function supplyAuxiliaryDemand(
         if (self) remaining += self.perMinute / output.amount;
         grow(undefined, cycles); remaining -= cycles;
       }
-      const nodes = network.nodes.filter(node => node.recipe?.id === currentRecipe.id && node.purpose !== "environment");
+      // AI-CORRECTION 2026-12-03：分组通道在辅助增量阶段维持已调度的负荷。
+      // Original code: const nodes = network.nodes.filter(node => node.recipe?.id === currentRecipe.id && node.purpose !== "environment");
+      const nodes = network.nodes.filter(node => node.recipe?.id === currentRecipe.id && node.purpose !== "environment"
+        && !node.reactorChannels);
       if (nodes.length < minimumDeviceCount) {
         const cycles = cyclesFor(currentRecipe, outputItem) / minimumDeviceCount;
         for (const node of nodes) grow(node, cycles);

@@ -23,7 +23,12 @@
   box-shadow: 0 1px 4px #1119;
   font: bold 17px/1 sans-serif;
   cursor: pointer;
-  transform: translate(-50%, -50%);
+
+  // 按住标记拖动时仍以端口为中心，覆盖全局按钮的按压位移。
+  &,
+  &:active {
+    transform: translate(-50%, -50%);
+  }
 
   &::before { content: "?"; }
 

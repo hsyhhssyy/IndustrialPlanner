@@ -1,6 +1,7 @@
 import { createSceneSessionFactories } from "./editor/scene-session";
 import { bindEditorViewToDocument, createDefaultWorldDocumentViewportSettings } from "./editor/document-viewport";
 import { resolveEditorSceneSpace, resolveEditorPlacementGeometry } from "./editor/placement-space";
+import { resolvePlacementValidations } from "./editor/placement-validation";
 import { isDataMigrationComplete } from "@/shared/storage/data-migration-state";
 // AI-REMOVED 2026-10-09:
 // Reason: 迁移只在页面启动执行，运行期通过刷新重建工作台。
@@ -63,7 +64,8 @@ import { createEditableSceneSource } from "./editor/scene-source";
 import { createSnapshotStore } from "./shared/snapshot/snapshot-store";
 import { createDemandFrameDriver } from "./shared/timing/demand-frame-driver";
 import { createPlaybackOwner } from "./shared/timing/playback-owner";
-import type { SceneOverlay, SceneViewInput } from "./domain/document/scene-view-input";
+import type { SceneOverlay, ScenePresentation, SceneViewInput } from "./domain/document/scene-view-input";
+import type { WorldDocument } from "./domain/document/world-document";
 import type { SimulationContract } from "./domain/simulation/simulation-contract";
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -72,7 +74,8 @@ import { reaction } from "mobx";
 import { WorkbenchApp } from "@/app/shell/workbench-app";
 import { BlueprintEmbed, BlueprintEmbedStatus, type BlueprintEmbedProgress } from "./app/shell/blueprint-embed";
 import { createBlueprintEmbedBridge, applyBlueprintEmbedSettings, createBlueprintEmbedSupplySession,
-  createEmbedWorldDocument, loadEmbedBlueprintScene, parseBlueprintEmbedOptions, resolveEmbedBlueprintBounds } from "./app/embed";
+  applyEmbedLayoutDocument, createBlueprintEmbedLayoutDrag, createEmbedWorldDocument, loadEmbedBlueprintScene,
+  parseBlueprintEmbedOptions, resolveEmbedBlueprintBounds } from "./app/embed";
 import { createAppHost, type AppHost } from "@/app/host/app-host";
 import { createModuleBalancingSyncSources } from "@/app/module-balancing-sync-sources";
 // AI-REMOVED 2026-09-20:
@@ -669,7 +672,7 @@ async function startBlueprintEmbed(): Promise<void> {
     //     }, abort.signal)
     //     : builtinRegistry,
     // ]);
-    const { blueprint, options, regionAnnotations } =
+    const { blueprint, options, regionAnnotations, layout } =
       await loadEmbedBlueprintScene(request, registrySource, abort.signal, showProgress);
     const registry = await registrySource;
     clearTimeout(timeout);
@@ -685,9 +688,12 @@ async function startBlueprintEmbed(): Promise<void> {
       width: window.innerWidth, height: window.innerHeight, gridCellPixelSize: resolveViewportGridCellPixelSize(1),
     });
     const sceneFactories = createSceneSessionFactories(registry);
+    const resolveEmbedViewBounds = (next: typeof blueprint) => ({
+      kind: "content" as const, content: resolveEmbedBlueprintBounds(next, registry), padding: 3, maxAutoZoom: 2,
+    });
     const embedView = sceneFactories.createView({ id: "embed-main",
       initialViewport: initialDocument.documentSettings.viewport ?? createDefaultWorldDocumentViewportSettings(),
-      bounds: { kind: "content", content: resolveEmbedBlueprintBounds(blueprint, registry), padding: 3, maxAutoZoom: 2 },
+      bounds: resolveEmbedViewBounds(blueprint),
       getOperationAvailability: () => ({ supported: true, enabled: true, reason: null }),
     });
     releases.push(() => embedView.dispose());
@@ -699,7 +705,8 @@ async function startBlueprintEmbed(): Promise<void> {
       policy: {
         getOperationAvailability: operation => ({ supported: operation === "pan-viewport" || operation === "zoom-viewport",
           enabled: operation === "pan-viewport" || operation === "zoom-viewport", reason: null }),
-        resolvePlacementAreaIds: entity => resolveEditorPlacementGeometry(workspace, initialDocument, entity).allowedAreaIds,
+        resolvePlacementAreaIds: entity => !options.showBase && layout?.enabled
+          ? [initialDocument.baseId] : resolveEditorPlacementGeometry(workspace, initialDocument, entity).allowedAreaIds,
         validateTransition: () => ["嵌入蓝图为只读会话。"],
       },
       // AI-REMOVED 2026-11-12: Reason: 取景策略属于 View；Trigger: REQ-048 D4；Evidence: 独立 embedView；Replacement: 上方 content bounds；Risk: Low；Human Review: Required
@@ -768,9 +775,10 @@ async function startBlueprintEmbed(): Promise<void> {
     const presentation = createScenePresentation({ app, showBaseBoundary: options.showBase, regionAnnotations,
       readTools: () => ({ activeTool: "select", moveKind: null, toolInfo: { marqueeType: "marquee", darkPipeLink: null } }) });
     releases.push(presentation.dispose);
+    const overlay = createSnapshotStore<SceneOverlay | null>(null);
     const renderView = await mountCanvasSceneView({ renderer: render,
       input: { id: embedView.id, source: source.source, camera: embedView, presentation: presentation.snapshot,
-        simulation, overlay: createSnapshotStore<SceneOverlay | null>(null) },
+        simulation, overlay },
       time: { kind: "advancing", clockId: "embed-visual", initialTimeMs: 0 }, signal: abort.signal });
     app.mainCanvas.renderBinding = renderView;
     releases.push(renderView.dispose);
@@ -785,11 +793,42 @@ async function startBlueprintEmbed(): Promise<void> {
     const onReady = () => {
       if (disposed || !loading) return;
       loading = false;
-      bridge.attach(app);
+      bridge.attach(app, layout && (() => layout.getSnapshot()));
       if (options.autoplay) void bridge.play().catch(error => bridge.reportError(error));
     };
-    const supply = supplySession.bind(simulationHost, bridge.reportSupplyUrl);
-    root.render(<BlueprintEmbed appHost={app} onReady={onReady} supply={supply} />);
+    let supply = supplySession.bind(simulationHost, bridge.reportSupplyUrl);
+    const presentLayout = (document: WorldDocument, annotations: ScenePresentation["regionAnnotations"],
+      invalidEntityIds: readonly string[]) => {
+      source.replace(document, resolveEditorSceneSpace(editor.services, document));
+      presentation.setRegionAnnotations(annotations);
+      overlay.setSnapshot(invalidEntityIds.length === 0 ? null : { invalidEntityIds, selectedEntityIds: [], deviceItemIds: {}, links: [] });
+    };
+    const layoutDrag = layout?.enabled ? createBlueprintEmbedLayoutDrag({
+      layout,
+      initialFrame: { blueprint, regionAnnotations },
+      validatePlacement(next, movedEntityIds) {
+        const document = applyEmbedLayoutDocument(editor.document.getSnapshot(), next);
+        const validations = resolvePlacementValidations({ document, workspace: editor.services });
+        return movedEntityIds.every(id => validations[id]?.canPlace === true);
+      },
+      present(frame, invalidEntityIds) {
+        const document = applyEmbedLayoutDocument(editor.document.getSnapshot(), frame.blueprint);
+        presentLayout(document, frame.regionAnnotations, invalidEntityIds);
+      },
+      commit(frame, movedIndex) {
+        const document = applyEmbedLayoutDocument(editor.document.getSnapshot(), frame.blueprint);
+        supplySession.replaceDocument(document);
+        // Dense 订阅已提交文档，沿用现有拓扑迁移和重建路径。
+        editor.internalDocument.setSnapshot(document);
+        presentLayout(document, frame.regionAnnotations, []);
+        embedView.actions.setBoundsPolicy(resolveEmbedViewBounds(frame.blueprint));
+        supply = supplySession.bind(simulationHost, bridge.reportSupplyUrl);
+        renderEmbed();
+        bridge.reportLayoutChange(movedIndex);
+      },
+    }) : undefined;
+    const renderEmbed = () => root.render(<BlueprintEmbed appHost={app} onReady={onReady} supply={supply} layoutDrag={layoutDrag} />);
+    renderEmbed();
   } catch (error) {
     clearTimeout(timeout);
     releaseHosts();

@@ -2,17 +2,36 @@ import type { RegistryContract } from "@/domain/registry/registry-contract";
 import type { SimulationBlueprintAnalysis } from "@/domain/simulation";
 import type { BlueprintExecutionEngine, CompiledSimulationTopology } from "../contracts";
 
+function observationWindow(fraction: number): number {
+  return Math.min(3, Math.max(0, Math.ceil(fraction * 4) - 1));
+}
+
 /** 识别只读取实际编译结果和引擎事件，不能从可接收物品域臆造实际物流。 */
 export class BlueprintAnalysisCollector {
   private readonly recipes = new Map<string, Set<string>>();
   private readonly recipeCombinations = new Map<string, { entityId: string; recipeIds: string[]; windowSampleCounts: number[] }>();
   private readonly transfers = new Map<string, { sourcePortId: string; targetPortId: string; itemId: string;
     totalAmount: number; windowAmounts: number[] }>();
-  constructor(private readonly topology: CompiledSimulationTopology, private readonly registry: RegistryContract) {}
+  private readonly completedCycles = new Map<string, Map<string, number[]>>();
+  // AI-CORRECTION 2026-12-03：只有 Dense 能直接报告真实通道的配方提交。
+  // Original code: constructor(private readonly topology: CompiledSimulationTopology, private readonly registry: RegistryContract) {}
+  constructor(private readonly topology: CompiledSimulationTopology, private readonly registry: RegistryContract,
+    private readonly collectRecipeCompletions = false) {}
+
+  recordRecipeCompletion(deviceId: string, channelId: string, recipeId: string, observationFraction: number): void {
+    const key = JSON.stringify([deviceId, channelId]);
+    const recipes = this.completedCycles.get(key) ?? new Map<string, number[]>();
+    const counts = recipes.get(recipeId) ?? [0, 0, 0, 0];
+    counts[observationWindow(observationFraction)]! += 1;
+    recipes.set(recipeId, counts);
+    this.completedCycles.set(key, recipes);
+  }
 
   sample(engine: BlueprintExecutionEngine, observationFraction: number | null): void {
     // 2026-10-08：配方稳定性只统计正式观察期；预热物流仍由下方全程转移记录保留。
-    const windowIndex = observationFraction === null ? null : Math.min(3, Math.max(0, Math.ceil(observationFraction * 4) - 1));
+    // AI-CORRECTION 2026-12-03：物流转移与真正完成的配方批次共用观察窗口。
+    // Original code: const windowIndex = observationFraction === null ? null : Math.min(3, Math.max(0, Math.ceil(observationFraction * 4) - 1));
+    const windowIndex = observationFraction === null ? null : observationWindow(observationFraction);
     if (windowIndex !== null) this.observeRecipes(engine, windowIndex);
     engine.visitTransfers(transfer => {
       const edge = this.topology.transferEdges[transfer.edgeId];
@@ -77,7 +96,10 @@ export class BlueprintAnalysisCollector {
         return entityId ? device.recipeChannels.map(channel => ({ entityId, channelId: channel.id,
           consumption: channel.type === "consumption-channel", inputNodeIds: channel.ingredientNodeIds.map(storageNode),
           outputNodeIds: channel.productNodeIds.map(storageNode), configuredRecipeId: channel.defaultRecipeId, manual: channel.manualRecipeOnly,
-          observedRecipeIds: [...this.recipes.get(`${id}/${channel.id}`) ?? []] })) : [];
+          observedRecipeIds: [...this.recipes.get(`${id}/${channel.id}`) ?? []],
+          ...(this.collectRecipeCompletions && { completedCyclesByRecipe: Object.fromEntries(
+            [...this.completedCycles.get(JSON.stringify([id, channel.id])) ?? []].map(([recipeId, counts]) => [recipeId, [...counts]])) }),
+        })) : [];
       }),
       recipeCombinations: [...this.recipeCombinations.values()].map(row => ({ ...row,
         recipeIds: [...row.recipeIds], windowSampleCounts: [...row.windowSampleCounts] })),

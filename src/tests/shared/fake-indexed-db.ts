@@ -11,6 +11,8 @@ interface FakeObjectStoreState {
 }
 
 interface FakeKeyRange {
+  readonly lower?: IDBValidKey;
+  readonly lowerOpen?: boolean;
   readonly upper: IDBValidKey;
   readonly upperOpen: boolean;
 }
@@ -67,6 +69,9 @@ export function createFakeIndexedDbFactory(): IDBFactory {
 
 export function createFakeIdbKeyRangeFactory(): typeof IDBKeyRange {
   return {
+    bound: (lower: IDBValidKey, upper: IDBValidKey, lowerOpen = false, upperOpen = false) => ({
+      lower, lowerOpen, upper, upperOpen,
+    } as unknown as IDBKeyRange),
     upperBound: (upper: IDBValidKey, open = false) => ({
       upper,
       upperOpen: open,
@@ -242,12 +247,18 @@ function createObjectStoreHandle(
       });
       return request;
     },
-    getAll: () => {
+    getAll: (range?: FakeKeyRange) => {
       const request = createRequest<unknown[]>();
       trackFakeTransactionRequest(transactionState);
 
       queueMicrotask(() => {
-        assignRequestResult(request, Array.from(store.values.values()));
+        const values = Array.from(store.values).filter(([key]) => {
+          if (!range) return true;
+          const lower = range.lower === undefined ? 1 : compareKeys(key, range.lower);
+          const upper = compareKeys(key, range.upper);
+          return (range.lowerOpen ? lower > 0 : lower >= 0) && (range.upperOpen ? upper < 0 : upper <= 0);
+        });
+        assignRequestResult(request, values.map(([, value]) => value));
         request.onsuccess?.(new Event("success"));
         finishFakeTransactionRequest(transactionState, transaction);
       });
@@ -388,6 +399,15 @@ function injectKeyPathValue(
 }
 
 function compareKeys(left: IDBValidKey, right: IDBValidKey): number {
+  if (Array.isArray(left)) {
+    if (!Array.isArray(right)) return 1;
+    for (let index = 0; index < Math.min(left.length, right.length); index++) {
+      const comparison = compareKeys(left[index]!, right[index]!);
+      if (comparison !== 0) return comparison;
+    }
+    return left.length - right.length;
+  }
+  if (Array.isArray(right)) return -1;
   if (typeof left === "number" && typeof right === "number") {
     return left - right;
   }

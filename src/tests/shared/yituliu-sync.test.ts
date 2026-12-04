@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { compressSnapshot, decompressSnapshot, MAX_SNAPSHOT_BYTES } from '@/sync/clients/yituliu/codec';
 import { YituliuSyncRemote, type YituliuTransport } from '@/sync/clients/yituliu/yituliu-remote';
-import { YituliuApiError } from '@/shared/storage/yituliu-session';
-import { createStableJsonHash, createSha256CanonicalHash } from '@/shared/storage/hash-utils';
+import { createStableJsonHash } from '@/shared/storage/hash-utils';
 import { RemoteWriteConflictError, type SyncLocalState, type SyncRemoteCollection } from '@/sync/clients/remote-types';
+import { createFakeOrangeCloudServer, identityKey, manifestIdentity } from './fake-orange-cloud-server';
 
 const collection: SyncRemoteCollection = { adapterId: 'blueprints', name: 'blueprints', mode: 'full-with-revision',
   assetType: 'blueprint', stateKey: 'blueprints', hashAlgorithm: 'fnv1a32',
@@ -24,23 +24,17 @@ function localState(): SyncLocalState {
 }
 /** 仅替代 HTTP 服务边界，执行真实 Provider、编解码和 hash。 */
 function server() {
-  let record: { id: number; hash: string; config: unknown } | null = null;
-  let loseResponse = false;
-  const requests: string[] = [];
+  const cloud = createFakeOrangeCloudServer();
   const transport: YituliuTransport = {
     assertActive() {},
-    async request(path, init) {
-      requests.push(path);
-      if (path.startsWith('/oauth2/config/list')) return record ? [structuredClone(record)] : [];
-      const body = JSON.parse(String(init?.body)) as { id: number | null; expectedHash?: string; config: unknown };
-      if ((record === null && body.id !== null) || (record !== null && (body.id !== record.id || body.expectedHash !== record.hash))) throw new YituliuApiError(409, 10005);
-      record = { id: 1, hash: (await createSha256CanonicalHash(body.config)).slice(7), config: body.config };
-      if (loseResponse) { loseResponse = false; throw new TypeError('network response lost'); }
-      return { id: record.id, hash: record.hash };
-    },
+    request: (path, init) => cloud.request('account', path, init),
   };
-  return { transport, requests, read: () => record, loseNextResponse: () => { loseResponse = true; } };
+  return {
+    cloud, transport, read: () => cloud.rows.get(identityKey('account', manifestIdentity)),
+    loseNextResponse: () => { cloud.controls.afterPost = async () => { throw new TypeError('network response lost'); }; },
+  };
 }
+
 async function session(transport: YituliuTransport, state = localState()) {
   return new YituliuSyncRemote({ transport, localState: state }).beginSession({ reason: 'manual', collections: [collection] });
 }
@@ -95,7 +89,10 @@ describe('一图流压缩同步', () => {
     expect(await remote.readAsset({ collection, assetId: 'a' })).toBeNull();
     const snapshot = await decompressSnapshot(backend.read()!.config);
     expect(JSON.stringify(snapshot)).not.toContain('old-content');
-    expect(backend.requests.some(path => path.includes('/delete'))).toBe(false);
+    expect(backend.cloud.events.filter(event => event.command === 'delete')).toEqual([
+      { command: 'delete', owner: 'account', identity: { ...manifestIdentity, name: expect.stringMatching(/^[a-f0-9]{32}$/u) } },
+    ]);
+    expect(backend.cloud.rows.size).toBe(1);
   });
   it('丢失成功响应后重读找回已保存内容，未推进本地基线', async () => {
     const backend = server(), state = localState();
@@ -108,6 +105,24 @@ describe('一图流压缩同步', () => {
     expect(await state.getLastSyncedHash('a')).toBeNull();
     expect(await (await session(backend.transport)).readAsset({ collection, assetId: 'a' })).toMatchObject({ value });
   });
+  it('重置账号可删除最后一张配平画布并回收其正文', async () => {
+    const backend = server();
+    const remote = new YituliuSyncRemote({ transport: backend.transport, localState: localState() });
+    const canvases: SyncRemoteCollection = {...collection, adapterId:'module-canvases', name:'module-canvases',
+      assetType:'module-canvas', stateKey:'module-canvases'};
+    const current = await remote.beginSession({reason:'manual',collections:[canvases]});
+    const batch = current.beginWriteBatch();
+    const value = {name:'唯一画布', stages:[]};
+    batch.putAsset({collection:canvases,assetId:'canvas',value,contentHash:createStableJsonHash(value),
+      baseRevision:null,baseContentHash:null});
+    await batch.commit();
+    await remote.resetRemote();
+    const fresh = await remote.beginSession({reason:'manual',collections:[canvases]});
+    expect(await fresh.readAsset({collection:canvases,assetId:'canvas'})).toBeNull();
+    expect((await fresh.readIndex(canvases)).entries.canvas?.deletedAt).not.toBeNull();
+    expect(backend.cloud.rows.size).toBe(1);
+  });
+
   it('切换账号后拒绝写入，完整和局部应用分别处理检查基线', async () => {
     const backend = server();
     let active = true;

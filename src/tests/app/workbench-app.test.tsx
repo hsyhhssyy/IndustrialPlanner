@@ -42,6 +42,7 @@ import { createRegistryContract } from "@/registry";
 import { FORCE_FLATTEN_BLUEPRINT_VERSION_DEBUG_OPTION_ENABLED } from "@/shared/logging/debug-mode-runtime";
 import { createSnapshotStore } from "@/shared/snapshot/snapshot-store";
 import { listBlueprintDirectory } from "@/shared/storage";
+import { bindOrangeCloudData, orangeCloudAssetKey, type OrangeCloudAsset, type OrangeCloudView } from "@/shared/storage/orange-cloud-data";
 import { registerOrangeBusinessAccess } from "@/shared/storage/orange-cloud-business-access";
 import { readLastBlueprintFolder } from "@/shared/storage/orange-cloud-blueprints";
 import { EXPERIMENT_SETTINGS_KEY, ORANGE_CLOUD_MODE_KEY } from "@/shared/storage/orange-cloud-settings";
@@ -4351,7 +4352,7 @@ describe("WorkbenchApp", () => {
     expect(container.querySelector("[data-module-balancing-canvas-library]")).toBeNull();
   });
 
-  it("exposes a failed cloud canvas switch and retries the same target without selecting it early", async () => {
+  it.each(["switch", "delete"] as const)("verifies an exact cloud canvas and its dependencies before %s", async operation => {
     vi.stubGlobal("location", new URL("https://endfield.hsyhhssyy.net/"));
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       if (String(input).endsWith("/oauth2/userinfo")) {
@@ -4365,26 +4366,65 @@ describe("WorkbenchApp", () => {
       id: "fixture-session", uid: "fixture", name: "测试账号", avatar: null, accessToken: "fixture",
       refreshToken: null, expiresAt: Date.now() + 600_000,
     }));
+    const canvasB = { id: "canvas-b", name: "画布乙", folderId: null, globalInputs: [],
+      stages: [{ id: "stage-b", name: "阶段乙", entries: [{moduleId:"module-1", quantity:1}] }], warehouseCapacity: null };
     localStorage.setItem(WORKBENCH_STATE_LOCAL_STORAGE_KEY, JSON.stringify(createWorkbenchStorageSnapshot({
       toolboxDialog: createDialogStateSnapshot({ visible: true, activeTab: TOOLBOX_DIALOG_TAB_IDS[2] }),
       moduleBalancing: createModuleBalancingStorageSnapshot({
         activeCanvasId: "canvas-a",
         canvases: [
           { id: "canvas-a", name: "画布甲", globalInputs: [], stages: [], warehouseCapacity: null },
-          { id: "canvas-b", name: "画布乙", globalInputs: [], stages: [], warehouseCapacity: null },
+          ...(operation === "switch" ? [canvasB] : []),
         ],
       }),
     })));
 
+    const appHost = createAppTestHost(createWorkspace());
     const reads: Array<{ target: string; resolve: () => void; reject: (error: Error) => void }> = [];
-    const unregister = registerOrangeBusinessAccess({
-      refresh: async (_collections, target) => {
-        if (target) await new Promise<void>((resolve, reject) => reads.push({ target, resolve, reject }));
-      },
-      save: () => Promise.resolve(),
+    const refresh = vi.fn(async () => {});
+    const summary = (collection: "module-canvases" | "custom-modules", assetId: string, name: string): OrangeCloudAsset => ({
+      collection, assetId, revision: 1, contentHash: assetId, deletedAt: null, value: undefined,
+      moduleSummary: {name, folderId: null, ...(collection === "custom-modules"
+        ? {color: "#4f8cff", iconItemIds: [], notes: "", inputs: [], outputs: []}
+        : {inputItemIds: [], moduleIds: assetId === "canvas-b" ? ["module-1"] : []})},
     });
+    const assets = [
+      summary("module-canvases", "canvas-a", "画布甲"), summary("module-canvases", "canvas-b", "云端画布乙"),
+      summary("custom-modules", "module-1", "新云端模块"), summary("custom-modules", "module-2", "无关云端模块"),
+    ];
+    const view: OrangeCloudView = {
+      accountKey: "fixture", sessionId: "fixture-session", recordId: 1,
+      assets: Object.fromEntries(assets.map(asset => [orangeCloudAssetKey(asset.collection, asset.assetId), asset])),
+    };
+    const read = vi.fn(async (_selection?: unknown) => view);
+    const selectedTargets: string[][] = [];
+    const refreshSelected = vi.fn<Parameters<typeof registerOrangeBusinessAccess>[0]["refreshSelected"]>(async (select, verified) => {
+      const targets = select(verified ?? view, new Map()).map(target => target.assetId);
+      if (targets.includes("canvas-b")) {
+        selectedTargets.push(targets);
+        await new Promise<void>((resolve, reject) => reads.push({ target: "canvas-b", resolve, reject }));
+        if (operation === "delete") runInAction(() => {
+          appHost.internalState.workbench.toolbox.moduleBalancing.canvases.push(canvasB);
+        });
+      }
+      return view;
+    });
+    const unbind = bindOrangeCloudData({
+      read, write: vi.fn(), replaceConflict: vi.fn(), retry: vi.fn(), queueCanvas: vi.fn(), discard: vi.fn(),
+      pending: vi.fn(async () => []), status: vi.fn(), saveLocally: vi.fn(),
+    });
+    const save = vi.fn<Parameters<typeof registerOrangeBusinessAccess>[0]["save"]>(async edits => {
+      runInAction(() => {
+        const state = appHost.internalState.workbench.toolbox.moduleBalancing;
+        for (const edit of edits) {
+          if (edit.collection === "module-canvases" && edit.deleted) {
+            state.canvases = state.canvases.filter(canvas => canvas.id !== edit.assetId);
+          }
+        }
+      });
+    });
+    const unregister = registerOrangeBusinessAccess({ refresh, refreshSelected, save });
     try {
-      const appHost = createAppTestHost(createWorkspace());
       const click = async (scope: ParentNode | null, name: string) => {
         const button = Array.from(scope?.querySelectorAll("button") ?? [])
           .find(candidate => candidate.textContent?.trim() === name);
@@ -4395,9 +4435,31 @@ describe("WorkbenchApp", () => {
       const activeCanvas = () => appHost.internalState.workbench.toolbox.moduleBalancing.activeCanvasId;
       await act(async () => { root.render(<WorkbenchApp appHost={appHost} />); await flushMicrotasks(12); });
 
+      expect(container.textContent).toContain("新云端模块");
+      const opensBeforePicker = read.mock.calls.length;
+      refresh.mockClear();
+      refreshSelected.mockClear();
       await click(container, "加载其他画布");
       expect(picker()).not.toBeNull();
-      await click(picker(), "画布乙");
+      expect(read.mock.calls.length).toBeGreaterThan(opensBeforePicker);
+      expect(read.mock.calls.every(args => args[0] === undefined)).toBe(true);
+      expect(refresh).not.toHaveBeenCalled();
+      expect(refreshSelected).not.toHaveBeenCalled();
+      if (operation === "delete") {
+        const deleteA = picker()?.querySelector<HTMLButtonElement>('button[aria-label="删除画布"]');
+        expect(deleteA?.disabled).toBe(false);
+        await act(async () => { deleteA!.click(); await flushMicrotasks(); });
+        expect(activeCanvas()).toBe("canvas-a");
+        expect(save).not.toHaveBeenCalled();
+        expect(selectedTargets.map(targets => targets.sort())).toEqual([["canvas-a", "canvas-b", "module-1"]]);
+        await act(async () => { reads[0]!.resolve(); await flushMicrotasks(12); });
+        expect(save).toHaveBeenCalledWith(expect.arrayContaining([
+          expect.objectContaining({collection:"module-canvases", assetId:"canvas-a", deleted:true}),
+        ]));
+        expect(activeCanvas()).toBe("canvas-b");
+        return;
+      }
+      await click(picker(), "云端画布乙");
       expect(reads.map(read => read.target)).toEqual(["canvas-b"]);
       expect(activeCanvas()).toBe("canvas-a");
       expect(picker()).toBeNull();
@@ -4414,9 +4476,13 @@ describe("WorkbenchApp", () => {
       expect(activeCanvas()).toBe("canvas-a");
       await act(async () => reads[1]!.resolve());
       expect(activeCanvas()).toBe("canvas-b");
+      expect(selectedTargets.map(targets => targets.sort())).toEqual([
+        ["canvas-b", "module-1"], ["canvas-b", "module-1"],
+      ]);
       expect(picker()).toBeNull();
     } finally {
       unregister();
+      unbind();
     }
   });
 

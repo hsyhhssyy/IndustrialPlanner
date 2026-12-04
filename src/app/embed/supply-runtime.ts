@@ -35,17 +35,7 @@ export function prepareEmbedSupply(
   let startupPlantSelections: ReadonlyMap<string, string | null> | undefined;
   let effectiveStartupPlantSelections: ReadonlyMap<string, string | null> | undefined;
   let admittedPlantStarts: { readonly key: string; readonly starts: EmbedSupplyAnalysis["plantStarts"] } | undefined;
-  const fluidByKey = new Map(analysis.fluid.map(target => [getEmbedSupplyKey(target), target]));
-  const plantsByKey = new Map(analysis.plants.map(target => [getEmbedSupplyKey(target), target]));
-  const fluidLayouts = planFluidSupplyLayout(document, registry, analysis.fluid.map(target => ({
-    key: getEmbedSupplyKey(target),
-    entityId: target.entityId,
-    portId: target.portId,
-    sourcePosition: target.sourcePosition,
-    sourceEdge: target.sourceEdge,
-    darkPipeOutlet: target.darkPipeOutlet,
-    itemIds: target.status === "automatic" && target.automaticItemId !== null ? [target.automaticItemId] : target.itemIds,
-  })), "embed-supply");
+  let { fluidByKey, plantsByKey, fluidLayouts } = buildLayouts(document, analysis);
   const rejectedInitialFluidSelections = new Set<string>();
   for (const [key] of fluidByKey) {
     const itemId = selections.get(key);
@@ -57,6 +47,38 @@ export function prepareEmbedSupply(
   function hasFluidSource(key: string, itemId: string): boolean {
     const domain = resolveFluidSupplyDomain(registry, itemId);
     return fluidLayouts.get(key)?.emitters.some(emitter => emitter.domain === domain) ?? false;
+  }
+
+  function buildLayouts(scene: WorldDocument, supply: EmbedSupplyAnalysis) {
+    return {
+      fluidByKey: new Map(supply.fluid.map(target => [getEmbedSupplyKey(target), target])),
+      plantsByKey: new Map(supply.plants.map(target => [getEmbedSupplyKey(target), target])),
+      fluidLayouts: planFluidSupplyLayout(scene, registry, supply.fluid.map(target => ({
+        key: getEmbedSupplyKey(target),
+        entityId: target.entityId,
+        portId: target.portId,
+        sourcePosition: target.sourcePosition,
+        sourceEdge: target.sourceEdge,
+        darkPipeOutlet: target.darkPipeOutlet,
+        itemIds: target.status === "automatic" && target.automaticItemId !== null ? [target.automaticItemId] : target.itemIds,
+      })), "embed-supply"),
+    };
+  }
+
+  function replaceDocument(nextDocument: WorldDocument, nextAnalysis: EmbedSupplyAnalysis) {
+    ({ fluidByKey, plantsByKey, fluidLayouts } = buildLayouts(nextDocument, nextAnalysis));
+    document = nextDocument;
+    analysis = nextAnalysis;
+    admittedPlantStarts = undefined;
+  }
+
+  function getSelection(target: EmbedFluidSupplyTarget | EmbedPlantSupplyTarget): string | null | undefined {
+    const key = getEmbedSupplyKey(target);
+    const itemId = selections.get(key);
+    if (target.kind === "plant") return typeof itemId === "string" && target.itemIds.includes(itemId) ? itemId : undefined;
+    if (target.status !== "ambiguous") return undefined;
+    if (typeof itemId === "string" && (!target.itemIds.includes(itemId) || !hasFluidSource(key, itemId))) return undefined;
+    return itemId;
   }
 
   function assemble(admitted: WorldDocument, plantSelections: ReadonlyMap<string, string | null>) {
@@ -217,7 +239,7 @@ export function prepareEmbedSupply(
     });
   }
 
-  const controller = { applyFluid, applyPlant, getSimulationInput };
+  const controller = { applyFluid, applyPlant, getSimulationInput, replaceDocument, getSelection };
   return {
     document: assemble(document, resolvePlantStartupSelections(document, selections)),
     registry, controller, rejectedInitialFluidSelections,

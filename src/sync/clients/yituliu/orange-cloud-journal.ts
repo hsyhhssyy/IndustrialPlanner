@@ -38,7 +38,7 @@ export class IndexedOrangeCloudJournal implements OrangeCloudJournal {
   async all(owner: string): Promise<OrangeCloudJournalEntry[]> {
     const db = await this.open();
     try {
-      const range = IDBKeyRange.bound([owner], [owner, []]);
+      const range = IDBKeyRange.bound([['per-asset', owner]], [['per-asset', owner], []]);
       const entries = await waitForRequest(db.transaction(STORE).objectStore(STORE).getAll(range)) as OrangeCloudJournalEntry[];
       return entries.filter(entry => entry.owner === owner).sort((left, right) => left.order - right.order);
     } finally { db.close(); }
@@ -55,7 +55,7 @@ export class IndexedOrangeCloudJournal implements OrangeCloudJournal {
       void done.catch(() => undefined);
       await assertIndexedDbGeneration(tx, db);
       const store = tx.objectStore(STORE);
-      const key = [owner, slot];
+      const key = [['per-asset', owner], slot];
       const current = (await waitForRequest(store.get(key)) ?? null) as OrangeCloudJournalEntry | null;
       const next = change(current);
       if (next !== current) {

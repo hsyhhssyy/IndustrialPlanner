@@ -1,5 +1,5 @@
 import { checkOrangeCloudFallback, clearOrangeCloudFallbackReceipt, finishOrangeCloudLocalStep, notifyOrangeCloudCommitted, notifyOrangeCloudWrites,
-  orangeCloudAssetKey, OrangeCloudConflictError, type OrangeCloudDataPort, type OrangeCloudFallbackRecovery,
+  orangeCloudAssetKey, OrangeCloudConflictError, type OrangeCloudDataPort, type OrangeCloudReadSelection, type OrangeCloudFallbackRecovery,
   type OrangeCloudView, type OrangeCloudWrite, type OrangeCloudWriteState } from '@/shared/storage/orange-cloud-data';
 import { stringifyCanonicalJson } from '@/shared/storage/hash-utils';
 import { createUuid } from '@/domain/shared/uuid';
@@ -127,12 +127,12 @@ export class OrangeCloudStore implements OrangeCloudDataPort {
     return { phase: this.pendingSlots.size ? 'pending' : 'idle', error: null };
   }
 
-  async read(): Promise<OrangeCloudView> {
+  async read(selection?: OrangeCloudReadSelection): Promise<OrangeCloudView> {
     const record = this.active();
     try {
-      const current = await record.read();
+      const current = await record.readView(selection);
       this.assertActive(record);
-      return record.view(current);
+      return current;
     } catch (error) { this.report(record, error); throw error; }
   }
 
@@ -188,9 +188,23 @@ export class OrangeCloudStore implements OrangeCloudDataPort {
       const confirmed = entry.phase === 'confirmed' ? await record.read() : await record.commit(entry, async () => {
         const updated = await this.update(record, entry, current => ({ ...current, phase: 'sent' }));
         if (!sameEntry(updated, entry)) throw new SupersededCanvas();
+      }, async () => {
+        this.assertActive(record);
+        if (entry.phase !== 'sent') {
+          await this.update(record, entry, current => ({ ...current, phase: 'ready' }));
+        }
       });
       this.assertActive(record);
-      const view = record.view(confirmed);
+      const published = record.view(confirmed);
+      const assets = { ...published.assets };
+      for (const change of entry.op.changes) {
+        const key = orangeCloudAssetKey(change.collection, change.assetId);
+        const asset = assets[key];
+        if (asset?.operationId === entry.op.id && !change.deleted) {
+          assets[key] = { ...asset, value: structuredClone(change.value) };
+        }
+      }
+      const view = { ...published, assets };
       if (entry.op.finalizer) {
         await this.update(record, entry, current => ({ ...current, phase: 'confirmed' }));
         this.assertActive(record);
@@ -202,6 +216,9 @@ export class OrangeCloudStore implements OrangeCloudDataPort {
       notifyOrangeCloudCommitted(entry.op.id, view);
       return view;
     } catch (error) {
+      if (error instanceof OrangeCloudConflictError && entry.phase !== 'sent') {
+        await this.update(record, entry, current => ({ ...current, phase: 'ready' }));
+      }
       if (error instanceof YituliuApiError && error.code === 10004) {
         // 本次 10004 只否定本次请求。若更早有回执未知的同一笔请求，改存仍需核实并防止迟到提交。
         await this.update(record, entry, current => ({ ...current, phase: entry.phase === 'sent' ? 'sent' : 'quota' }));
@@ -253,7 +270,7 @@ export class OrangeCloudStore implements OrangeCloudDataPort {
           // 原意图或替代提交已被另一标签页确认。没有确凿回执时绝不复活被撤销/替换的草稿。
           if (inspection.result === 'confirmed' || replacement.changes.every(change =>
             inspection.state.snapshot.assets[orangeCloudAssetKey(change.collection, change.assetId)]?.operationId === id)) {
-            return record.view(inspection.state);
+            return record.readView({items: replacement.changes});
           }
           throw new Error('这笔酸橙云修改已被其他操作处理，请重新打开。');
         }
@@ -396,7 +413,10 @@ export class OrangeCloudStore implements OrangeCloudDataPort {
       const previousPhase = row?.previousPhase ?? (row?.phase === 'fallback' || row?.phase === 'withdraw' ? 'sent' : row?.phase) ?? 'confirmed';
       const entry: OrangeCloudJournalEntry = { ...original, phase: 'fallback', previousPhase, recovery: recovery ?? row?.recovery };
       // 没有日志表示可能已被后台重试确认。先核实在途结果，再进行本地事务。
-      if (previousPhase === 'sent' || previousPhase === 'confirmed') await record.read();
+      if (previousPhase === 'sent' || previousPhase === 'confirmed') {
+        const inspection = await record.inspect({ ...entry, phase: 'sent' });
+        if (!row && inspection.result !== 'confirmed') throw new Error('这笔蓝图的云端提交结果仍待核实。');
+      }
       this.assertActive(record);
       await this.options.journal.update(entry.owner, entry.slot, () => entry);
       let saved: T;

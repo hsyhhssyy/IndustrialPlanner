@@ -9,6 +9,7 @@ import { isMobileOrTabletScreenProfile } from "@/shared/browser/screen-profile";
 import {
   createEmptyBlueprintLibraryDirectory,
   getBlueprintLibraryDescriptor,
+  hasBlueprintLayout,
   type BlueprintLibraryDirectoryListing,
   type BlueprintLibraryFolder,
   type BlueprintLibraryKind,
@@ -520,6 +521,10 @@ export const BlueprintPanel = observer(function BlueprintPanel({ appHost }: { ap
               }).catch((error: unknown) => {
                 if (request === requestIdRef.current) setErrorMessage(error instanceof Error ? error.message : t(activeLibrary.loadErrorKey));
               });
+              return;
+            }
+            if (!hasBlueprintLayout(record)) {
+              setErrorMessage(t(activeLibrary.loadErrorKey));
               return;
             }
             appHost.blueprintPreview.open(record, {

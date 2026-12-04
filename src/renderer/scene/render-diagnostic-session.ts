@@ -1,16 +1,18 @@
 import type { Container } from "pixi.js";
 import type { SceneViewInput } from "@/domain/document/scene-view-input";
-import { getRenderDiagnosticChannel, type RenderDiagnosticCondition } from "@/shared/render-diagnostics";
+import { getRenderDiagnosticChannel, type RenderDiagnosticCondition, type RenderMemoryUsage } from "@/shared/render-diagnostics";
 
 export function createRenderDiagnosticSession(options: {
   host: { input: SceneViewInput };
   beginProfile: () => { restore(): void; environment: Record<string, unknown> };
   layers: Record<Exclude<RenderDiagnosticCondition, "full">, Container>;
   documentVersion(): number;
+  readMemoryUsage(): RenderMemoryUsage;
 }) {
   const channel = getRenderDiagnosticChannel(options.host.input.camera);
   const disconnect = channel.attachSurface({
     beginProfile: options.beginProfile, documentVersion: options.documentVersion,
+    readMemoryUsage: options.readMemoryUsage,
     setCondition(condition) {
       if (condition === "full") return () => {};
       const target = options.layers[condition];

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SyncConflictResolution } from "@/domain/sync";
 import { bindOrangeCloudData, notifyOrangeCloudCommitted, orangeCloudAssetKey, OrangeCloudConflictError,
-  type OrangeCloudAsset, type OrangeCloudCollection, type OrangeCloudDataPort, type OrangeCloudView,
+  type OrangeCloudAsset, type OrangeCloudCollection, type OrangeCloudDataPort, type OrangeCloudReadSelection, type OrangeCloudView,
   type OrangeCloudWrite } from "@/shared/storage/orange-cloud-data";
 import { createOrangeCloudBusiness, type OrangeBusinessSource } from "@/sync/orange-cloud-business";
+import { applyIndexedDbStoreMutations } from "@/shared/storage/browser-storage";
+import { RECOVERY_DATABASE } from "@/shared/storage/storage-generation";
 import { createFakeIndexedDbFactory } from "./fake-indexed-db";
 
 const reportError = vi.hoisted(() => vi.fn());
@@ -61,7 +63,15 @@ function workspace() {
       assets: structuredClone(assets())};
   }
 
-  const read = vi.fn(async () => snapshot());
+  const read = vi.fn(async (selection?: OrangeCloudReadSelection) => {
+    const view = snapshot();
+    const assets = Object.fromEntries(Object.entries(view.assets).map(([key, asset]) => {
+      const includeValue = asset.collection.endsWith("-folders") || selection?.collections?.includes(asset.collection) ||
+        selection?.items?.some(item => item.collection === asset.collection && item.assetId === asset.assetId);
+      return [key, includeValue ? asset : {...asset, value: undefined}];
+    }));
+    return {...view, assets};
+  });
   const port: OrangeCloudDataPort = {
     read, replaceConflict: async (_id, op) => { await port.discard(_id); return port.write(op); }, retry: async () => {}, pending: async () => [...journal().values()], discard: async id => { journal().delete(id); },
     status: () => ({phase: "idle", error: null}),
@@ -203,6 +213,112 @@ describe("酸橙云非蓝图业务副本", () => {
     await f.start().activate();
     expect(f.writes.filter(op => op.accountKey === "B")).toHaveLength(0);
     expect(Object.values(f.assets("B")).map(asset => asset.value)).not.toContain("A 画布");
+  });
+
+  it.each([false, true])("升级后先登录 B 再回 A，B 有同 ID 远端工作数据时为 %s", async populated => {
+    const f = workspace();
+    const key = orangeCloudAssetKey("world-documents", canvasId);
+    f.local.get("world-documents")!.set(canvasId, "A 本机实际画布");
+    const old = {accountKey: "A", sessionId: "old-A", attached: true, assets: {
+      [key]: {collection: "world-documents", assetId: canvasId, value: "旧 checkpoint 中的过时 A 画布",
+        revision: 11, contentHash: "legacy", deletedAt: null},
+    }};
+    await applyIndexedDbStoreMutations({databaseName: RECOVERY_DATABASE, storeName: "orange-cloud-business"},
+      [{type: "put", key: "confirmed", value: old}]);
+
+    Object.assign(account, {accountKey: "B", sessionId: "B-1"});
+    if (populated) f.remoteEdit("world-documents", canvasId, "B 的同 ID 画布");
+    await f.service.activate();
+    expect(f.writes.filter(op => op.accountKey === "B")).toEqual([]);
+    expect(f.assets("B")[key]?.value).toBe(populated ? "B 的同 ID 画布" : undefined);
+    expect(f.local.get("world-documents")!.get(canvasId)).toBe(populated ? "B 的同 ID 画布" : undefined);
+
+    f.service.dispose();
+    const reopened = f.start();
+    Object.assign(account, {accountKey: "A", sessionId: "A-2"});
+    f.read.mockRejectedValueOnce(new Error("A 联机确认失败"));
+    await expect(reopened.activate()).rejects.toThrow("A 联机确认失败");
+    expect(f.writes).toEqual([]);
+    await reopened.activate();
+    expect(f.writes).toMatchObject([{accountKey: "A", requireEmpty: true}]);
+    expect(f.assets("A")[key]?.value).toBe("A 本机实际画布");
+    expect(f.local.get("world-documents")!.get(canvasId)).toBe("A 本机实际画布");
+    expect(f.assets("B")[key]?.value).toBe(populated ? "B 的同 ID 画布" : undefined);
+  });
+
+  it.each([
+    ["直接接管 A", "use-local"],
+    ["直接接管 A", "use-remote"],
+    ["A→B→A", "use-local"],
+    ["A→B→A", "use-remote"],
+  ] as const)("他端已发布新清单时，%s 可先稍后，再选择 %s", async (route, choice) => {
+    const f = workspace();
+    const canvasKey = orangeCloudAssetKey("world-documents", canvasId);
+    const moduleKey = orangeCloudAssetKey("custom-modules", moduleId);
+    const plannerKey = orangeCloudAssetKey("production-planning", "single");
+    const localCanvas = f.local.get("world-documents")!;
+    const localModules = f.local.get("custom-modules")!;
+    localCanvas.set(canvasId, "A 本机当前画布");
+    localModules.set(moduleId, "A 本机独有模块");
+    await applyIndexedDbStoreMutations({databaseName: RECOVERY_DATABASE, storeName: "orange-cloud-business"},
+      [{type: "put", key: "confirmed", value: {accountKey: "A", sessionId: "old-A", attached: true, assets: {
+        [canvasKey]: {collection: "world-documents", assetId: canvasId, value: "A 旧确认副本",
+          revision: 11, contentHash: "legacy", deletedAt: null},
+      }}}]);
+
+    f.remoteEdit("world-documents", canvasId, "A 他端新清单画布");
+    f.remoteEdit("production-planning", "single", "A 他端独有规划");
+    const remoteRevision = f.assets("A")[canvasKey]?.revision;
+    if (route === "A→B→A") {
+      Object.assign(account, {accountKey: "B", sessionId: "B-1"});
+      f.remoteEdit("world-documents", canvasId, "B 的同 ID 画布");
+      await f.service.activate();
+      expect(f.choose).not.toHaveBeenCalled();
+      expect(f.writes).toEqual([]);
+      expect(f.queued).toEqual([]);
+      expect(localCanvas.get(canvasId)).toBe("B 的同 ID 画布");
+      expect(localModules.has(moduleId)).toBe(false);
+      Object.assign(account, {accountKey: "A", sessionId: "A-2"});
+    }
+
+    await expect(f.service.activate()).rejects.toThrow("已暂停同步");
+    expect(f.pause).toHaveBeenCalledTimes(1);
+    expect(f.choose).toHaveBeenCalledWith(expect.arrayContaining([
+      expect.objectContaining({collection: "world-documents", assetId: canvasId,
+        value: "A 本机当前画布", expectedRevision: remoteRevision}),
+      expect.objectContaining({collection: "custom-modules", assetId: moduleId,
+        value: "A 本机独有模块", expectedRevision: null}),
+    ]), expect.objectContaining({accountKey: "A"}));
+    expect(f.writes).toEqual([]);
+    expect(f.queued).toEqual([]);
+    expect(f.assets("A")[canvasKey]?.value).toBe("A 他端新清单画布");
+    expect(f.assets("A")[moduleKey]).toBeUndefined();
+    expect(localCanvas.get(canvasId)).toBe(route === "A→B→A" ? "B 的同 ID 画布" : "A 本机当前画布");
+
+    f.service.dispose();
+    f.resolution.value = choice;
+    await f.start().activate();
+
+    const useLocal = choice === "use-local";
+    expect(f.choose).toHaveBeenCalledTimes(2);
+    expect(f.writes).toHaveLength(useLocal ? 1 : 0);
+    if (useLocal) {
+      expect(f.writes[0]).toMatchObject({accountKey: "A", changes: expect.arrayContaining([
+        expect.objectContaining({value: "A 本机当前画布", expectedRevision: remoteRevision}),
+        expect.objectContaining({value: "A 本机独有模块", expectedRevision: null}),
+      ])});
+      expect(f.writes[0]?.requireEmpty).not.toBe(true);
+    }
+    const expectedCanvas = useLocal ? "A 本机当前画布" : "A 他端新清单画布";
+    const expectedModule = useLocal ? "A 本机独有模块" : undefined;
+    expect(localCanvas.get(canvasId)).toBe(expectedCanvas);
+    expect(localModules.get(moduleId)).toBe(expectedModule);
+    expect(f.assets("A")[canvasKey]?.value).toBe(expectedCanvas);
+    expect(f.assets("A")[moduleKey]?.value).toBe(expectedModule);
+    expect(f.assets("A")[plannerKey]?.value).toBe("A 他端独有规划");
+    expect(f.local.get("production-planning")!.get("single")).toBe("A 他端独有规划");
+    expect(Object.values(f.assets("B")).map(asset => asset.value)).toEqual(route === "A→B→A" ? ["B 的同 ID 画布"] : []);
+    expect(f.journal("B").size).toBe(0);
   });
 
   it("历史账号重新登录时，即使其云端已清空也不得作为首次登录重新灌库", async () => {

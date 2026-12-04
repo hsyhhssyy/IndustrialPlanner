@@ -2,6 +2,19 @@
 export type OrangeCloudCollection = 'world-documents' | 'blueprints' | 'blueprint-folders'
   | 'custom-modules' | 'custom-module-folders' | 'module-canvases' | 'module-canvas-folders' | 'production-planning';
 
+export interface OrangeModuleSummary {
+  readonly name: string;
+  readonly folderId: string | null;
+  readonly color?: string;
+  readonly iconItemIds?: readonly string[];
+  readonly notes?: string;
+  readonly notesTruncated?: true;
+  readonly inputs?: readonly (readonly [string, number])[];
+  readonly outputs?: readonly (readonly [string, number])[];
+  readonly inputItemIds?: readonly string[];
+  readonly moduleIds?: readonly string[];
+}
+
 export interface OrangeCloudAsset {
   readonly collection: OrangeCloudCollection;
   readonly assetId: string;
@@ -9,6 +22,10 @@ export interface OrangeCloudAsset {
   readonly contentHash: string | null;
   readonly deletedAt: string | null;
   readonly value: unknown;
+  readonly bodyBytes?: number;
+  readonly baseSummary?: { readonly documentKey: string; readonly entityCount: number; readonly updatedAt: string | null };
+  readonly moduleSummary?: OrangeModuleSummary;
+  readonly blueprintSummary?: { readonly name: string; readonly description: string; readonly parentFolderId: string | null; readonly updatedAt: string };
   readonly operationId?: string;
   readonly committedAt?: string;
 }
@@ -17,6 +34,7 @@ export interface OrangeCloudView {
   readonly accountKey: string;
   readonly sessionId: string;
   readonly recordId: number | null;
+  readonly indexBytesByCollection?: Partial<Record<OrangeCloudCollection, number>>;
   readonly assets: Readonly<Record<string, OrangeCloudAsset>>;
 }
 
@@ -62,8 +80,13 @@ export interface OrangeCloudFallbackRecovery {
   readonly data: unknown;
 }
 
+export interface OrangeCloudReadSelection {
+  readonly collections?: readonly OrangeCloudCollection[];
+  readonly items?: readonly Pick<OrangeCloudCondition, 'collection' | 'assetId'>[];
+}
+
 export interface OrangeCloudDataPort {
-  read(): Promise<OrangeCloudView>;
+  read(selection?: OrangeCloudReadSelection): Promise<OrangeCloudView>;
   write(op: OrangeCloudWrite): Promise<OrangeCloudView>;
   replaceConflict(id: string, replacement: OrangeCloudWrite): Promise<OrangeCloudView>;
   queueCanvas(op: OrangeCloudWrite): void;
@@ -97,7 +120,20 @@ function current(): OrangeCloudDataPort {
   return port;
 }
 
-export async function readOrangeCloudView(): Promise<OrangeCloudView> { return current().read(); }
+export async function readOrangeCloudView(selection?: OrangeCloudReadSelection): Promise<OrangeCloudView> { return current().read(selection); }
+
+let publishedIndexReader: (() => Promise<OrangeCloudView>) | null = null;
+
+export function bindOrangeCloudIndexReader(reader: () => Promise<OrangeCloudView>): () => void {
+  publishedIndexReader = reader;
+  return () => { if (publishedIndexReader === reader) publishedIndexReader = null; };
+}
+
+/** 账号用量读取独立于同步开关，仅读取该账号的发布清单。 */
+export async function readPublishedOrangeCloudIndex(): Promise<OrangeCloudView> {
+  if (!publishedIndexReader) throw new Error('酸橙云账号尚未就绪。');
+  return publishedIndexReader();
+}
 export async function writeOrangeCloudChanges(op: OrangeCloudWrite): Promise<OrangeCloudView> { return current().write(op); }
 export async function replaceOrangeCloudConflict(id: string, replacement: OrangeCloudWrite): Promise<OrangeCloudView> {
   return current().replaceConflict(id, replacement);

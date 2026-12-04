@@ -7,6 +7,7 @@ import type { SimulationRuntimeSlotPatch } from "@/domain/simulation/types/simul
 import type { PlannerPort } from "./geometry";
 import type { PlannerSearchStatistics } from "./search-types";
 import type { PlannerSearchSeed } from "./search-seed";
+import type { ReactorProductionChannel, ReactorProductionLayout } from "./reactor-production";
 
 export interface MaterialDemand extends BlueprintPlannerFlow {
   readonly storageGroupIds?: readonly string[];
@@ -25,6 +26,8 @@ export interface PlannerNode {
   readonly entity: WorldEntity;
   readonly definition: EntityDefinition;
   readonly recipe: RecipeDefinition | null;
+  /** 反应池按真实生产通道记录原配方、所用变体及毛生产负荷。 */
+  readonly reactorChannels?: readonly ReactorProductionChannel[];
   readonly purpose: "production" | "environment" | "auxiliary" | "supply" | "product" | "byproduct" | "startup" | "logistics" | "power";
   readonly inputs: MaterialDemand[];
   readonly outputs: MaterialDemand[];
@@ -38,6 +41,8 @@ export interface PlannerNode {
 }
 
 export interface PlannerNetwork {
+  reactorProductionIndex?: string;
+  reactorProductionLayout?: ReactorProductionLayout;
   baseSide?: number;
   manualTransform?: BlueprintPlannerManualTransform;
   manualBoundaryRotation?: GridRotation;

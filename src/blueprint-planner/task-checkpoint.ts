@@ -51,7 +51,7 @@ import { restorePlannerSeed } from "./search-seed";
 // Human Review: Required
 // Original code:
 // import { migratePlannerCandidate } from "./task-migration";
-import { assertPlannerWarehousePorts, assertPlannerCandidateBounds, assertPlannerResultMatchesCandidate } from "./verification";
+import { assertPlannerWarehousePorts, assertPlannerCandidateBounds, assertPlannerResultMatchesCandidate, meetsReactorProduction } from "./verification";
 import { assertBlueprintPreserved } from "./blueprint-constraints";
 // AI-REMOVED 2026-11-07:
 // Reason: 迁移和合并实现移至独立入口，删除不再使用的依赖。
@@ -86,6 +86,8 @@ import { excludeDisconnectedBlueprintPipes } from "./blueprint-disconnections";
 import { identifyBlueprintNetwork } from "./blueprint-network";
 import { assertPlannerDimensionSchedule, plannerDimensionUnitCursor, PLANNER_SHARD_COUNT, type PlannerDimension, type PlannerDimensionSchedule } from "./dimension-schedule";
 import { assertPlannerUnitCatalog, plannerUnitStrategy, type PlannerUnitProgress } from "./search-unit";
+import { createManualProductionNetwork } from "./manual-layout";
+import { createReactorProductionDomain } from "./reactor-production";
 
 // AI-REMOVED 2026-10-02:
 // Reason: 多尺寸批次增加持久化访问记录，旧检查点需要显式迁移。
@@ -541,7 +543,8 @@ export function parsePlannerTaskFile(value: unknown, registry: RegistryContract)
       if (candidate.seed) restorePlannerSeed(registry, restorePlannerOutputRequest(request, candidate.seed.network.request.options), candidate.seed);
       if (request.blueprintSource) assertBlueprintPreserved(registry, request, point.blueprintBaseline!.candidate.seed!, candidate.execution.blueprint, candidate.seed);
     }
-    if (point.best !== null && (!Array.isArray(point.best.report?.probes) || point.best.report.status !== "completed")) throw new Error("最优结果缺少验证报告。");
+    if (point.best !== null && (!Array.isArray(point.best.report?.probes) || point.best.report.status !== "completed"
+      || !meetsReactorProduction(registry, point.best.candidate, point.best.report))) throw new Error("最优结果缺少有效的验证报告。");
     if (point.result !== null && (point.result.taskId !== file.taskId || !point.best
       || point.result.blueprint.blueprintId !== point.best.candidate.execution.blueprint.blueprintId)) throw new Error("结果与检查点不匹配。");
     if (request.manualLayout?.enabled && point.result && point.best
@@ -684,8 +687,16 @@ export function parsePlannerTaskFile(value: unknown, registry: RegistryContract)
             || (verificationId - first) % parallel.count !== 0) throw new Error("待验收候选与分支领取不匹配。");
         }
         if (shard.index === 0 && parallel.dimensionSchedule?.units) {
-          assertPlannerUnitCatalog(parallel.dimensionSchedule.units);
-          const reference = parallel.dimensionSchedule.units.reference;
+          const units = parallel.dimensionSchedule.units;
+          assertPlannerUnitCatalog(units);
+          if (!request.blueprintSource) {
+            const expected = createReactorProductionDomain(registry, createManualProductionNetwork(registry, request));
+            const actual = units.reactorProduction;
+            if (JSON.stringify(expected.count === "1" ? undefined : expected) !== JSON.stringify(actual)) {
+              throw new Error("反应池分组目录与当前计划或保护身份不一致。");
+            }
+          }
+          const reference = units.reference;
           if (reference) restorePlannerSeed(registry, restorePlannerOutputRequest(request, reference.seed.network.request.options), reference.seed);
         }
         if (shard.unitStates !== undefined) {

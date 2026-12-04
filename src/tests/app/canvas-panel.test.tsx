@@ -15,6 +15,7 @@ import { createWorkspaceState } from "@/domain/document/workspace-state";
 import type { SimulationContract } from "@/domain/simulation/simulation-contract";
 import { createEditorTestHost } from "@/tests/helpers/app-test-workspace";
 import { createRegistryContract } from "@/registry";
+import { getRenderDiagnosticChannel } from "@/shared/render-diagnostics";
 
 function createWorkspace(): WorkspaceContract {
   return {
@@ -459,6 +460,38 @@ describe("CanvasPanel", () => {
     expect(panelText).toContain("时间轴预计算帧/秒50.0");
     expect(panelText).toContain("播放帧缓存180");
     expect(panelText).toContain("运行时保留状态180");
+  });
+
+  it("shows current-view JS heap and texture memory in the FPS panel", () => {
+    const workspace = createWorkspace();
+    const appHost = createAppTestHost(workspace);
+    const channel = getRenderDiagnosticChannel(appHost.mainCanvas.view);
+
+    runInAction(() => {
+      appHost.internalState.settings.debugShowFps = true;
+    });
+
+    const detach = channel.attachSurface({
+      beginProfile: () => ({ restore: () => undefined, environment: {} }),
+      documentVersion: () => 1,
+      readMemoryUsage: () => ({ jsHeapUsedBytes: 12 * 1024 * 1024, textureBytes: 2.5 * 1024 * 1024 }),
+      setCondition: () => () => undefined,
+    });
+
+    try {
+      act(() => {
+        root.render(<CanvasPanel appHost={appHost} />);
+      });
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+
+      const panelText = container.querySelector(".canvas-fps")?.textContent ?? "";
+      expect(panelText).toContain("JS 堆内存12.00 MiB");
+      expect(panelText).toContain("纹理显存估算2.50 MiB");
+    } finally {
+      detach();
+    }
   });
 
   it("pans the editor viewport on middle mouse drag", () => {

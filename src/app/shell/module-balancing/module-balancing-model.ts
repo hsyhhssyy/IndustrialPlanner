@@ -38,6 +38,9 @@ import {
 } from "@/shared/registry/activity-availability";
 import { isRecipeVisibleInToolbox } from "@/shared/registry/recipe-visibility";
 
+export type LibraryCustomModule = Omit<ModuleBalancingCustomModule, "schemaVersion">;
+export type LibraryModule = Exclude<ModuleBalancingModule, ModuleBalancingCustomModule> | LibraryCustomModule;
+
 export interface ModuleBalancingItemBalance {
   itemId: string;
   totalInput: number;
@@ -343,7 +346,7 @@ export function resolveModulePorts(
 }
 
 export function resolveModuleOutputs(
-  module: ModuleBalancingModule,
+  module: LibraryModule,
   index: ModuleBalancingIndex,
 ): ModuleBalancingIOPort[] {
   if (module.sourceType !== "system-recipe") {
@@ -354,7 +357,7 @@ export function resolveModuleOutputs(
 }
 
 export function resolveModuleActivityIds(
-  module: ModuleBalancingModule,
+  module: LibraryModule,
   index: ModuleBalancingIndex,
 ): string[] {
   if (module.sourceType !== "system-recipe") {
@@ -379,7 +382,7 @@ export function resolveModuleActivityIds(
 }
 
 export function moduleContainsInactiveActivityContent(
-  module: ModuleBalancingModule,
+  module: LibraryModule,
   index: ModuleBalancingIndex,
   activeActivityIds: readonly string[],
 ): boolean {
@@ -446,7 +449,7 @@ export function canvasContainsInactiveActivityContent(
 }
 
 export function resolveModuleInputs(
-  module: ModuleBalancingModule,
+  module: LibraryModule,
   index: ModuleBalancingIndex,
 ): ModuleBalancingIOPort[] {
   if (module.sourceType !== "system-recipe") {
@@ -475,7 +478,7 @@ export function resolveEntityIconSrc(entityId: string, index: ModuleBalancingInd
 }
 
 export function resolveModuleDisplayTitle(
-  module: ModuleBalancingModule,
+  module: LibraryModule,
   index: ModuleBalancingIndex,
   translate: (key: string) => string,
 ): string {
@@ -498,7 +501,7 @@ export function resolveModuleDisplayTitle(
 }
 
 export function matchesModuleSearchQuery(
-  module: ModuleBalancingModule,
+  module: LibraryModule,
   query: string,
   index: ModuleBalancingIndex,
   translate: (key: string) => string,
@@ -520,7 +523,7 @@ export function matchesModuleSearchQuery(
 }
 
 export function resolveModuleIconSrcs(
-  module: ModuleBalancingModule,
+  module: LibraryModule,
   index: ModuleBalancingIndex,
 ): string[] {
   if (module.sourceType !== "system-recipe") {
@@ -637,7 +640,7 @@ export function isModuleBalancingUuid(id: string): boolean {
   return UUID_V4_RE.test(id);
 }
 
-function resolveModuleForActivityLookup(
+export function resolveModuleForActivityLookup(
   moduleId: string,
   index: ModuleBalancingIndex,
 ): ModuleBalancingModule | null {
@@ -663,7 +666,7 @@ function resolveModuleForActivityLookup(
 }
 
 function collectModuleSearchTerms(
-  module: ModuleBalancingModule,
+  module: LibraryModule,
   index: ModuleBalancingIndex,
   translate: (key: string) => string,
 ): string[] {

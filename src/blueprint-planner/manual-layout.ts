@@ -10,6 +10,7 @@ import { isPlannerManualDeviceSupported } from "@/shared/planner-manual-devices"
 // Evidence: createProductionNetwork 已规范化供料。Replacement: createProductionNetwork。Risk: Low。Human Review: Required。
 // Original code: import { createProductionNetwork, createRecipeNode, normalizePlannerSources } from "./production-network";
 import { createProductionNetwork, createRecipeNode } from "./production-network";
+import { applyReactorProductionLayout, createReactorProductionDomain, reactorProductionLayoutAt } from "./reactor-production";
 import { createPlainNode, PlannerPlacement } from "./placement";
 import { prepareProductionDevices } from "./production-preparation";
 import { resolveSearchProfile } from "./search-profile";
@@ -80,14 +81,15 @@ export function stabilizeManualNodes(registry: RegistryContract, network: Planne
   const fixed = new Set([...(manual?.placements ?? []), ...(manual?.boundary.assignments ?? [])].map(p => p.referenceNode.id));
   const additions = new Set(manual?.facilities.map(f => f.id));
   const current = network.nodes.filter(node => isManualNode(registry, node));
+  const grouped = new Set(current.filter(node => node.reactorChannels?.length).map(node => node.entity.id));
   const removedAdditions = new Set(previous?.nodes.filter(node => node.id.startsWith("manual-facility-") && !additions.has(node.id)).map(node => node.id));
   const groups = new Map<string, PlannerNode[]>();
   for (const node of current) {
-    if (node.manualFacility) continue;
+    if (node.manualFacility || grouped.has(node.entity.id)) continue;
     const key = nodeSignature(manualNodeView(node));
     groups.set(key, [...groups.get(key) ?? [], node]);
   }
-  const mapping = new Map<string, string>(), used = new Set(additions);
+  const mapping = new Map<string, string>(), used = new Set([...additions, ...grouped]);
   for (const [signature, group] of groups) {
     const references = [...(manual?.placements ?? []), ...(manual?.boundary.assignments ?? [])].map(entry => entry.referenceNode);
     const candidates = [...(previous?.nodes ?? []), ...references.filter(node => !previous?.nodes.some(entry => entry.id === node.id))]
@@ -258,6 +260,16 @@ export function createManualProductionNetwork(registry: RegistryContract, reques
   if (manual.facilities.length) addManualFacilities(registry, network, manualFacilityTemplates(registry, request));
   if (manualNeedsPreparation(manual)) stabilizeManualNodes(registry, network, manual.preparation);
   return network;
+}
+
+export function selectManualReactorProduction(registry: RegistryContract, network: PlannerNetwork, index: string): void {
+  if (index === "0") return;
+  if (!/^[1-9]\d*$/.test(index)) throw new PlannerCandidateError("反应池分组索引无效。");
+  const domain = createReactorProductionDomain(registry, network);
+  const layout = reactorProductionLayoutAt(registry, network, domain, BigInt(index));
+  if (!layout) throw new PlannerCandidateError("反应池分组不满足设备、通道或流量约束。");
+  applyReactorProductionLayout(registry, network, layout);
+  network.reactorProductionIndex = index;
 }
 
 function confirmedRecipeNode(registry: RegistryContract, entry: BlueprintPlannerManualNode): PlannerNode {

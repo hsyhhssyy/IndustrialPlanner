@@ -121,12 +121,23 @@ export function prepareConverterStartups(registry: RegistryContract, network: Pl
 }
 
 /** 严格策略以交付线路证明全部转换机可达，禁止库存配置冒充产线自动启动。 */
-export function assertConverterAutomaticStartup(registry: RegistryContract, network: PlannerNetwork, wires: readonly PlannerWire[]): void {
+// AI-CORRECTION 2026-12-03：人工配置只控制转换机，普通反应池通道仍需在真实启动边界内可达。
+// Original code: export function assertConverterAutomaticStartup(registry: RegistryContract, network: PlannerNetwork, wires: readonly PlannerWire[]): void {
+export function assertConverterAutomaticStartup(registry: RegistryContract, network: PlannerNetwork, wires: readonly PlannerWire[],
+  scheduledSlots: NonNullable<SimulationBlueprintScene["scheduledSlots"]> = []): void {
   const mode = network.request.options.converterStartup ?? "reject";
-  if (mode === "manual") return;
+  // Original code: if (mode === "manual") return;
+  const hasPooledProduction = network.nodes.some(node => node.reactorChannels);
+  if (mode === "manual" && !hasPooledProduction) return;
   const converters = network.nodes.filter(node => node.recipe && node.definition.recipeChannels.some(channel => channel.type === "consumption-channel"));
+  // AI-CORRECTION 2026-12-03：反应池的净流不暴露池内回流，必须另核对真实生产通道能否启动。
+  // Original code: if (!converters.length) return;
+  if (!converters.length && !hasPooledProduction) return;
+  // Original code: const natural = converterNetworkStartup(registry, network, wires);
+  const natural = converterNetworkStartup(registry, network, wires, scheduledSlots.map(entry => entry.patch));
+  if (natural.blockedReactorChannels.length) throw new PlannerCandidateError(
+    `共池生产通道无法从实际原料或已有库存启动：${natural.blockedReactorChannels.join("、")}`);
   if (!converters.length) return;
-  const natural = converterNetworkStartup(registry, network, wires);
   if (converters.some(node => !natural.started.has(node.entity.id))) throw new PlannerCandidateError(mode === "tank"
     ? "携罐拓扑缺少能实际供给转换机的有限启动库存。" : "当前拓扑无法从正常原料输入自动启动全部转换机。");
   if (mode === "tank") return;

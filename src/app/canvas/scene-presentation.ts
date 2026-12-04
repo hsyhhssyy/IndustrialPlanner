@@ -1,4 +1,4 @@
-import { comparer, reaction } from "mobx";
+import { action, comparer, observable, reaction } from "mobx";
 import type { ScenePresentation, ScenePresentationSettings } from "@/domain/document/scene-view-input";
 import type { AppHost } from "@/app/host/app-host";
 import { createSnapshotStore } from "@/shared/snapshot/snapshot-store";
@@ -18,6 +18,7 @@ export function createScenePresentation(options: {
   readonly settings?: Partial<ScenePresentationSettings>;
   readonly regionAnnotations?: ScenePresentation["regionAnnotations"];
 }) {
+  const regionAnnotations = observable.box(options.regionAnnotations, { deep: false });
   const read = (): ScenePresentation => ({
     settings: { ...Object.fromEntries(PRESENTATION_KEYS.map((key) => [key, options.app.state.settings[key]])),
       ...options.settings } as ScenePresentationSettings,
@@ -25,10 +26,11 @@ export function createScenePresentation(options: {
     screenProfile: { ...options.app.state.screenProfile },
     ...options.readTools(),
     showBaseBoundary: options.showBaseBoundary,
-    regionAnnotations: options.regionAnnotations,
+    regionAnnotations: regionAnnotations.get(),
     attachmentFocus: options.app.internalState.runtime.attachmentFocus,
   });
   const snapshot = createSnapshotStore(read());
   const dispose = reaction(read, (next) => snapshot.setSnapshot(next), { equals: comparer.structural });
-  return { snapshot: { getSnapshot: snapshot.getSnapshot, subscribe: snapshot.subscribe }, dispose };
+  return { snapshot: { getSnapshot: snapshot.getSnapshot, subscribe: snapshot.subscribe },
+    setRegionAnnotations: action((next: ScenePresentation["regionAnnotations"]) => regionAnnotations.set(next)), dispose };
 }
