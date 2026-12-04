@@ -12,6 +12,7 @@ const accountListeners = new Set<() => void>();
 const displayListeners = new Set<() => void>();
 
 interface Account {
+  readonly experimentalEnabled: boolean;
   readonly modeEnabled: boolean;
   readonly syncEnabled: boolean;
   readonly canSync: boolean;
@@ -44,12 +45,12 @@ let validatingOnOpen: string | null = null;
 let display: AccountDisplay = { quota: null, quotaStatus: "idle", notices: [], expiredDialog: false };
 
 export function readOrangeCloudAccount(): Account {
-  const { modeEnabled } = readOrangeCloudSettings();
+  const { experimentalEnabled, modeEnabled } = readOrangeCloudSettings();
   const session = modeEnabled ? readYituliuSession() : null;
   const accountKey = yituliuTargetKey(session);
   const syncEnabled = accountKey !== null && readFromLocalStorage<boolean>(PREFERENCE_PREFIX + accountKey) !== false;
   const registryBlocksSync = modeEnabled && readNetworkRegistrySettings().enabled;
-  const next = { modeEnabled, syncEnabled, canSync: syncEnabled && !registryBlocksSync, accountKey,
+  const next = { experimentalEnabled, modeEnabled, syncEnabled, canSync: syncEnabled && !registryBlocksSync, accountKey,
     sessionId: accountKey ? session?.id ?? null : null, name: accountKey ? session?.name ?? null : null,
     avatar: accountKey ? session?.avatar ?? null : null, registryBlocksSync };
   if (cachedAccount && (Object.keys(next) as (keyof Account)[]).every(key => cachedAccount?.[key] === next[key])) {

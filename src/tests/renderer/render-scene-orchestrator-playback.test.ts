@@ -49,9 +49,10 @@ const orchestratorTestState = vi.hoisted(() => {
     getTickHandler() {
       return tickHandler
     },
-    createDecoration() {
+    createDecoration(label?: string) {
       return {
         container: {
+          label,
           destroy: vi.fn(),
         },
         sync: vi.fn(),
@@ -112,17 +113,36 @@ const orchestratorTestState = vi.hoisted(() => {
 vi.mock("pixi.js", () => {
   class MockContainer {
     public readonly children: unknown[] = []
+    public parent: MockContainer | null = null
+    public label: string
     public readonly position = { set: vi.fn() }
     public readonly pivot = { set: vi.fn() }
     public readonly scale = { set: vi.fn() }
     public rotation = 0
     public visible = true
     public readonly addChild = vi.fn((...children: unknown[]) => {
+      for (const child of children) this.reparent(child)
       this.children.push(...children)
       return children[0]
     })
-    public readonly addChildAt = vi.fn()
+    public readonly addChildAt = vi.fn((child: unknown, index: number) => {
+      this.reparent(child)
+      this.children.splice(index, 0, child)
+      return child
+    })
+    public readonly getChildIndex = (child: unknown) => this.children.indexOf(child)
     public readonly destroy = vi.fn()
+
+    constructor(options?: { readonly label?: string }) {
+      this.label = options?.label ?? ""
+    }
+
+    private reparent(child: unknown): void {
+      const displayObject = child as { parent?: MockContainer | null }
+      const oldParent = displayObject.parent
+      if (oldParent) oldParent.children.splice(oldParent.getChildIndex(child), 1)
+      displayObject.parent = this
+    }
   }
 
   return {
@@ -259,7 +279,7 @@ vi.mock("@/renderer/scene/decorations/GridLineDecoration", () => ({
 }))
 
 vi.mock("@/renderer/scene/decorations/BaseBoundaryDecoration", () => ({
-  createBaseBoundaryDecoration: () => orchestratorTestState.createDecoration(),
+  createBaseBoundaryDecoration: () => orchestratorTestState.createDecoration("base-boundary"),
 }))
 
 vi.mock("@/renderer/scene/decorations/DiagnosticsDecoration", () => ({
@@ -1189,6 +1209,81 @@ describe("createRenderSceneOrchestrator", () => {
       { kind: "belt", entityId: "belt-entity", definitionId: "belt_straight_1x1", entityLayer: beltSubEntity },
     ])
     expect(stageLayers.indexOf(beltLayer)).toBeLessThan(stageLayers.indexOf(pipeLayer))
+  })
+
+  // AI-REMOVED 2026-12-04:
+  // Reason: 空阵列场景不应随外观切换重挂阵列容器。
+  // Trigger: 仅在存在可绘制的阵列时检查目标父层。
+  // Evidence: layers 夹具只包含普通物流实体。
+  // Replacement: 下方空视口断言与 formation-sprite.test.ts 可见阵列断言。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  //   it("draws formation projections above belt entities only in blueprint appearance", () => {
+  //     const { scene, stage, orchestrator } = createOrchestratorTestHost("layers")
+  //     const settings = scene.app.internalState.settings
+  //     settings.gameUseBlueprintStyleDeviceImages = false
+  //     orchestrator.sync({ nowMs: 1200, deltaMs: 16.67 })
+  //
+  //     const stageLayers = stage.addChild.mock.calls[0] ?? []
+  //     const background = stageLayers[0] as { readonly children: Array<{ readonly label?: string }> }
+  //     const belts = stageLayers[4] as { readonly children: readonly unknown[] }
+  //     const [beltEntities, beltPortInsertion, beltCargo] = belts.children
+  //     const boundaryIndex = background.children.findIndex(({ label }) => label === "base-boundary")
+  //     expect(boundaryIndex).toBeGreaterThanOrEqual(0)
+  //     const formation = background.children[boundaryIndex + 1]
+  //     expect(formation?.label).toBe("formation-projections")
+  //     expect(background.children[boundaryIndex + 2]?.label).toBe("device-ranges")
+  //
+  //     settings.gameUseBlueprintStyleDeviceImages = true
+  //     orchestrator.sync({ nowMs: 1216.67, deltaMs: 16.67 })
+  //     expect(belts.children).toHaveLength(4)
+  //     expect(belts.children[0]).toBe(beltEntities)
+  //     expect(belts.children[1]).toBe(formation)
+  //     expect(belts.children[2]).toBe(beltPortInsertion)
+  //     expect(belts.children[3]).toBe(beltCargo)
+  //     expect(background.children).not.toContain(formation)
+  //
+  //     settings.gameUseBlueprintStyleDeviceImages = false
+  //     orchestrator.sync({ nowMs: 1233.34, deltaMs: 16.67 })
+  //     expect(background.children[boundaryIndex + 1]).toBe(formation)
+  //     expect(background.children[boundaryIndex + 2]?.label).toBe("device-ranges")
+  //     expect(belts.children).toHaveLength(3)
+  //     expect(belts.children).not.toContain(formation)
+  //   })
+
+  it("keeps the formation layer in its initial background slot when no formation is drawable", () => {
+    const { scene, stage, orchestrator } = createOrchestratorTestHost("layers")
+    const stageLayers = stage.addChild.mock.calls[0] ?? []
+    type FormationParent = {
+      readonly children: Array<{ readonly label?: string }>
+      readonly addChildAt: ReturnType<typeof vi.fn>
+      getChildIndex(child: unknown): number
+    }
+    const background = stageLayers[0] as FormationParent
+    const belts = stageLayers[4] as FormationParent
+    const backgroundIndexLookup = vi.spyOn(background, "getChildIndex")
+    const beltIndexLookup = vi.spyOn(belts, "getChildIndex")
+    const boundaryIndex = background.children.findIndex(({ label }) => label === "base-boundary")
+    expect(boundaryIndex).toBeGreaterThanOrEqual(0)
+    const formation = background.children[boundaryIndex + 1]
+    expect(formation?.label).toBe("formation-projections")
+    expect(background.children[boundaryIndex + 2]?.label).toBe("device-ranges")
+    const initialInsertions = background.addChildAt.mock.calls.length
+
+    const settings = scene.app.internalState.settings
+    settings.gameUseBlueprintStyleDeviceImages = false
+    orchestrator.sync({ nowMs: 1200, deltaMs: 16.67 })
+    settings.gameUseBlueprintStyleDeviceImages = true
+    orchestrator.sync({ nowMs: 1216.67, deltaMs: 16.67 })
+
+    expect(backgroundIndexLookup).not.toHaveBeenCalled()
+    expect(beltIndexLookup).not.toHaveBeenCalled()
+    expect(background.addChildAt).toHaveBeenCalledTimes(initialInsertions)
+    expect(belts.addChildAt).not.toHaveBeenCalled()
+    expect(background.children[boundaryIndex + 1]).toBe(formation)
+    expect(belts.children).not.toContain(formation)
   })
 
   it("reattaches a logistics draft belt sprite when the same id becomes a formal belt entity", () => {

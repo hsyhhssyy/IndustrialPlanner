@@ -42,6 +42,9 @@ import { createRegistryContract } from "@/registry";
 import { FORCE_FLATTEN_BLUEPRINT_VERSION_DEBUG_OPTION_ENABLED } from "@/shared/logging/debug-mode-runtime";
 import { createSnapshotStore } from "@/shared/snapshot/snapshot-store";
 import { listBlueprintDirectory } from "@/shared/storage";
+import { registerOrangeBusinessAccess } from "@/shared/storage/orange-cloud-business-access";
+import { readLastBlueprintFolder } from "@/shared/storage/orange-cloud-blueprints";
+import { EXPERIMENT_SETTINGS_KEY, ORANGE_CLOUD_MODE_KEY } from "@/shared/storage/orange-cloud-settings";
 import { createDummyWorldDocument } from "@/tests/helpers/dummy-document";
 import { createEditorTestHost } from "@/tests/helpers/app-test-workspace";
 import { createInitialSimulationTimelineState } from "@/simulation/contracts";
@@ -1348,6 +1351,7 @@ describe("WorkbenchApp", () => {
     const listing = await listBlueprintDirectory(null);
 
     expect(container.querySelector('[data-dialog-key="save-blueprint"]')).toBeNull();
+    expect(readLastBlueprintFolder("没有保存历史")).toBeNull();
     expect(listing.blueprints).toHaveLength(1);
     expect(listing.blueprints[0]).toMatchObject({
       name: "双节点蓝图",
@@ -4345,6 +4349,75 @@ describe("WorkbenchApp", () => {
     expect(state.canvases[2]?.stages[0]?.id).not.toBe("recommended-stage:starter");
     expect(state.activeCanvasId).toBe(state.canvases[2]?.id);
     expect(container.querySelector("[data-module-balancing-canvas-library]")).toBeNull();
+  });
+
+  it("exposes a failed cloud canvas switch and retries the same target without selecting it early", async () => {
+    vi.stubGlobal("location", new URL("https://endfield.hsyhhssyy.net/"));
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith("/oauth2/userinfo")) {
+        return Response.json({ code: 200, data: { uid: "fixture", nickname: "测试账号", avatar: null } });
+      }
+      return new Response(null, { status: 404 });
+    }));
+    localStorage.setItem(EXPERIMENT_SETTINGS_KEY, JSON.stringify({ values: { "other-experimental-features": true } }));
+    localStorage.setItem(ORANGE_CLOUD_MODE_KEY, "true");
+    localStorage.setItem("v3-yituliu-session", JSON.stringify({
+      id: "fixture-session", uid: "fixture", name: "测试账号", avatar: null, accessToken: "fixture",
+      refreshToken: null, expiresAt: Date.now() + 600_000,
+    }));
+    localStorage.setItem(WORKBENCH_STATE_LOCAL_STORAGE_KEY, JSON.stringify(createWorkbenchStorageSnapshot({
+      toolboxDialog: createDialogStateSnapshot({ visible: true, activeTab: TOOLBOX_DIALOG_TAB_IDS[2] }),
+      moduleBalancing: createModuleBalancingStorageSnapshot({
+        activeCanvasId: "canvas-a",
+        canvases: [
+          { id: "canvas-a", name: "画布甲", globalInputs: [], stages: [], warehouseCapacity: null },
+          { id: "canvas-b", name: "画布乙", globalInputs: [], stages: [], warehouseCapacity: null },
+        ],
+      }),
+    })));
+
+    const reads: Array<{ target: string; resolve: () => void; reject: (error: Error) => void }> = [];
+    const unregister = registerOrangeBusinessAccess({
+      refresh: async (_collections, target) => {
+        if (target) await new Promise<void>((resolve, reject) => reads.push({ target, resolve, reject }));
+      },
+      save: () => Promise.resolve(),
+    });
+    try {
+      const appHost = createAppTestHost(createWorkspace());
+      const click = async (scope: ParentNode | null, name: string) => {
+        const button = Array.from(scope?.querySelectorAll("button") ?? [])
+          .find(candidate => candidate.textContent?.trim() === name);
+        expect(button).toBeDefined();
+        await act(async () => { button!.click(); await flushMicrotasks(); });
+      };
+      const picker = () => container.querySelector("[data-module-balancing-canvas-library]");
+      const activeCanvas = () => appHost.internalState.workbench.toolbox.moduleBalancing.activeCanvasId;
+      await act(async () => { root.render(<WorkbenchApp appHost={appHost} />); await flushMicrotasks(12); });
+
+      await click(container, "加载其他画布");
+      expect(picker()).not.toBeNull();
+      await click(picker(), "画布乙");
+      expect(reads.map(read => read.target)).toEqual(["canvas-b"]);
+      expect(activeCanvas()).toBe("canvas-a");
+      expect(picker()).toBeNull();
+
+      await act(async () => reads[0]!.reject(new Error("酸橙云暂时不可达")));
+      const error = Array.from(container.querySelectorAll('[role="alert"]'))
+        .find(element => element.textContent?.includes("酸橙云暂时不可达"));
+      expect(error).toBeDefined();
+      expect(picker()).toBeNull();
+      expect(activeCanvas()).toBe("canvas-a");
+
+      await click(error ?? null, "重试");
+      expect(reads.map(read => read.target)).toEqual(["canvas-b", "canvas-b"]);
+      expect(activeCanvas()).toBe("canvas-a");
+      await act(async () => reads[1]!.resolve());
+      expect(activeCanvas()).toBe("canvas-b");
+      expect(picker()).toBeNull();
+    } finally {
+      unregister();
+    }
   });
 
   it("applies version resources exactly and turns off infinite supply when a number is entered", async () => {

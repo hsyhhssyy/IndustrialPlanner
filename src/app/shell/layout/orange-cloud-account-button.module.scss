@@ -51,6 +51,7 @@
   justify-content: space-between;
   gap: 10px;
 }
+.accountName { font-size: 1rem; }
 .meter { width: 100%; height: 8px; accent-color: var(--accent-strong); }
 .bytes { color: var(--text-1); font-variant-numeric: tabular-nums; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }

@@ -38,7 +38,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
 
       - name: Install dependencies
@@ -63,6 +63,7 @@ jobs:
       #     是仓库既有真实失败，与本工作流无关。
       #   · Node 22 未实测，但大概率同 Node 24（该 getter 是较新版本才默认定义的）。
       #     若本步骤出现大批 localStorage/undefined 相关失败，把 node-version 改为 24 即可。
+      # AI-CORRECTION 2026-12-03: 升级到 Vitest 5.1.2 时，normal 套件已在 Node 26 通过，上述回退到 Node 24 的建议已过时。
       # 建议首次通过 workflow_dispatch 手动触发一次，建立 CI 侧的真实基线。
       - name: Vitest (normal)
         run: npm run test:normal

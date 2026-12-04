@@ -5,6 +5,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SyncSaveIndicator } from "@/app/shell/layout/sync-save-indicator";
+import { refreshOrangeCloudAccount, setOrangeCloudSyncEnabled } from "@/shared/storage/orange-cloud-account";
+import { EXPERIMENT_SETTINGS_KEY, ORANGE_CLOUD_MODE_KEY } from "@/shared/storage/orange-cloud-settings";
 import { SyncStateImpl } from "@/sync/sync-state-impl";
 import type { SyncServiceStatus } from "@/sync";
 
@@ -26,6 +28,8 @@ describe("SyncSaveIndicator", () => {
       root.unmount();
     });
     container.remove();
+    localStorage.clear();
+    refreshOrangeCloudAccount();
     vi.unstubAllGlobals();
   });
 
@@ -121,7 +125,64 @@ describe("SyncSaveIndicator", () => {
     expect(indicator?.querySelector("[data-workbench-icon='save-failed']"))
       .not.toBeNull();
   });
+
+  describe("酸橙云", () => {
+    beforeEach(() => {
+      vi.stubGlobal("location", new URL("https://endfield.hsyhhssyy.net/"));
+      localStorage.setItem(EXPERIMENT_SETTINGS_KEY, JSON.stringify({
+        values: { "other-experimental-features": true },
+      }));
+      localStorage.setItem(ORANGE_CLOUD_MODE_KEY, "true");
+    });
+
+    it("同页登录后显示待上传、上传中与已确认状态", () => {
+      act(() => {
+        controller.setStatus(createStatus({ saveState: "pending", pendingLocalChangeCount: 1 }));
+        root.render(<SyncSaveIndicator syncState={controller} translate={(key) => key} />);
+      });
+      expect(container.querySelector("[data-sync-save-state]")).toBeNull();
+
+      act(() => logInToOrangeCloud());
+      expect(container.querySelector("[data-sync-save-state='pending']")?.getAttribute("aria-label"))
+        .toBe("syncSave.pending");
+
+      act(() => controller.setStatus(createStatus({ phase: "uploading", saveState: "saving" })));
+      expect(container.querySelector("[data-sync-save-state='saving']")?.getAttribute("aria-label"))
+        .toBe("syncSave.saving");
+
+      act(() => controller.setStatus(createStatus({ lastUploadAt: "2026-12-04T12:00:00.000Z" })));
+      expect(container.querySelector("[data-sync-save-state='confirmed']")?.getAttribute("aria-label"))
+        .toBe("syncSave.confirmed");
+    });
+
+    it("同一账号停用同步时隐藏图标，重新启用时恢复响应", () => {
+      logInToOrangeCloud();
+      act(() => {
+        controller.setStatus(createStatus({ saveState: "pending", pendingLocalChangeCount: 1 }));
+        root.render(<SyncSaveIndicator syncState={controller} translate={(key) => key} />);
+      });
+      expect(container.querySelector("[data-sync-save-state='pending']")).not.toBeNull();
+
+      act(() => setOrangeCloudSyncEnabled(false));
+      expect(container.querySelector("[data-sync-save-state]")).toBeNull();
+
+      act(() => setOrangeCloudSyncEnabled(true));
+      expect(container.querySelector("[data-sync-save-state='pending']")).not.toBeNull();
+    });
+  });
 });
+
+function logInToOrangeCloud(): void {
+  localStorage.setItem("v3-yituliu-session", JSON.stringify({
+    id: "test-session",
+    uid: "test-user",
+    name: "Test user",
+    accessToken: "fixture",
+    refreshToken: null,
+    expiresAt: Date.now() + 600_000,
+  }));
+  refreshOrangeCloudAccount();
+}
 
 function createStatus(
   overrides: Partial<SyncServiceStatus> = {},

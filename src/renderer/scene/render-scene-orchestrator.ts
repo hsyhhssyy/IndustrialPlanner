@@ -356,7 +356,6 @@ export function createRenderSceneOrchestrator(
 //   const powerRangeDecoration = createPowerRangeDecoration()
 //   const gasDiffusionRangeDecoration = createGasDiffusionRangeDecoration()
   const rangeLayer = new RangeLayer(renderHost.resources)
-  const formationSpriteLayer = new FormationSpriteLayer(renderHost.resources)
   const attachmentFocusDecoration = createAttachmentFocusDecoration()
   const previewRectDecoration = createPreviewRectDecoration()
   const invalidPlacementDecoration = createInvalidPlacementDecoration()
@@ -416,6 +415,10 @@ export function createRenderSceneOrchestrator(
   // const pipeFlowLayer = new Container()
   const darkPipeLinkLineLayer = new Container()
   const beltInsertionLayer = new Container()
+  const formationSpriteLayer = new FormationSpriteLayer(renderHost.resources, {
+    background: { parent: layers.background, before: rangeLayer.container },
+    blueprint: { parent: layers.logisticsBelt, before: beltInsertionLayer },
+  })
   const beltCargoOverlayLayer = new Container()
   const invalidPlacementOverlayLayer = new Container()
   const marqueeOverlayLayer = new Container()
@@ -902,6 +905,21 @@ export function createRenderSceneOrchestrator(
 //     })
 //
     measureRenderStage(frameProfiler, "decoration.ranges", () => {
+      // AI-REMOVED 2026-12-04:
+      // Reason: 避免通用场景在没有可绘制阵列时检查阵列容器的挂载位置。
+      // Trigger: 用户要求仅在有可见阵列时处理其图层。
+      // Evidence: 此处的图层选择早于 FormationSpriteLayer.sync 内的外观和视口筛选。
+      // Replacement: FormationSpriteLayer.sync 中首个可绘制阵列的挂载逻辑。
+      // Risk: 空视口切换外观后容器会留在上一图层，直到再次绘制阵列。
+      // Human Review: Required
+      //
+      // Original code:
+      // const useBlueprintStyle = presentation.settings.gameUseBlueprintStyleDeviceImages
+      // const formationParent = useBlueprintStyle ? layers.logisticsBelt : layers.background
+      // const formationNextLayer = useBlueprintStyle ? beltInsertionLayer : rangeLayer.container
+      // if (formationSpriteLayer.container.parent !== formationParent) {
+      //   formationParent.addChildAt(formationSpriteLayer.container, formationParent.getChildIndex(formationNextLayer))
+      // }
       const visible = resolveVisibleWorldRect(viewportState, ctx.viewportBounds, 0)
       const rangeFrameContext: RangeFrameContext = {
         viewportBounds: ctx.viewportBounds,

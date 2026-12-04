@@ -1,8 +1,9 @@
-import { readOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
+import { readOrangeCloudAccount, subscribeToOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
 import type { AppAction } from "@/domain/app/app-action";
 import type { SyncState } from "@/domain/sync";
 import { WorkbenchIcon } from "@/app/shell/shared/workbench-icons";
 import { observer } from "mobx-react-lite";
+import { useSyncExternalStore } from "react";
 
 import styles from "@/app/shell/app-shell.module.scss";
 import { cm } from "@/app/shell/shared/css-module-class";
@@ -16,7 +17,7 @@ export const SyncSaveIndicator = observer(function SyncSaveIndicator({
   syncState: SyncState;
   translate: AppAction["translate"];
 }) {
-  const orange = readOrangeCloudAccount().canSync;
+  const { canSync: orange } = useSyncExternalStore(subscribeToOrangeCloudAccount, readOrangeCloudAccount);
   if (!syncState.settings.enabled && !orange) {
     return null;
   }

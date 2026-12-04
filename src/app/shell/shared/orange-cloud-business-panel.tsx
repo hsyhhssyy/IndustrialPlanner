@@ -19,9 +19,10 @@ const runPanelAction: Action = (work, finish) => {
   }
   void work().then(finish).catch(error => reportStorageFailure("toolbox", error));
 };
-const Actions = createContext<Action>(runPanelAction);
+const Actions = createContext({ run: runPanelAction, waiting: false });
 
-export function useOrangeBusinessAction(): Action { return useContext(Actions); }
+export function useOrangeBusinessAction(): Action { return useContext(Actions).run; }
+export function useOrangeBusinessWaiting(): boolean { return useContext(Actions).waiting; }
 
 interface Props { host: AppHost; area: "modules" | "planner"; children: ReactNode }
 
@@ -48,6 +49,7 @@ function VerifiedPanel({ host, online, collections, children }: {
   const mounted = useRef(false);
   const activeRequest = useRef(false);
   const retry = useRef<() => void>(() => undefined);
+  const retryButton = useRef<HTMLButtonElement>(null);
   const run = useCallback<Action>((work, finish, kind, retryWork) => {
     if (activeRequest.current) return;
     const execute = (method: () => Promise<void>) => {
@@ -80,12 +82,18 @@ function VerifiedPanel({ host, online, collections, children }: {
     });
     return () => { opening = false; mounted.current = false; activeRequest.current = false; };
   }, [run, collections]);
+  useEffect(() => {
+    const button = retryButton.current;
+    if (error !== null && button && button.ownerDocument.activeElement === button.ownerDocument.body) {
+      button.focus({ preventScroll: true });
+    }
+  }, [error]);
   const waiting = activity !== null || saving || !loaded || error !== null;
-  return <Actions.Provider value={online ? run : runPanelAction}>
+  return <Actions.Provider value={{ run: online ? run : runPanelAction, waiting }}>
     {waiting && <section aria-live="polite" className={cm(styles, "sync-initial-sync-feature-gate")} role={error ? "alert" : "status"}>
       {error ? <>
         <p>{error}</p>
-        <button type="button" onClick={() => retry.current()}>{t("syncInitialSync.retry")}</button>
+        <button ref={retryButton} type="button" onClick={() => retry.current()}>{t("syncInitialSync.retry")}</button>
         {loaded && <button type="button" onClick={() => setError(null)}>{t("action.close")}</button>}
       </> : <>
         <WorkbenchIcon kind="save-progress" className={cm(styles, "sync-initial-sync-gate-spinner")} />

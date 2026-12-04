@@ -622,6 +622,7 @@ export const SaveBlueprintDialog = observer(function SaveBlueprintDialog({
 
     setIsSaving(true);
     setErrorMessage(null);
+    const isEditingExistingBlueprint = controller.source === "edit";
 
     try {
       // AI-REMOVED 2026-11-21:
@@ -656,7 +657,7 @@ export const SaveBlueprintDialog = observer(function SaveBlueprintDialog({
       if (!attemptRef.current.id) attemptRef.current = {id: createUuid(), updatedAt: new Date().toISOString()};
       const save = () => saveLibraryBlueprint(
         createRenamedBlueprintDocument({ document: previewBlueprint, name: normalizedName, description, updatedAt: attemptRef.current.updatedAt }),
-        currentFolderId, controller.source === "edit" ? sourceDocument as BlueprintLibraryRecord : null, attemptRef.current, currentFolder,
+        currentFolderId, isEditingExistingBlueprint ? sourceDocument as BlueprintLibraryRecord : null, attemptRef.current, currentFolder,
       );
 
       let saved: Awaited<ReturnType<typeof save>> = null;
@@ -672,7 +673,9 @@ export const SaveBlueprintDialog = observer(function SaveBlueprintDialog({
         return;
       }
 
-      rememberBlueprintFolder(currentFolderId, currentFolder);
+      if (!isEditingExistingBlueprint) {
+        rememberBlueprintFolder(currentFolderId, currentFolder);
+      }
       controller.markSaved();
       controller.close();
     } catch (error) {

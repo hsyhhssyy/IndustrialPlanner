@@ -1,7 +1,8 @@
 import { refreshOrangeBusiness } from "@/shared/storage/orange-cloud-business-access";
+import { readOrangeCloudAccount, subscribeToOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
 import { selectDocumentIdentity } from "@/shared/snapshot/world-document-selection";
 import { shallowSnapshotEqual } from "@/shared/snapshot/snapshot-selector";
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { observer } from "mobx-react-lite";
 
 import type { AppHost } from "@/app/host/app-host";
@@ -28,14 +29,21 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
   const editor = appHost.workspace.editor;
   const currentDocument = useEditorDocumentSnapshot(editor, selectDocumentIdentity, shallowSnapshotEqual);
   const dialogState = appHost.internalState.workbench.dialogState["base-select"];
+  const { sessionId, canSync } = useSyncExternalStore(subscribeToOrangeCloudAccount, readOrangeCloudAccount);
   const isMobileCompactLayout = appHost.state.screenProfile.deviceClass === "mobile";
   const isPhoneLayout = appHost.state.screenProfile.deviceClass === "mobile";
   const isTabletLayout = appHost.state.screenProfile.deviceClass === "tablet";
   const [selectedBaseId, setSelectedBaseId] = useState<string | null>(null);
-  const [summaries, setSummaries] = useState<readonly EditorBaseDocumentSummary[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const summaryRequest = useMemo(() => ({
+    editor, visible: dialogState.visible, documentKey: currentDocument?.documentKey, sessionId, canSync,
+  }), [editor, dialogState.visible, currentDocument?.documentKey, sessionId, canSync]);
+  const [summaryResult, setSummaryResult] = useState<{
+    request: typeof summaryRequest;
+  } & ({ summaries: readonly EditorBaseDocumentSummary[]; error?: never } | { summaries?: never; error: unknown })>();
+  const currentSummaryResult = summaryResult?.request === summaryRequest ? summaryResult : undefined;
+  const isLoading = currentSummaryResult === undefined;
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<{ request: typeof summaryRequest; message: string } | null>(null);
 
   const copy = useMemo(() => (
     locale === "zh-CN"
@@ -60,52 +68,54 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
         noEdit: "Never edited",
       }
   ), [locale]);
+  const summaryError = currentSummaryResult && "error" in currentSummaryResult
+    ? currentSummaryResult.error instanceof Error ? currentSummaryResult.error.message : copy.loadFailed
+    : null;
+  const statusError = isSubmitting ? null : (submitError?.request === summaryRequest ? submitError.message : summaryError);
 
   useEffect(() => {
     if (!dialogState.visible) {
-      setIsLoading(false);
       setIsSubmitting(false);
-      setErrorMessage(null);
+      setSubmitError(null);
       return;
     }
 
     setSelectedBaseId(currentDocument?.baseId ?? appHost.workspace.registry.baseDefinitions[0]?.id ?? null);
-    setErrorMessage(null);
+    setSubmitError(null);
   }, [appHost.workspace.registry.baseDefinitions, currentDocument?.baseId, dialogState.visible]);
 
   useEffect(() => {
-    if (!dialogState.visible || editor === null) {
+    const { editor, visible } = summaryRequest;
+    if (!visible || editor === null) {
       return;
     }
 
     let disposed = false;
-    setIsLoading(true);
 
     void refreshOrangeBusiness(["world-documents"]).then(() => editor.queries.listBaseDocumentSummaries())
-      .then((nextSummaries) => {
+      .then((summaries) => {
         if (!disposed) {
-          setSummaries(nextSummaries);
+          setSummaryResult({ request: summaryRequest, summaries });
         }
       })
-      .catch(error => { if (!disposed) { setSummaries([]); setErrorMessage(error instanceof Error ? error.message : String(error)); } })
-      .finally(() => {
+      .catch((error: unknown) => {
         if (!disposed) {
-          setIsLoading(false);
+          setSummaryResult({ request: summaryRequest, error });
         }
       });
 
     return () => {
       disposed = true;
     };
-  }, [currentDocument?.documentKey, dialogState.visible, editor]);
+  }, [summaryRequest]);
 
   const groupedBases = useMemo(
     () => groupBaseDefinitionsByTag(appHost.workspace.registry.baseDefinitions),
     [appHost.workspace.registry.baseDefinitions],
   );
   const summaryByBaseId = useMemo(
-    () => new Map(summaries.map((summary) => [summary.baseId, summary])),
-    [summaries],
+    () => new Map(currentSummaryResult?.summaries?.map((summary) => [summary.baseId, summary])),
+    [currentSummaryResult],
   );
 
   const handleClose = useCallback(() => {
@@ -117,19 +127,21 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
   }, [appHost, isSubmitting]);
 
   const handleConfirm = async () => {
-    if (editor === null || selectedBaseId === null) {
+    if (editor === null || selectedBaseId === null || isLoading || isSubmitting) {
       return;
     }
 
     setIsSubmitting(true);
-    setErrorMessage(null);
+    setSubmitError(null);
 
     try {
       await refreshOrangeBusiness(["world-documents"], selectedBaseId);
+      const activeAccount = readOrangeCloudAccount();
+      if (activeAccount.sessionId !== sessionId || activeAccount.canSync !== canSync) return;
       const didLoad = await editor.actions.loadLatestBaseDocument(selectedBaseId);
 
       if (!didLoad) {
-        setErrorMessage(copy.loadFailed);
+        setSubmitError({ request: summaryRequest, message: copy.loadFailed });
         return;
       }
 
@@ -162,7 +174,7 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
       // }
       appHost.internalActions.closeDialog("base-select");
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : copy.loadFailed);
+      setSubmitError({ request: summaryRequest, message: error instanceof Error ? error.message : copy.loadFailed });
     } finally {
       setIsSubmitting(false);
     }
@@ -216,7 +228,7 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
                   const summary = summaryByBaseId.get(baseDefinition.id);
                   const selected = selectedBaseId === baseDefinition.id;
 
-                  const meta = formatBaseSummary(copy, locale, summary);
+                  const meta = summary === undefined ? null : formatBaseSummary(copy, locale, summary);
 
                   return (
                     <button
@@ -227,16 +239,16 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
                       key={baseDefinition.id}
                       onClick={() => {
                         setSelectedBaseId(baseDefinition.id);
-                        setErrorMessage(null);
+                        setSubmitError(null);
                       }}
                       type="button"
                     >
                       <span className={cm(styles, "base-select-option-main")}>
                         <span className={cm(styles, "base-select-option-name")}>{baseDefinition.name}</span>
-                        <span className={cm(styles, "base-select-option-meta")}>
+                        {meta && <span className={cm(styles, "base-select-option-meta")}>
                           <span className={cm(styles, "base-select-option-meta-line")}>{meta.entityLine}</span>
                           <span className={cm(styles, "base-select-option-meta-line")}>{meta.timeLine}</span>
-                        </span>
+                        </span>}
                       </span>
                     </button>
                   );
@@ -246,8 +258,8 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
           ))}
         </div>
         <div className={cm(styles, "base-select-actions")}>
-          <div className={cm(styles, "base-select-status")} role={errorMessage === null ? undefined : "alert"}>
-            {errorMessage ?? (isLoading ? copy.loading : "")}
+          <div className={cm(styles, "base-select-status")} role={statusError === null ? "status" : "alert"}>
+            {statusError ?? (isLoading || isSubmitting ? copy.loading : "")}
           </div>
           <button
             className={cm(styles, "save-blueprint-secondary-button")}
@@ -259,7 +271,7 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
           </button>
           <button
             className={cm(styles, "save-blueprint-primary-button")}
-            disabled={isSubmitting || selectedBaseId === null}
+            disabled={isLoading || isSubmitting || selectedBaseId === null}
             onClick={() => {
               void handleConfirm();
             }}
@@ -308,11 +320,10 @@ function formatBaseSummary(
     noEdit: string;
   },
   locale: AppHost["state"]["settings"]["locale"],
-  summary: EditorBaseDocumentSummary | undefined,
+  summary: EditorBaseDocumentSummary,
 ): { entityLine: string; timeLine: string } {
-  const entityCount = summary?.entityCount ?? 0;
-  const entityLine = `${entityCount} ${copy.entityUnit}`;
-  const updatedAt = formatTimestamp(locale, summary?.updatedAt ?? null);
+  const entityLine = `${summary.entityCount} ${copy.entityUnit}`;
+  const updatedAt = formatTimestamp(locale, summary.updatedAt);
   const timeLine = `${updatedAt ?? copy.noEdit}`;
 
   return { entityLine, timeLine };

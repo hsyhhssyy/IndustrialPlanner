@@ -171,7 +171,7 @@ function createObjectStoreHandle(
       trackFakeTransactionRequest(transactionState);
 
       queueMicrotask(() => {
-        assignRequestResult(request, store.values.get(key));
+        assignRequestResult(request, store.values.get(resolveStoredKey(store, key)));
         request.onsuccess?.(new Event("success"));
         finishFakeTransactionRequest(transactionState, transaction);
       });
@@ -224,7 +224,7 @@ function createObjectStoreHandle(
       trackFakeTransactionRequest(transactionState);
 
       queueMicrotask(() => {
-        store.values.delete(key);
+        store.values.delete(resolveStoredKey(store, key));
         assignRequestResult(request, undefined);
         request.onsuccess?.(new Event("success"));
         finishFakeTransactionRequest(transactionState, transaction);
@@ -281,7 +281,8 @@ function writeValue(
           return;
         }
 
-        if (addOnly && store.values.has(key)) {
+        const storedKey = resolveStoredKey(store, key);
+        if (addOnly && store.values.has(storedKey)) {
           transactionState.aborted = true;
           assignRequestError(request, new Error("ConstraintError"));
           request.onerror?.(new Event("error"));
@@ -293,7 +294,7 @@ function writeValue(
           store.nextKey = Math.max(store.nextKey, key + 1);
         }
         const storedValue = injectKeyPathValue(value, store.keyPath, key);
-        store.values.set(key, storedValue);
+        store.values.set(storedKey, storedValue);
         assignRequestResult(request, key);
         request.onsuccess?.(new Event("success"));
         finishFakeTransactionRequest(transactionState, transaction);
@@ -391,6 +392,21 @@ function compareKeys(left: IDBValidKey, right: IDBValidKey): number {
     return left - right;
   }
   return String(left).localeCompare(String(right));
+}
+
+function resolveStoredKey(store: FakeObjectStoreState, key: IDBValidKey): IDBValidKey {
+  if (!Array.isArray(key)) return key;
+  for (const candidate of store.values.keys()) {
+    if (equalCompoundKey(candidate, key)) return candidate;
+  }
+  return key;
+}
+
+function equalCompoundKey(left: IDBValidKey, right: IDBValidKey): boolean {
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length && left.every((item, index) => equalCompoundKey(item, right[index]!));
+  }
+  return left === right;
 }
 
 function trackFakeTransactionRequest(transactionState: FakeTransactionState): void {

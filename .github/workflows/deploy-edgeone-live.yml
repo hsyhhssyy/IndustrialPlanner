@@ -100,7 +100,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
 
       - name: Install EdgeOne Makers SDK
         run: npm install --prefix "$RUNNER_TEMP/makers-live" --no-save --no-audit --no-fund --ignore-scripts @edgeone/makers-sdk@0.3.0

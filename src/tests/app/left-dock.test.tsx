@@ -28,6 +28,9 @@ import {
   readBlueprintRecord,
   saveBlueprintDocument,
 } from "@/shared/storage/blueprint-storage";
+import { registerOrangeBusinessAccess } from "@/shared/storage/orange-cloud-business-access";
+import { readLastBlueprintFolder, rememberBlueprintFolder } from "@/shared/storage/orange-cloud-blueprints";
+import { EXPERIMENT_SETTINGS_KEY, ORANGE_CLOUD_MODE_KEY } from "@/shared/storage/orange-cloud-settings";
 import { createFakeIndexedDbFactory } from "../shared/fake-indexed-db";
 import { createWorldDocument } from "@/domain/document/world-document";
 
@@ -1046,6 +1049,124 @@ describe("Left dock panel switching", () => {
     expect(dialog?.textContent).toContain("1 台设备");
     expect(dialog?.querySelector('[data-base-id="valley4_protocol_core"]')?.getAttribute("aria-pressed")).toBe("true");
     expect(dialog?.querySelector('[data-base-id="wuling_protocol_core"]')).not.toBeNull();
+  });
+
+  it("waits for fresh cloud base summaries on each opening and recovers after a failed read", async () => {
+    const workspace = createWorkspace();
+    const editor = createEditorTestHost(workspace);
+    placementEditors.add(editor);
+    const appHost = createAppTestHost(workspace);
+    await editor.internalDocuments.ready();
+    await flushAsyncEffects();
+    const baseDocument = createDummyWorldDocument();
+    editor.internalDocument.setSnapshot({
+      ...baseDocument,
+      baseId: "valley4_protocol_core",
+      entities: { "dummy-entity-2": baseDocument.entities["dummy-entity-2"]! },
+      entityOrder: ["dummy-entity-2"],
+    });
+
+    vi.stubGlobal("location", new URL("https://endfield.hsyhhssyy.net/"));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      code: 200, data: { uid: "fixture", nickname: "测试账号", avatar: null },
+    }))));
+    localStorage.setItem(EXPERIMENT_SETTINGS_KEY, JSON.stringify({ values: { "other-experimental-features": true } }));
+    localStorage.setItem(ORANGE_CLOUD_MODE_KEY, "true");
+    localStorage.setItem("v3-yituliu-session", JSON.stringify({
+      id: "fixture-session", uid: "fixture", name: "测试账号", avatar: null, accessToken: "fixture",
+      refreshToken: null, expiresAt: Date.now() + 600_000,
+    }));
+
+    const reads: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
+    const unregister = registerOrangeBusinessAccess({
+      refresh: () => new Promise<void>((resolve, reject) => reads.push({ resolve, reject })),
+      save: () => Promise.resolve(),
+    });
+    try {
+      await act(async () => {
+        root.render(<WorkbenchApp appHost={appHost} />);
+        await flushAsyncEffects();
+      });
+      act(() => container.querySelector<HTMLButtonElement>('button[title="基地"]')!.click());
+      const open = () => act(async () => {
+        container.querySelector<HTMLButtonElement>('[data-ui-button-id="base-current-select"]')!.click();
+        await flushAsyncEffects();
+      });
+      const close = () => act(() => appHost.internalActions.closeDialog("base-select"));
+      const dialog = () => container.querySelector(".base-select-dialog");
+      const summary = () => dialog()?.querySelector('[data-base-id="valley4_protocol_core"]')?.textContent ?? "";
+
+      await open();
+      expect(reads).toHaveLength(1);
+      expect(dialog()?.textContent).toContain("正在读取");
+      expect(summary()).not.toMatch(/0 台设备|未编辑/);
+      await act(async () => reads[0]!.resolve());
+      expect(summary()).toContain("1 台设备");
+
+      close();
+      await open();
+      expect(reads).toHaveLength(2);
+      expect(dialog()?.textContent).toContain("正在读取");
+      expect(summary()).not.toMatch(/1 台设备|0 台设备|未编辑/);
+      await act(async () => reads[1]!.reject(new Error("酸橙云暂时不可达")));
+      expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("酸橙云暂时不可达");
+      expect(summary()).not.toMatch(/1 台设备|0 台设备|未编辑/);
+
+      close();
+      await open();
+      expect(reads).toHaveLength(3);
+      await act(async () => reads[2]!.resolve());
+      expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
+      expect(summary()).toContain("1 台设备");
+    } finally {
+      unregister();
+    }
+  });
+
+  it("displays the 酸橙云 profile avatar and nickname in the account controls", async () => {
+    const nickname = "云端昵称";
+    const avatar = "https://example.com/avatar.png";
+    vi.stubGlobal("location", new URL("https://endfield.hsyhhssyy.net/"));
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith("/oauth2/userinfo")) {
+        return Response.json({
+          code: 200, msg: "操作成功", data: { uid: 10001, userName: "orange-user", nickname, avatar },
+        });
+      }
+      if (String(input).endsWith("/oauth2/config/quota")) {
+        return Response.json({ code: 200, data: { usedBytes: 0, limitBytes: 1000, remainingBytes: 1000 } });
+      }
+      return new Response(null, { status: 404 });
+    }));
+    localStorage.setItem(EXPERIMENT_SETTINGS_KEY, JSON.stringify({ values: { "other-experimental-features": true } }));
+    localStorage.setItem(ORANGE_CLOUD_MODE_KEY, "true");
+    localStorage.setItem("v3-yituliu-session", JSON.stringify({
+      id: "fixture-session", uid: "10001", name: "10001", avatar: null, accessToken: "fixture",
+      refreshToken: null, expiresAt: Date.now() + 600_000,
+    }));
+
+    const appHost = createAppTestHost(createWorkspace());
+    await act(async () => {
+      root.render(<LeftToolbar appHost={appHost} />);
+    });
+
+    const accountButton = container.querySelector<HTMLButtonElement>("[data-orange-cloud-account]");
+    const accountAvatar = accountButton?.querySelector("img");
+    expect(accountAvatar?.getAttribute("src")).toBe(avatar);
+    expect(accountButton?.getAttribute("aria-label")).toBe(nickname);
+
+    await act(async () => {
+      accountButton!.click();
+    });
+    const accountCard = document.body.querySelector('[data-orange-cloud-bubble][role="dialog"]');
+    expect(accountCard?.textContent).toContain(nickname);
+
+    act(() => {
+      accountAvatar!.dispatchEvent(new Event("error"));
+    });
+    expect(accountButton?.querySelector("img")).toBeNull();
+    expect(accountButton?.querySelector("svg")).not.toBeNull();
+    expect(accountCard?.textContent).toContain(nickname);
   });
 
   it("reopens the left dock and switches to the clicked panel when the dock is closed", () => {
@@ -2282,7 +2403,32 @@ describe("Left dock panel switching", () => {
       name: "文件导入蓝图",
       parentFolderId: parentFolder?.folderId ?? null,
     });
+    expect(readLastBlueprintFolder(null)).toBe(parentFolder?.folderId);
     expect(container.querySelector('[data-dialog-key="save-blueprint"]')).toBeNull();
+  });
+
+  it("records the chosen location after saving a canvas region as a new blueprint", async () => {
+    const folder = await createBlueprintFolder({ name: "画布另存目录" });
+    const blueprint = createTestBlueprint({ name: "画布另存蓝图" });
+    const appHost = createAppTestHost(createWorkspace());
+
+    await act(async () => {
+      root.render(<SaveBlueprintDialog appHost={appHost} />);
+      appHost.saveBlueprintDialog.openRegion(blueprint);
+      await flushAsyncEffects();
+    });
+    const dialog = container.querySelector('[data-dialog-key="save-blueprint"]');
+    const folderEntry = dialog?.querySelector<HTMLButtonElement>(`[data-save-blueprint-folder-id="${folder?.folderId}"]`);
+    expect(folderEntry).not.toBeNull();
+    await act(async () => { folderEntry!.click(); await flushAsyncEffects(); });
+    expect(readLastBlueprintFolder("没有保存历史")).toBe("没有保存历史");
+
+    const save = dialog?.querySelector<HTMLButtonElement>(".save-blueprint-primary-button");
+    expect(save?.disabled).toBe(false);
+    await act(async () => { save!.click(); await flushAsyncEffects(); });
+    expect(container.querySelector('[data-dialog-key="save-blueprint"]')).toBeNull();
+    expect(readLastBlueprintFolder(null)).toBe(folder?.folderId);
+    expect((await listBlueprintDirectory(folder?.folderId)).blueprints).toHaveLength(1);
   });
 
   it("copies the previewed blueprint to the clipboard as a portable document", async () => {
@@ -2811,6 +2957,7 @@ describe("Left dock panel switching", () => {
     });
 
     await saveBlueprintDocument(blueprint);
+    rememberBlueprintFolder(null);
 
     const workspace = createWorkspace();
     // AI-REMOVED 2026-11-12:
@@ -2955,6 +3102,7 @@ describe("Left dock panel switching", () => {
       description: "从修改窗口保存",
       parentFolderId: targetNestedFolder?.folderId ?? null,
     });
+    expect(readLastBlueprintFolder("没有保存历史")).toBeNull();
     expect(visiblePanel?.querySelector(`[data-blueprint-id="${blueprint.blueprintId}"]`)).toBeNull();
 
     const targetRootFolderButton = visiblePanel?.querySelector(

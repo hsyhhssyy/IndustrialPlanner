@@ -809,8 +809,11 @@ export async function createSyncHost(
   //   });
   // }
   const service:  SyncService = createSyncService({
-    readSettings: () => readNetworkRegistrySettings().enabled
-      ? { ...currentSettings, enabled: false } : currentSettings,
+    readSettings: () => ({
+      ...currentSettings,
+      // 实验开关和提供方先于 IndexedDB 提交生效，旧连接配置不能启动新一轮。
+      enabled: currentSettings.enabled && deriveEnabled(currentSettings, resolveCloudflareTargetKey()),
+    }),
     validateSettings: (settings) => {
       const provider = readActiveSyncProvider();
       if (provider === "yituliu") return readYituliuSession() === null ? "一图流登录已失效" : null;

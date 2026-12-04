@@ -20,7 +20,7 @@ import LucideTrash2 from "~icons/lucide/trash-2";
 import LucideUpload from "~icons/lucide/upload";
 import LucideX from "~icons/lucide/x";
 
-import { useOrangeBusinessAction } from "@/app/shell/shared/orange-cloud-business-panel";
+import { useOrangeBusinessAction, useOrangeBusinessWaiting } from "@/app/shell/shared/orange-cloud-business-panel";
 import { refreshOrangeBusiness } from "@/shared/storage/orange-cloud-business-access";
 import { readOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
 import { cloneModuleBalancingState, saveModuleBalancingState } from "@/app/storage/module-balancing-storage";
@@ -2530,6 +2530,7 @@ function CanvasLibraryDialog({
   t: (key: string) => string;
 }) {
   const runBusiness = useOrangeBusinessAction();
+  const waitingForBusiness = useOrangeBusinessWaiting();
   const movingRequest = useRef(false);
   const [collapsedRootIds, setCollapsedRootIds] = useState<Set<string>>(() => new Set());
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<string>>(() => new Set());
@@ -2685,7 +2686,7 @@ function CanvasLibraryDialog({
   };
 
   return (
-    <OverlayStackLayer layerId="module-balancing:canvas-library" visible>
+    <OverlayStackLayer layerId="module-balancing:canvas-library" visible={!waitingForBusiness}>
       {({ zIndex }) => (
         <div
           className={cm(styles, "module-balancing-editor-backdrop")}

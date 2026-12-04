@@ -966,7 +966,7 @@ const UI: Record<string, string> = {
     "settingsField.game-show-hotkeys": "显示快捷键",
     "settingsField.game-show-hotkeysDescription": "在界面按钮上展示对应的快捷键提示。",
     "settingsField.game-use-blueprint-style-device-images": "使用蓝图外观",
-    "settingsField.game-use-blueprint-style-device-imagesDescription": "使用蓝图外观显示设备，不会提高性能。",
+    "settingsField.game-use-blueprint-style-device-imagesDescription": "使用蓝图外观显示设备。",
     "settingsField.game-play-device-animations": "播放设备动画",
     "settingsField.game-play-device-audio": "播放设备音效",
     "settingsField.game-play-device-audioDescription": "播放设备的建造、拆除、属性和运行音效，优先听取画面中心附近的设备。",

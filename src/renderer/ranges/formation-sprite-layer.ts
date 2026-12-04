@@ -39,6 +39,11 @@ export interface FormationSpriteInstance {
   readonly secondsSinceSettlement: number | null;
 }
 
+interface FormationLayerInsertionPoint {
+  readonly parent: Container;
+  readonly before: Container;
+}
+
 // AI-REMOVED 2026-11-28:
 // Reason: 单一静态纹理无法承载动画分层和等阶标记。
 // Trigger: 接入阵列专用精灵。
@@ -160,7 +165,13 @@ export class FormationSpriteLayer {
   private continuous = false;
   private readonly controller = new AbortController();
 
-  constructor(private readonly resources: RenderResourceScope) {
+  constructor(
+    private readonly resources: RenderResourceScope,
+    private readonly insertionPoints: {
+      readonly background: FormationLayerInsertionPoint;
+      readonly blueprint: FormationLayerInsertionPoint;
+    },
+  ) {
     this.textures = new FormationTextures(resources);
     globalThis.addEventListener?.("online", () => {
       this.retryAfter = 0;
@@ -209,6 +220,12 @@ export class FormationSpriteLayer {
       if (!areGridRectsIntersecting(canvas, ctx.visibleGridRect)) continue;
       const rect = resolveViewportRectFromWorldGridRect({ ...ctx, gridRect: canvas });
       if (!rect) continue;
+      if (retained.size === 0) {
+        const { parent, before } = useBlueprintStyle ? this.insertionPoints.blueprint : this.insertionPoints.background;
+        if (this.container.parent !== parent) {
+          parent.addChildAt(this.container, parent.getChildIndex(before));
+        }
+      }
       let sprite = this.entries.get(instance.key);
       if (!sprite) {
         sprite = new FormationSprite(instance.key);

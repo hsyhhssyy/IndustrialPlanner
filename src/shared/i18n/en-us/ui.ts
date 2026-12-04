@@ -973,7 +973,7 @@ const UI: Record<string, string> = {
     "settingsField.game-show-hotkeys": "Show Hotkeys",
     "settingsField.game-show-hotkeysDescription": "Display shortcut key hints on interface buttons.",
     "settingsField.game-use-blueprint-style-device-images": "Use Blueprint Appearance",
-    "settingsField.game-use-blueprint-style-device-imagesDescription": "Display devices with the blueprint appearance; this does not improve performance.",
+    "settingsField.game-use-blueprint-style-device-imagesDescription": "Display devices with the blueprint appearance.",
     "settingsField.game-play-device-animations": "Play Device Animations",
     "settingsField.game-play-device-audio": "Play Device Sounds",
     "settingsField.game-play-device-audioDescription": "Play construction, removal, properties and operation sounds, prioritizing devices near the center of the view.",

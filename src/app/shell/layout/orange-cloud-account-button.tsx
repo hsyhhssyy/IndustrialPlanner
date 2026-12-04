@@ -18,12 +18,20 @@ function bytes(value: number): string {
   return Number((value / (1024 * 1024)).toFixed(2)) + " MiB";
 }
 
+function AccountAvatar({ avatar }: { avatar: string | null }) {
+  const [failed, setFailed] = useState(false);
+  return <span className={styles.avatar}>
+    {avatar && !failed
+      ? <img src={avatar} referrerPolicy="no-referrer" alt="" onError={() => setFailed(true)} />
+      : <CircleUserRound aria-hidden="true" />}
+  </span>;
+}
+
 export function OrangeCloudAccountButton({ appHost }: { appHost: AppHost }) {
   const t = appHost.actions.translate;
   const account = useSyncExternalStore(subscribeToOrangeCloudAccount, readOrangeCloudAccount);
   const { quota, quotaStatus, notices, expiredDialog } = useSyncExternalStore(subscribeToOrangeCloudDisplay, readOrangeCloudDisplay);
   const [openedFor, setOpenedFor] = useState<string | null>(null);
-  const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const [busy, setBusy] = useState<"login" | "sync" | "logout" | null>(null);
   const [position, setPosition] = useState({ left: 8, bottom: 8 });
   const button = useRef<HTMLButtonElement>(null);
@@ -112,16 +120,13 @@ export function OrangeCloudAccountButton({ appHost }: { appHost: AppHost }) {
       aria-haspopup={account.sessionId ? "dialog" : undefined} disabled={busy === "login" && !account.sessionId}
       className={cm(rail, open ? "rail-button rail-button-utility is-active" : "rail-button rail-button-utility")}
       onClick={openAccount}>
-      <span className={styles.avatar}>
-        {account.avatar && failedAvatar !== account.avatar
-          ? <img src={account.avatar} referrerPolicy="no-referrer" alt="" onError={() => setFailedAvatar(account.avatar)} />
-          : <CircleUserRound aria-hidden="true" />}
-      </span>
+      <AccountAvatar key={JSON.stringify([account.sessionId, account.avatar])} avatar={account.avatar} />
       <span className={cm(rail, "rail-button-label")}>{t(account.sessionId ? "orangeCloud.accountShort" : "orangeCloud.login")}</span>
     </button>
     {showBubble && createPortal(<div id={id} ref={panel} data-orange-cloud-bubble role={open ? "dialog" : undefined} tabIndex={-1}
       aria-label={open ? t("orangeCloud.account") : undefined} style={position} className={styles.popover}>
       {open && <>
+        <strong className={styles.accountName}>{account.name}</strong>
         <div className={styles.heading}>
           <strong>{t("yituliu.quota")}</strong>
           {quota && <span>{Number(percent.toFixed(2))}%</span>}

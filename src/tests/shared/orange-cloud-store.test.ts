@@ -1,12 +1,26 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OrangeCloudConflictError, orangeCloudAssetKey, registerOrangeCloudFinalizer,
-  type OrangeCloudCollection, type OrangeCloudView, type OrangeCloudWrite } from '@/shared/storage/orange-cloud-data';
+import { BLUEPRINT_SCHEMA_VERSION, createBlueprintDocument } from '@/domain/document/blueprint-document';
+import { listBlueprintDirectory as listLocalBlueprintDirectory, saveBlueprintDocument } from '@/shared/storage/blueprint-storage';
+import { ORANGE_BLUEPRINT_ROOT, listBlueprintDirectory, openBlueprintRecord, saveLibraryBlueprint,
+  type BlueprintSaveAttempt } from '@/shared/storage/orange-cloud-blueprints';
+import { OrangeCloudConflictError, bindOrangeCloudData, orangeCloudAssetKey, registerOrangeCloudFinalizer,
+  type OrangeCloudAsset, type OrangeCloudCollection, type OrangeCloudView, type OrangeCloudWrite } from '@/shared/storage/orange-cloud-data';
 import { YituliuApiError } from '@/shared/storage/yituliu-session';
 import { createStableJsonHash } from '@/shared/storage/hash-utils';
 import { compressSnapshot } from '@/sync/clients/yituliu/codec';
 import type { OrangeCloudJournal, OrangeCloudJournalEntry } from '@/sync/clients/yituliu/orange-cloud-journal';
 import { OrangeCloudStore } from '@/sync/clients/yituliu/orange-cloud-store';
+import { createFakeIndexedDbFactory } from './fake-indexed-db';
+
+vi.mock('@/shared/storage/orange-cloud-account', () => ({
+  readOrangeCloudAccount: () => ({ modeEnabled: true, canSync: true, accountKey: 'a', sessionId: 'a:1' }),
+}));
+
+function blueprint(blueprintId: string, name: string, parentFolderId: string | null = null) {
+  return { ...createBlueprintDocument({ blueprintId, name, baseId: 'base', initialGridPoint: { x: 0, y: 0 },
+    entities: {}, entityOrder: [], slotLinks: [] }), kind: 'blueprint' as const, parentFolderId };
+}
 
 function journal(): OrangeCloudJournal {
   const rows = new Map<string, OrangeCloudJournalEntry>();
@@ -66,7 +80,10 @@ function write(id: string, assetId: string, value: unknown, expectedRevision: nu
 }
 
 const stores: OrangeCloudStore[] = [];
-afterEach(() => { for (const store of stores.splice(0)) store.dispose(); });
+afterEach(() => {
+  for (const store of stores.splice(0)) store.dispose();
+  vi.unstubAllGlobals();
+});
 
 function device(cloud = server(), local = journal()) {
   let scope = { accountKey: 'a', sessionId: 'a:1' };
@@ -109,6 +126,47 @@ describe('酸橙云远端记录和待写草稿', () => {
     expect((await store.read()).assets[key]!.value).toEqual({ name: '旧蓝图' });
     await store.write(write('edit', assetId, { name: '已保存' }, 3));
     expect(cloud.events).toEqual(['list', 'list', 'list', 'save-if-match']);
+  });
+
+  it('旧版压缩快照在其他业务先同步后仍能重建云目录，墓碑与同 ID 普通副本保持隔离', async () => {
+    vi.stubGlobal('indexedDB', createFakeIndexedDbFactory());
+    const { store, cloud } = device();
+    const unbind = bindOrangeCloudData(store);
+    const root = blueprint('root-blueprint', '云端根蓝图');
+    const nested = blueprint('same', '同名蓝图', 'inner');
+    const removed = blueprint('removed', '已删除蓝图', 'inner');
+    const folder = (folderId: string, parentFolderId: string | null, name: string) => ({
+      kind: 'folder', schemaVersion: BLUEPRINT_SCHEMA_VERSION, folderId, parentFolderId, name,
+      updatedAt: root.updatedAt, createdAt: root.createdAt,
+    });
+    const legacyEntries: Array<Omit<OrangeCloudAsset, 'contentHash' | 'revision'> & { committedAt: string }> = [
+      { collection: 'blueprints', assetId: root.blueprintId, value: root, deletedAt: null, committedAt: root.updatedAt },
+      { collection: 'blueprint-folders', assetId: 'outer', value: folder('outer', null, '外层'), deletedAt: null, committedAt: root.updatedAt },
+      { collection: 'blueprint-folders', assetId: 'inner', value: folder('inner', 'outer', '内层'), deletedAt: null, committedAt: root.updatedAt },
+      { collection: 'blueprints', assetId: nested.blueprintId, value: nested, deletedAt: null, committedAt: root.updatedAt },
+      { collection: 'blueprints', assetId: removed.blueprintId, value: removed, deletedAt: root.updatedAt, committedAt: root.updatedAt },
+    ];
+    try {
+      const assets = Object.fromEntries(legacyEntries.map(entry => [orangeCloudAssetKey(entry.collection, entry.assetId), {
+        ...entry, revision: 3, contentHash: createStableJsonHash(entry.value),
+      }]));
+      cloud.rows.set('a', { id: 1, hash: 'c'.repeat(64), config: await compressSnapshot({ format: 1, revision: 3, assets }) });
+      const ordinary = await saveBlueprintDocument(blueprint('same', '同名蓝图'));
+      const unrelated = await saveBlueprintDocument(blueprint('ordinary', '本机私有蓝图'));
+      const synced = await store.write(write('base-sync', 'base-doc', '基地数据', null, 'world-documents'));
+      expect(synced.assets).toMatchObject(assets);
+      expect(synced.assets[orangeCloudAssetKey('blueprints', 'ordinary')]).toBeUndefined();
+
+      const cloudRoot = await listBlueprintDirectory(ORANGE_BLUEPRINT_ROOT);
+      expect(cloudRoot.blueprints.map(record => record.name)).toEqual([root.name]);
+      expect(cloudRoot.folders.map(entry => entry.name)).toEqual(['外层']);
+      const outer = await listBlueprintDirectory(cloudRoot.folders[0]!.folderId);
+      expect(outer.folders.map(entry => entry.name)).toEqual(['内层']);
+      const inner = await listBlueprintDirectory(outer.folders[0]!.folderId);
+      expect(inner.blueprints.map(entry => entry.blueprintId)).toEqual([nested.blueprintId]);
+      expect((await openBlueprintRecord(inner.blueprints[0]!)).parentFolderId).toBe(inner.parentFolderId);
+      expect((await listLocalBlueprintDirectory()).blueprints).toEqual(expect.arrayContaining([ordinary, unrelated]));
+    } finally { unbind(); }
   });
 
   it('另一台设备抢先修改无关条目时 CAS 重试，目标已变则保留远端并报冲突', async () => {
@@ -230,6 +288,54 @@ describe('酸橙云远端记录和待写草稿', () => {
     expect(await store.pending()).toEqual([]);
   });
 
+  it('超限蓝图重试在途时改存普通目录，保留他端后续版本并且无关待写仍可提交', async () => {
+    vi.stubGlobal('indexedDB', createFakeIndexedDbFactory());
+    const local = device();
+    const remote = device(local.cloud);
+    const unbind = bindOrangeCloudData(local.store);
+    const attempt: BlueprintSaveAttempt = { id: 'fallback' };
+    const document = blueprint('draft', '本机新建蓝图');
+    const updatedRemotely = blueprint(attempt.id, '他端更新');
+    const unrelated = write('another', 'other', '无关待写', null, 'world-documents');
+    const accepted = gate();
+    const release = gate();
+    try {
+      local.cloud.controls.exceeded = true;
+      await expect(saveLibraryBlueprint(document, ORANGE_BLUEPRINT_ROOT, null, attempt)).rejects.toMatchObject({ code: 10004 });
+      expect(local.store.status().phase).toBe('error');
+      await expect(local.store.write(unrelated)).rejects.toMatchObject({ code: 10004 });
+      local.cloud.controls.exceeded = false;
+      local.cloud.controls.afterPost = async () => {
+        accepted.open();
+        await release.wait;
+      };
+      const retry = local.store.retry();
+      const fallback = (async () => {
+        await accepted.wait;
+        const save = saveLibraryBlueprint(document, null, null, attempt);
+        const conflict = expect(save).rejects.toBeInstanceOf(OrangeCloudConflictError);
+        try {
+          expect((await listLocalBlueprintDirectory()).blueprints).toEqual([]);
+          const key = orangeCloudAssetKey('blueprints', attempt.id);
+          const created = (await remote.store.read()).assets[key]!;
+          await remote.store.write(write('from-another-device', attempt.id, updatedRemotely, created.revision));
+        } finally { release.open(); }
+        await conflict;
+      })();
+      await Promise.all([retry, fallback]);
+      expect(local.error).toHaveBeenCalledWith(expect.stringContaining('请处理冲突后再保存'));
+      expect(local.store.status()).toEqual({ phase: 'error', error: expect.stringContaining('请处理冲突后再保存') });
+      expect((await local.store.pending()).map(op => op.id)).toEqual([attempt.id]);
+      expect((await listLocalBlueprintDirectory()).blueprints.map(record => record.name)).toEqual([document.name]);
+      const confirmed = await remote.store.read();
+      expect(confirmed.assets[orangeCloudAssetKey('blueprints', attempt.id)]).toMatchObject({ value: updatedRemotely, deletedAt: null });
+      expect(confirmed.assets[orangeCloudAssetKey('world-documents', 'other')]?.value).toBe('无关待写');
+    } finally {
+      release.open();
+      unbind();
+    }
+  });
+
   it('早先回执未知时，后来一次超限不能证明从未落库，改存后封住迟到的旧请求', async () => {
     const { cloud, store, local } = device();
     const op = write('ambiguous', 'bp', '内容');
@@ -287,22 +393,28 @@ describe('酸橙云远端记录和待写草稿', () => {
     } finally { unregister(); }
   });
 
-  it('画布上传在途时仍接收下一稿，旧回执不会清除新稿', async () => {
+  it.each(['world-documents', 'module-canvases'] as const)('%s 上传在途时仍接收下一稿，旧回执和拒绝均不清除新稿', async collection => {
     const { store, cloud } = device();
     const accepted = gate();
     const release = gate();
     cloud.controls.afterPost = async () => { accepted.open(); await release.wait; };
-    store.queueCanvas(write('first', 'doc', '第一稿', null, 'world-documents'));
+    store.queueCanvas(write('first', 'doc', '第一稿', null, collection));
     const inFlight = store.retry();
     try {
       await accepted.wait;
-      store.queueCanvas(write('latest', 'doc', '第二稿', null, 'world-documents'));
+      store.queueCanvas(write('latest', 'doc', '第二稿', null, collection));
       expect((await store.pending()).map(op => op.id)).toEqual(['latest']);
     } finally { release.open(); }
     await inFlight;
     expect((await store.pending()).map(op => op.id)).toEqual(['latest']);
+    cloud.controls.exceeded = true;
+    await expect(store.retry()).rejects.toMatchObject({ code: 10004 });
+    expect(store.status().phase).toBe('error');
+    expect((await store.pending())[0]?.changes[0]?.value).toBe('第二稿');
+    expect((await store.read()).assets[orangeCloudAssetKey(collection, 'doc')]?.value).toBe('第一稿');
+    cloud.controls.exceeded = false;
     await store.retry();
-    expect((await store.read()).assets[orangeCloudAssetKey('world-documents', 'doc')]?.value).toBe('第二稿');
+    expect((await store.read()).assets[orangeCloudAssetKey(collection, 'doc')]?.value).toBe('第二稿');
     expect(await store.pending()).toEqual([]);
   });
 });
