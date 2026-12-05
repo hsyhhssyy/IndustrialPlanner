@@ -183,7 +183,7 @@ for (const profile of profiles) {
           const h = window.__industrialPlannerAppHost;
           const { createSimulationHost } = await import('/src/simulation/simulation-host.ts');
           h.workspace.simulation.dispose();
-          createSimulationHost(h.workspace, { engineKind: 'dense-v2', blueprintFactorioDenseTickRate: 2 });
+          createSimulationHost(h.workspace, { engineKind: 'factorio-dense', blueprintFactorioDenseTickRate: 2 });
           const p = h.workspace.blueprintPlanner;
           const configured = { ...input, options: { ...input.options, evaluationsPerRound: 100_000_000, concurrency: 1 } };
           const active = await p.actions.importTask(p.queries.exportDraft({ ...configured, plan: { ...input.plan, name: '运行任务' } }));

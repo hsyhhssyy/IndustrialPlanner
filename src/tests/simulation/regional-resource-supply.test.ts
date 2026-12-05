@@ -1,11 +1,19 @@
 import { loadBlueprintFromFile } from "./blueprint-test-helpers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import type { AppContract } from "@/domain/app/app-contract";
+import type { WorkspaceContract } from "@/domain/document/workspace-contract";
+import { createWorldDocument } from "@/domain/document/world-document";
 import { createRegistryContract } from "@/registry";
+import { createSnapshotStore } from "@/shared/snapshot/snapshot-store";
 import { buildRegionalWarehouseOutletTable } from "@/simulation/regional/warehouse-outlet-table";
+import { createSimulationHost, type SimulationEngineKind } from "@/simulation/simulation-host";
 import { compileSimulationTopology } from "@/simulation/topology/compiler";
-import type { RegionalResourceSupplySetting } from "@/simulation/contracts/types";
-import { runBlueprintSimulation } from "./blueprint-runner";
+import type {
+  CompiledSimulationTopology,
+  RegionalResourceSupplySetting,
+} from "@/simulation/contracts/types";
+import { createHeadlessWorkspace, runBlueprintSimulation } from "./blueprint-runner";
 // AI-REMOVED 2026-09-14:
 // Reason: 场景构造已批量固化为带版本的蓝图文件。
 // Trigger: 用户要求测试通过蓝图文件装载场景，保留版本便于后续迁移。
@@ -169,6 +177,158 @@ describe("地区资源供给", () => {
         infinite: false,
       });
     });
+
+    it.each([
+      {
+        label: "未传 getRegionalResourceSettings 时保留蓝图自然资源 ignoreStock: true 并支持基地切换",
+        getRegionalResourceSettings: undefined,
+        expectedIgnoreStock: true,
+        expectedBeltCount: 1,
+      },
+      {
+        label: "显式传入空地区资源表 [] 时仍将自然资源 ignoreStock 覆写为 false",
+        getRegionalResourceSettings: () => [] as readonly RegionalResourceSupplySetting[],
+        expectedIgnoreStock: false,
+        expectedBeltCount: 0,
+      },
+    ])("$label", async ({ getRegionalResourceSettings, expectedIgnoreStock, expectedBeltCount }) => {
+      const { host, currentBaseId, nextBaseId, switchBase } = createRegionalPolicyFixture({
+        engineKind,
+        ...(getRegionalResourceSettings === undefined
+          ? {}
+          : { getRegionalResourceSettings }),
+      });
+      try {
+        await host.actions.start();
+        host.actions.pause();
+
+        expect(readUnloaderCompiledIgnoreStock(host.topology.getSnapshot())).toBe(expectedIgnoreStock);
+        expect(host.queries.getDeviceRuntimeStatus("unloader")?.slotItems).toContainEqual(
+          expect.objectContaining({
+            storageGroupId: "unloader_buffer",
+            slotId: "slot_1",
+            ignoreStock: expectedIgnoreStock,
+          }),
+        );
+        expect(host.queries.getWarehouseStats()?.items["item_liquid_water"]?.infinite).toBe(true);
+
+        expect((await host.internalActions.syncToTick(1)).status).toBe("ready");
+        if (expectedBeltCount > 0) {
+          expect(host.queries.getDeviceRuntimeStatus("belt")?.slotItems).toContainEqual(
+            expect.objectContaining({
+              itemType: "item_originium_ore",
+              count: expectedBeltCount,
+            }),
+          );
+        } else {
+          expect(
+            host.queries.getDeviceRuntimeStatus("belt")?.slotItems.every(
+              (slot) => slot.itemType === null && slot.count === 0,
+            ),
+          ).toBe(true);
+        }
+
+        switchBase(nextBaseId);
+        await vi.waitFor(() => {
+          expect(host.topology.getSnapshot()?.ordering.deviceOrder).toContain(
+            `device:warehouse:${nextBaseId}`,
+          );
+        });
+
+        switchBase(currentBaseId);
+        await vi.waitFor(() => {
+          expect(host.topology.getSnapshot()?.ordering.deviceOrder).toContain(
+            `device:warehouse:${currentBaseId}`,
+          );
+        });
+
+        expect(readUnloaderCompiledIgnoreStock(host.topology.getSnapshot())).toBe(expectedIgnoreStock);
+        expect(host.queries.getDeviceRuntimeStatus("unloader")?.slotItems).toContainEqual(
+          expect.objectContaining({
+            storageGroupId: "unloader_buffer",
+            slotId: "slot_1",
+            ignoreStock: expectedIgnoreStock,
+          }),
+        );
+      } finally {
+        host.dispose();
+      }
+    });
   });
 
 });
+
+function createRegionalPolicyFixture(options: {
+  readonly engineKind: SimulationEngineKind;
+  readonly getRegionalResourceSettings?: (regionTag: string) => readonly RegionalResourceSupplySetting[];
+}) {
+  const registry = createRegistryContract();
+  const currentBaseId = "wuling_protocol_core";
+  const nextBaseId = registry.baseDefinitions.find(
+    (definition) => definition.tag === "武陵" && definition.id !== currentBaseId,
+  )!.id;
+  const blueprint = loadBlueprintFromFile(
+    "src/tests/fixtures/blueprints/simulation/regional-resource-supply/scene-02-regional-resource-policy-precedence-234650c4.schema7.json",
+  );
+  const documentsByBaseId = Object.fromEntries(
+    registry.baseDefinitions
+      .filter((definition) => definition.tag === "武陵")
+      .map((definition) => {
+        const document = definition.id === currentBaseId
+          ? createWorldDocumentFromBlueprint(blueprint)
+          : createWorldDocument({ baseId: definition.id });
+        document.baseId = definition.id;
+        document.documentKey = `regional-resource-policy-${definition.id}`;
+        return [definition.id, document];
+      }),
+  );
+  const documentStore = createSnapshotStore(documentsByBaseId[currentBaseId]!);
+  const baseWorkspace = createHeadlessWorkspace(documentsByBaseId[currentBaseId]!, registry);
+  const workspace: WorkspaceContract = {
+    ...baseWorkspace,
+    app: {
+      state: { settings: { regionalMultiBaseEnabled: true } },
+      queries: {},
+      actions: {},
+    } as unknown as AppContract,
+    editor: {
+      ...baseWorkspace.editor!,
+      document: documentStore,
+      queries: {
+        readLatestBaseDocuments: async (baseIds: readonly string[]) =>
+          baseIds.map((baseId) => documentsByBaseId[baseId]!),
+      } as unknown as NonNullable<WorkspaceContract["editor"]>["queries"],
+    },
+  };
+  const host = createSimulationHost(workspace, {
+    engineKind: options.engineKind,
+    workerMode: "runtime",
+    ...(options.getRegionalResourceSettings === undefined
+      ? {}
+      : { getRegionalResourceSettings: options.getRegionalResourceSettings }),
+  });
+  return {
+    host,
+    currentBaseId,
+    nextBaseId,
+    switchBase: (baseId: string) => {
+      documentStore.setSnapshot(documentsByBaseId[baseId]!);
+    },
+  };
+}
+
+function readUnloaderCompiledIgnoreStock(
+  topology: CompiledSimulationTopology | null,
+): boolean | undefined {
+  const unloader = topology?.devices["device:unloader"];
+  if (unloader === undefined) return undefined;
+  for (const nodeId of unloader.nodeIds) {
+    for (const slotId of topology?.nodes[nodeId]?.slotIds ?? []) {
+      const slot = topology?.slots[slotId];
+      if (slot?.sourceStorageSlotGroupId === "unloader_buffer") {
+        return slot.ignoreStock;
+      }
+    }
+  }
+  return undefined;
+}

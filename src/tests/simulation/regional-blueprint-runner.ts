@@ -103,7 +103,9 @@ export async function runRegionalBlueprintSimulation(
   }, {
     engineKind,
     workerMode: "runtime",
-    getRegionalResourceSettings: () => scenario.regionalResources ?? [],
+    ...(scenario.regionalResources === undefined
+      ? {}
+      : { getRegionalResourceSettings: () => scenario.regionalResources! }),
   });
   const deadline = startedAt + scenario.timeoutMs;
   const timeoutMessage = `Regional blueprint scenario ${scenario.name} did not reach ${scenario.untilSeconds}s within ${scenario.timeoutMs}ms.`;

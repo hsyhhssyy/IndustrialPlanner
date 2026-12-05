@@ -70,7 +70,9 @@ for (const profile of SCREEN_PROFILES) {
           });
           const seek = second => page.evaluate(async second => {
             const simulation = window.__industrialPlannerAppHost.workspace.simulation;
-            const result = await simulation.internalActions.syncToTick(second * simulation.topology.getSnapshot().standardTickRate + 1);
+            const runtimeStatus = simulation.queries.getDocumentRuntimeStatus();
+            if (!runtimeStatus) throw Error('Simulation document runtime status is unavailable');
+            const result = await simulation.internalActions.syncToTick(second * runtimeStatus.standardTickRate + 1);
             if (result.status !== 'ready') throw Error(JSON.stringify(result));
             return simulation.queries.getDeviceRuntimeStatus('A').deviceState;
           }, second);

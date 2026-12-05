@@ -185,7 +185,7 @@ interface FactorioDenseActiveTopologySource {
   readonly executionExcludedIssues: readonly UnknownWorldEntityDefinitionIssue[];
   readonly presentationDocument: WorldDocument | null;
   readonly presentationExcludedIssues: readonly UnknownWorldEntityDefinitionIssue[];
-  readonly regionalResources: readonly RegionalResourceSupplySetting[];
+  readonly regionalResources?: readonly RegionalResourceSupplySetting[];
   readonly operatingStatusDeviceIds: readonly string[];
   readonly presentationIdentity: FactorioDensePresentationIdentity;
   readonly executionDictionary: FactorioDenseTopologyDictionary;
@@ -848,12 +848,7 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
       const currentBase = registry.baseDefinitions.find(
         (definition) => definition.id === presentationDocument.baseId,
       );
-      const regionalResources = currentBase === undefined
-        || this.options.getRegionalResourceSettings === undefined
-        ? undefined
-        : normalizeRegionalResources(
-            this.options.getRegionalResourceSettings(currentBase.tag),
-          );
+      const regionalResources = this.resolveRegionalResources(currentBase?.tag);
       const standardTickRate = this.topologyStore.getSnapshot()?.standardTickRate
         ?? this.options.initialFactorioDenseTickRate
         ?? FACTORIO_DENSE_STANDARD_TICK_RATE_PER_SECOND;
@@ -984,7 +979,7 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
         executionExcludedIssues: [...admission.excludedIssues],
         presentationDocument: cloneWorldDocument(presentationDocument),
         presentationExcludedIssues: [...admission.excludedIssues],
-        regionalResources: regionalResources === undefined ? [] : [...regionalResources],
+        ...(regionalResources === undefined ? {} : { regionalResources: [...regionalResources] }),
         operatingStatusDeviceIds: [],
         presentationIdentity,
         executionDictionary: response.layout.dictionary,
@@ -1287,9 +1282,7 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
           useCurrentEditorPlacementState: definition.id === sourceDocument.baseId,
         })
       );
-      const regionalResources = normalizeRegionalResources(
-        this.options.getRegionalResourceSettings?.(currentBase.tag) ?? [],
-      );
+      const regionalResources = this.resolveRegionalResources(currentBase.tag);
       const standardTickRate = this.topologyStore.getSnapshot()?.standardTickRate
         ?? this.options.initialFactorioDenseTickRate
         ?? FACTORIO_DENSE_STANDARD_TICK_RATE_PER_SECOND;
@@ -1307,7 +1300,7 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
             ),
             simulationMode: SIMULATION_MODE.regionalMultiBase,
             activeActivityIds: this.options.getActiveActivityIds?.() ?? [],
-            regionalResources,
+            ...(regionalResources === undefined ? {} : { regionalResources }),
             standardTickRate,
           }),
           admission.excludedIssues,
@@ -1420,7 +1413,7 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
         poweredEntityIds: computePoweredEntityIds(regionalDocument, this.workspace.registry),
         simulationMode: SIMULATION_MODE.regionalMultiBase,
         activeActivityIds: this.options.getActiveActivityIds?.() ?? [],
-        regionalResources,
+        ...(regionalResources === undefined ? {} : { regionalResources }),
         standardTickRate,
       });
       const regionalCompileError = regionalTopology.diagnostics.find(
@@ -1518,7 +1511,7 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
           currentAdmission?.document ?? sourceDocument,
         ),
         presentationExcludedIssues: [...(currentAdmission?.excludedIssues ?? [])],
-        regionalResources: [...regionalResources],
+        ...(regionalResources === undefined ? {} : { regionalResources: [...regionalResources] }),
         operatingStatusDeviceIds: [...operatingStatusDeviceIds],
         presentationIdentity,
         executionDictionary: initialized.response.layout.dictionary,
@@ -1622,7 +1615,9 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
         ),
         simulationMode: SIMULATION_MODE.regionalMultiBase,
         activeActivityIds: this.options.getActiveActivityIds?.() ?? [],
-        regionalResources: source.regionalResources,
+        ...(source.regionalResources === undefined
+          ? {}
+          : { regionalResources: source.regionalResources }),
         standardTickRate: executionTopology.standardTickRate,
       }),
       admission.excludedIssues,
@@ -2441,6 +2436,18 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
         maxBufferSize: 900,
       };
     });
+  }
+
+  /** 未配置地区资源读取器或基地缺少地区归属时返回 undefined，以保留文档槽位原有的 ignoreStock。 */
+  private resolveRegionalResources(
+    regionTag: string | undefined,
+  ): RegionalResourceSupplySetting[] | undefined {
+    if (regionTag === undefined || this.options.getRegionalResourceSettings === undefined) {
+      return undefined;
+    }
+    return normalizeRegionalResources(
+      this.options.getRegionalResourceSettings(regionTag),
+    );
   }
 }
 

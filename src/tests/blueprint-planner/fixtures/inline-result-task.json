@@ -1,9 +1,9 @@
 {
   "fixtureVersion": 1,
-  "provenance": "2026-10-29：真实浏览器以单 Worker 运行一万次规划、验收并保存蓝图后导出。2026-11-22：经正式任务恢复路径与 dense-v2 重新验收，使用当前算法的检查点，保留规划历史，用于内嵌预览的三屏布局和原生触控回归。",
+  "provenance": "2026-10-29：真实浏览器以单 Worker 运行一万次规划、验收并保存蓝图后导出。2026-11-22：经正式任务恢复路径与 dense-v2 重新验收，使用当前算法的检查点，保留规划历史，用于内嵌预览的三屏布局和原生触控回归。2026-12-05：同步引擎标识为 factorio-dense 与当前算法版本 hierarchical-module-routing-44-reactor-placement-matching，避免导入触发数据迁移与页面重载。",
   "file": {
     "formatVersion": 1,
-    "algorithmVersion": "hierarchical-module-routing-38-reactor-routing",
+    "algorithmVersion": "hierarchical-module-routing-44-reactor-placement-matching",
     "taskId": "4f7223da-0dce-4e00-8980-9b0930792557",
     "request": {
       "plan": {
@@ -420,7 +420,7 @@
               "updatedAt": "2026-10-29T11:45:38.308Z"
             },
             "engine": {
-              "kind": "dense-v2",
+              "kind": "factorio-dense",
               "ticksPerSecond": 2
             },
             "scene": {
@@ -3910,7 +3910,7 @@
             ]
           },
           "status": "completed",
-          "engineKind": "dense-v2",
+          "engineKind": "factorio-dense",
           "simulationSeconds": 300,
           "observationSeconds": 120,
           "elapsedMs": 85.91487899999993,
@@ -4392,7 +4392,7 @@
       "legacyHistoryLength": 3,
       "failureSummary": {
         "schemaVersion": 1,
-        "algorithmVersion": "hierarchical-module-routing-38-reactor-routing",
+        "algorithmVersion": "hierarchical-module-routing-44-reactor-placement-matching",
         "startedAt": {
           "attempt": 9,
           "evaluations": 10000
