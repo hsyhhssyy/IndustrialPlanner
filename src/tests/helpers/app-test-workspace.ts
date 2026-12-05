@@ -12,6 +12,26 @@ import { resolveBaseOuterBounds } from "@/shared/geometry/base-areas";
 
 const views = new WeakMap<WorkspaceContract, EditorViewContract>();
 
+// AI-REMOVED 2026-12-06:
+// Reason: 测试 helper 的 mode 转发仅用于上一轮错误地把普通单基地场景强制改成 embed。
+// Trigger: 用户更正多基地仍有默认关闭的显式基地开关。
+// Evidence: 普通 workbench 的 RegionalSettingsAsset 默认 multiBaseEnabled=false，适合单基地回归。
+// Replacement: 需要 embed 的 AppHost 用例直接调用 createAppTestHost(workspace, { mode: "embed" })。
+// Risk: Low
+// Human Review: Required
+// Original code:
+// export function createAppTestWorkspace(
+//   registry = createRegistryContract(),
+//   options: { mode?: "workbench" | "embed" } = {},
+// ) {
+//   const workspace: WorkspaceContract = {
+//     state: createWorkspaceState(), registry,
+//     app: null, editor: null, render: null, simulation: null,
+//     sync: null, audio: null, blueprintPlanner: null,
+//   };
+//   const app = createAppTestHost(workspace, options);
+//   return { workspace, app };
+// }
 /** 组合真实主机；未参与用例的模块保持未装配，不构造假的业务接口。 */
 export function createAppTestWorkspace(registry = createRegistryContract()) {
   const workspace: WorkspaceContract = {

@@ -3697,6 +3697,16 @@ describe("WorkbenchApp", () => {
 
   it("keeps timeline height fixed in floating and bottom dock modes", async () => {
     const workspace = await createPlacementWorkspace();
+    // AI-REMOVED 2026-12-06:
+    // Reason: embed mode 是上一轮在“Dense 地图多基地恒开”误解下引入的测试绕行。
+    // Trigger: 用户更正多基地开关仍保留且默认关闭。
+    // Evidence: RegionalSettingsAsset 默认 multiBaseEnabled=false，普通工作台时间轴可用。
+    // Replacement: 下方使用默认 workbench AppHost。
+    // Risk: Low
+    // Human Review: Required
+    // Original code:
+    // const appHost = createAppTestHost(workspace, { mode: "embed" });
+    // AI-CORRECTION 2026-12-06: 多基地选择默认关闭，时间轴尺寸测试恢复普通 workbench AppHost。
     const appHost = createAppTestHost(workspace);
     const simulation = createSimulationHost(workspace, { workerMode: "runtime" });
     simulations.add(simulation);

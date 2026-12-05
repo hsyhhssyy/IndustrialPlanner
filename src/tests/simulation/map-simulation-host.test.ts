@@ -1,6 +1,4 @@
-import { runInAction } from "mobx";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { regionalSimulationUiState } from "@/app/state/regional-simulation-ui-state";
 import type { WorldDocument } from "@/domain/document/world-document";
 import { SIMULATION_MODE } from "@/domain/shared/simulation-mode";
 import { writeWorldDocument } from "@/editor/document-storage";
@@ -32,8 +30,14 @@ function scene(baseId: string, entityId: string): WorldDocument {
   };
 }
 
-function workspaceFor(initial?: WorldDocument, registry = createRegistryContract(), options: CreateSimulationHostOptions = {}) {
+function workspaceFor(
+  initial?: WorldDocument,
+  registry = createRegistryContract(),
+  options: CreateSimulationHostOptions = {},
+  multiBaseEnabled = false,
+) {
   const { workspace, app } = createAppTestWorkspace(registry);
+  if (multiBaseEnabled) app.regionalSettings.setMultiBaseEnabled(true);
   const editor = createEditorTestHost(workspace, { initialDocument: initial });
   const host = createSimulationHost(workspace, { workerMode: "runtime", ...options });
   return { workspace, app, editor, host, dispose: () => { host.dispose(); editor.dispose(); app.dispose(); } };
@@ -49,7 +53,6 @@ function deferred() {
 describe("按地图绑定仿真会话", () => {
   beforeEach(() => { vi.stubGlobal("indexedDB", createFakeIndexedDbFactory()); });
   afterEach(() => {
-    runInAction(() => { regionalSimulationUiState.reset(); });
     localStorage.clear();
     vi.unstubAllGlobals();
   });
@@ -151,12 +154,9 @@ describe("按地图绑定仿真会话", () => {
   it("同地区切换基地视图后继续推进区域会话", async () => {
     const otherBase = "wuling_agricultural_land";
     await writeWorldDocument(scene(otherBase, "viewed-belt"));
-    const { app, editor, host, dispose } = workspaceFor(scene(wuling, "initial-belt"));
+    const { editor, host, dispose } = workspaceFor(scene(wuling, "initial-belt"), undefined, {}, true);
     try {
-      await app.regionalSettings.hydrate();
       await editor.internalDocuments.ready();
-      runInAction(() => { regionalSimulationUiState.experimentalEnabled = true; });
-      app.regionalSettings.setMultiBaseEnabled(true);
       await host.actions.start();
       expect(host.state.simulationMode).toBe(SIMULATION_MODE.regionalMultiBase);
       await host.actions.advancePlaybackByDeltaMs(1_000);
@@ -176,6 +176,20 @@ describe("按地图绑定仿真会话", () => {
       try { await editor.internalDocuments.flush(); } finally { dispose(); }
     }
   });
+
+  // AI-REMOVED 2026-12-05:
+  // Reason: 同地区多基地仿真不再由实验开关与持久化用户设置开启。
+  // Trigger: 用户要求支持地图上的多基地功能恒开启并移除选项。
+  // Evidence: AppHost 当前地区资格由地图引擎路由直接派生。
+  // Replacement: 同地区切换用例直接使用支持地图验证会话复用。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // runInAction(() => { regionalSimulationUiState.experimentalEnabled = true; });
+  // app.regionalSettings.setMultiBaseEnabled(true);
+
+  // AI-CORRECTION 2026-12-06: 地区开关的持久化能力已由用户确认保留。上方测试通过 workspaceFor 的真实 setter 在 Editor 首次发布前显式选中多基地；实验开关不参与。
 
   it("草稿箱使用 Factorio，未配置地区保留可重新打开的编辑并禁用仿真", async () => {
     const registry = createRegistryContract();

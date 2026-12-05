@@ -13,7 +13,9 @@ const IMPORT_KEY = "pending-local-data-import";
 // 同源部署可以承载其他应用。只读写本软件实际使用的持久设置，代际由本机重新建立。
 const LOCAL_KEYS = new Set([
   "v3-app-settings", "v3-app-shortcuts", "v3-backend-api-address-override", "v3-cloudflare-oauth-session",
-  "v3-editor-persist-state", "v3-experimental-regional-multi-base", "v3-network-registry-settings",
+  "v3-editor-persist-state", "v3-network-registry-settings",
+  // 保留已退役的区域仿真实验键，以接收旧备份并允许整包替换清理旧值。
+  "v3-experimental-regional-multi-base",
   "v3-planner-last-picker-query", "v3-planner-recent-picker-items", "v3-sync-metadata", "v3-sync-provider",
   "v3-sync-provider-activation", "v3-user-settings-dialog", "v3-v2-migration-state", "v3-warehouse-pinned-items",
   "v3-workbench-state", "v3-yituliu-session", "v3-module-balancing-tombstones",

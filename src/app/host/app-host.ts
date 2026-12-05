@@ -5,6 +5,15 @@ import type { SceneSessionFactories } from "@/domain/document/scene-session";
 import { BlueprintPlannerDialogController, createProductionPlanningDiagnostics } from "../shell";
 import { WorkspaceContract } from "@/domain/document/workspace-contract";
 import { AppContract } from "@/domain/app/app-contract";
+// AI-REMOVED 2026-12-06:
+// Reason: 撤回本次改动中超出用户确认范围的机制。
+// Trigger: 用户确认局部回滚。
+// Evidence: AppSettings 恢复只投影基地开关的保留值。
+// Replacement: 地图检查仍在基地面板。
+// Risk: Low
+// Human Review: Required
+// Original code:
+// import { resolveSimulationEngineForBase } from "@/shared/simulation-engine";
 import { AppActionImpl, AppInternalAction } from "../actions/action-impl";
 import { createGestureAdapter, GestureAdapter } from "../input/gesture/adapter";
 import {
@@ -52,7 +61,16 @@ import { DefaultPortPriorityController } from "../port-priority";
 // Human Review: Required
 // Original code:
 // import { DeviceAudioController } from "../audio";
-import { regionalSimulationUiState } from "../state/regional-simulation-ui-state";
+// AI-REMOVED 2026-12-05:
+// Reason: 区域多基地仿真提升为正式能力。
+// Trigger: 用户要求在支持的地图恒开启并取消选项。
+// AI-CORRECTION 2026-12-06: 恒定解锁基地面板开关；实际仿真模式继续由该开关选择。
+// Evidence: 实验状态和持久化读取已停用。
+// Replacement: None
+// Risk: Low
+// Human Review: Required
+// Original code:
+// import { regionalSimulationUiState } from "../state/regional-simulation-ui-state";
 // AI-REMOVED 2026-09-23:
 // Reason: AppHost 构造时正式入口尚未创建 Editor，无法在此注册文档订阅。
 // Trigger: 跨基地暗管停用后的配置编辑必须覆盖已保存关系。
@@ -131,7 +149,16 @@ export function createAppHost(
   options: { mode?: "workbench" | "embed"; mainView: EditorViewContract; sceneFactories: SceneSessionFactories },
 ): AppHost {
   const embedded = options.mode === "embed";
-  if (!embedded) regionalSimulationUiState.loadPersisted();
+  // AI-REMOVED 2026-12-05:
+  // Reason: 区域多基地仿真提升为正式能力。
+  // Trigger: 用户要求在支持的地图恒开启并取消选项。
+  // AI-CORRECTION 2026-12-06: 恒定解锁基地面板开关；实际仿真模式继续由该开关选择。
+  // Evidence: AppSettings 直接判断工作台当前地图的仿真引擎。
+  // Replacement: None
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // if (!embedded) regionalSimulationUiState.loadPersisted();
   const disposers: Array<() => void> = [];
   const internalState = createUiStateReadWrite();
   const productionPlanningDiagnostics = createProductionPlanningDiagnostics(!embedded);
@@ -155,11 +182,29 @@ export function createAppHost(
         && document.visibilityState !== "hidden" && resolveShortcutInputLayer(host) === "inspector-dialog" }),
     sceneFactories: options.sceneFactories,
   } as AppHost;
+  // AI-REMOVED 2026-12-06:
+  // Reason: 撤回本次改动中超出用户确认范围的机制。
+  // Trigger: 用户确认局部回滚。
+  // Evidence: 地图资格不再是 AppSettings 投影范围。
+  // Replacement: 基地面板校验地图和运行状态。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // const canRunRegionalSimulation = () => {
+  //   if (embedded) return false;
+  //   // 观察仿真路由的跨区变化。Editor 首次载入及切图通知可能先于仿真路由更新，资格先按已发布的文档判断。
+  //   const activeEngine = workspace.simulation?.engineKind;
+  //   const document = workspace.editor?.document.getSnapshot();
+  //   const engine = document === undefined
+  //     ? activeEngine
+  //     : resolveSimulationEngineForBase(workspace.registry.baseDefinitions, document.baseId);
+  //   return engine === "factorio-dense";
+  // };
   const publicSettings = new Proxy(internalState.settings, {
     get(target, property, receiver) {
       if (property === "regionalMultiBaseEnabled") {
-        return !embedded && regionalSimulationUiState.experimentalEnabled
-          && regionalSettings.multiBaseEnabled;
+        // Editor 装配地图与仿真前即可订阅可观察的地区设置。
+        return !embedded && regionalSettings.multiBaseEnabled;
       }
       if (property === "warehouseCapacityEnabledByRegion") {
         return regionalSettings.asset.warehouseCapacityEnabledByRegion;
@@ -179,8 +224,7 @@ export function createAppHost(
         return {
           configurable: true,
           enumerable: true,
-          value: !embedded && regionalSimulationUiState.experimentalEnabled
-            && regionalSettings.multiBaseEnabled,
+          value: !embedded && regionalSettings.multiBaseEnabled,
           writable: false,
         };
       }
@@ -279,6 +323,8 @@ export function createAppHost(
   //
   // Original code:
   // const regionalSettings = new RegionalSettingsController(workspace.registry);
+  // AI-CORRECTION 2026-12-06: 区域模式由地图资格和地区设置资产保存的选择共同决定，实验设置门控已移除。
+  // AI-CORRECTION 2026-12-06: 回滚地图资格投影；AppSettings 公开地区设置资产保存的选择，基地面板仍校验地图。
   const encyclopediaPicker = new WorkbenchEncyclopediaPickerController(
     () => internalState.workbench.toolbox.wiki,
     embedded ? "memory" : "browser",

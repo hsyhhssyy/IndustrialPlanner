@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { runInAction } from "mobx";
 
-import { regionalSimulationUiState } from "@/app/state/regional-simulation-ui-state";
 import type { SimulationEngineKind } from "@/domain/simulation/types/simulation-types";
 import { SIMULATION_MODE } from "@/domain/shared/simulation-mode";
 import { createSimulationHost, type SimulationHost } from "@/simulation/simulation-host";
@@ -39,7 +37,18 @@ function createCapacityFixture(
   const blueprint = loadBlueprintFromFile(
     `src/tests/fixtures/blueprints/simulation/regional-warehouse-capacity/${region.fixture}.schema7.json`,
   );
+  // AI-REMOVED 2026-12-06:
+  // Reason: memory fixtures 不必通过 embed 强制绕开多基地；默认基地开关本就关闭。
+  // Trigger: 用户更正多基地功能由显式开关选择。
+  // Evidence: 普通 AppHost 在 RegionalSettingsAsset 默认值下仍为单基地。
+  // Replacement: 仅 browser 的共享仓库 fixture 在 Editor 首次发布前调用真实 setter。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // const { workspace } = createAppTestWorkspace();
+  // const app = createAppTestHost(workspace, { mode: persistence === "memory" ? "embed" : "workbench" });
   const { app, workspace } = createAppTestWorkspace();
+  if (persistence === "browser") app.regionalSettings.setMultiBaseEnabled(true);
   const editor = createEditorTestHost(workspace, {
     persistence,
     initialDocument: createWorldDocumentFromBlueprint(blueprint),
@@ -330,14 +339,29 @@ it("Dense ∞ 仓库达到 Number.MAX_SAFE_INTEGER 后仍能持续操作真实�
   }
 });
 
+// AI-REMOVED 2026-12-05:
+// Reason: Dense 支持地图的区域仓库会话不再由可选开关开启。
+// Trigger: 用户要求多基地同时运行退出实验性功能并取消开关。
+// Evidence: Editor 文档地图将 AppHost 派生资格置为 true，宿主启动时自动选择区域模式。
+// Replacement: 上方浏览器 persistence 用例直接验证支持地区共享同一仓库；memory 用例使用 embed 保留单基地矩阵。
+// Risk: Low
+// Human Review: Required
+//
+// Original code:
+// const previousExperimental = regionalSimulationUiState.experimentalEnabled;
+// runInAction(() => { regionalSimulationUiState.experimentalEnabled = true; });
+// app.regionalSettings.setMultiBaseEnabled(true);
+// expect(host.state.simulationMode).toBe(SIMULATION_MODE.regionalMultiBase);
+// runInAction(() => { regionalSimulationUiState.experimentalEnabled = previousExperimental; });
+
+// AI-CORRECTION 2026-12-06: 多基地开关与区域资源资产一并持久化；区域仓库的 browser fixture 在 Editor 首次发布前显式开启，memory fixtures 保持默认关闭以继续覆盖单基地模式。
+
 it("切换 Dense 区域仿真的当前基地后仍读写同一个武陵仓库", async () => {
   const region = REGIONS[1];
   const fixture = createCapacityFixture("factorio-dense", region, "browser");
   const { app, editor, host, setCapacity } = fixture;
-  const previousExperimental = regionalSimulationUiState.experimentalEnabled;
   try {
-    runInAction(() => { regionalSimulationUiState.experimentalEnabled = true; });
-    app.regionalSettings.setMultiBaseEnabled(true);
+    expect(app.state.settings.regionalMultiBaseEnabled).toBe(true);
     app.regionalSettings.setRegionResources(region.tag, [
       { itemId: ORIGINIUM, mode: "rate", perMinute: 570_000 },
       { itemId: IRON, mode: "rate", perMinute: 60 },
@@ -371,6 +395,5 @@ it("切换 Dense 区域仿真的当前基地后仍读写同一个武陵仓库", 
     expect(itemStock(host, ORIGINIUM)).toBe(90_000);
   } finally {
     fixture.dispose();
-    runInAction(() => { regionalSimulationUiState.experimentalEnabled = previousExperimental; });
   }
 });

@@ -154,14 +154,20 @@ export function compileSimulationTopology(
     options.regionalResources ?? [],
   );
   const regionalInfiniteItemIds = new Set(regionalResourceSupply.infiniteItemIds);
+  const configuredRegionalItemIds = new Set(
+    (options.regionalResources ?? []).map((setting) => setting.itemId),
+  );
   const controlledRegionalItemIds = new Set(
     activeItemDefinitions
       .filter((item) => (
-        item.tags.includes("自然资源")
-        && (
-          options.regionalResources !== undefined
-          || item.tags.includes("无限供应")
+        (
+          item.tags.includes("自然资源")
+          && (
+            options.regionalResources !== undefined
+            || item.tags.includes("无限供应")
+          )
         )
+        || configuredRegionalItemIds.has(item.id)
       ))
       .map((item) => item.id),
   );
@@ -753,9 +759,7 @@ function compileRegionalResourceSupply(
   itemDefinitions: readonly ItemDefinition[],
   settings: readonly RegionalResourceSupplySetting[],
 ): CompiledRegionalResourceSupply {
-  const naturalItemIds = new Set(
-    itemDefinitions.filter((item) => item.tags.includes("自然资源")).map((item) => item.id),
-  );
+  const activeItemIds = new Set(itemDefinitions.map((item) => item.id));
   const fixedInfiniteItemIds = new Set(
     itemDefinitions
       .filter((item) => item.tags.includes("自然资源") && item.tags.includes("无限供应"))
@@ -765,8 +769,8 @@ function compileRegionalResourceSupply(
   const infiniteItemIds = new Set(fixedInfiniteItemIds);
   const finitePerMinuteByItemId: Record<string, number> = {};
 
-  for (const itemId of [...naturalItemIds].sort()) {
-    if (fixedInfiniteItemIds.has(itemId)) {
+  for (const itemId of [...settingByItemId.keys()].sort()) {
+    if (!activeItemIds.has(itemId) || fixedInfiniteItemIds.has(itemId)) {
       continue;
     }
     const setting = settingByItemId.get(itemId);
@@ -777,8 +781,7 @@ function compileRegionalResourceSupply(
     if (
       setting?.mode === "rate"
       && Number.isSafeInteger(setting.perMinute)
-      && setting.perMinute >= 10
-      && setting.perMinute % 10 === 0
+      && setting.perMinute >= 1
     ) {
       finitePerMinuteByItemId[itemId] = setting.perMinute;
     }

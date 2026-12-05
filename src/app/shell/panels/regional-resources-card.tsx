@@ -5,6 +5,7 @@ import type { AppHost } from "@/app/host/app-host";
 import {
   normalizeRegionalPerMinute,
   resolveConfigurableRegionalResourceItems,
+  resolveDefaultNaturalRegionalResourceItems,
   resolveFixedInfiniteRegionalResourceItemIds,
   type RegionalResourceSetting,
 } from "@/app/regional-settings";
@@ -43,9 +44,17 @@ export const RegionalResourcesCard = observer(function RegionalResourcesCard({
     () => resolveConfigurableRegionalResourceItems(appHost.workspace.registry.itemDefinitions),
     [appHost.workspace.registry.itemDefinitions],
   );
+  const defaultNaturalItems = useMemo(
+    () => resolveDefaultNaturalRegionalResourceItems(appHost.workspace.registry.itemDefinitions),
+    [appHost.workspace.registry.itemDefinitions],
+  );
   const fixedInfiniteItemIds = useMemo(
     () => resolveFixedInfiniteRegionalResourceItemIds(appHost.workspace.registry.itemDefinitions),
     [appHost.workspace.registry.itemDefinitions],
+  );
+  const fixedInfiniteItemIdSet = useMemo(
+    () => new Set(fixedInfiniteItemIds),
+    [fixedInfiniteItemIds],
   );
   const itemById = useMemo(
     () => new Map(appHost.workspace.registry.itemDefinitions.map((item) => [item.id, item])),
@@ -74,13 +83,23 @@ export const RegionalResourcesCard = observer(function RegionalResourcesCard({
   }, []);
 
   const addResource = async (): Promise<void> => {
+    const naturalMineralItemIds = defaultNaturalItems
+      .filter((item) => !configuredItemIds.has(item.id))
+      .map((item) => item.id);
     const itemId = await appHost.encyclopediaPicker.pickItem({
       title: t("regionalResources.addResource"),
       filterItem: (item) => (
-        item.tags.includes("自然资源")
-        && !item.tags.includes("无限供应")
+        !fixedInfiniteItemIdSet.has(item.id)
         && !configuredItemIds.has(item.id)
       ),
+      ...(naturalMineralItemIds.length > 0
+        ? {
+            customFilters: [{
+              i18nKey: "pickerCustomFilter.naturalResourceMinerals",
+              itemIds: naturalMineralItemIds,
+            }],
+          }
+        : {}),
     });
     if (itemId !== null) {
       controller.upsertResource(regionTag, itemId);
@@ -169,7 +188,7 @@ export const RegionalResourcesCard = observer(function RegionalResourcesCard({
                         className={cm(styles, "regional-resource-rate-input")}
                         disabled={disabled}
                         emptyFallback={10}
-                        min={10}
+                        min={1}
                         onCommit={(value) => controller.upsertResource(regionTag, resource.itemId, {
                           mode: "rate",
                           perMinute: normalizeRegionalPerMinute(value),

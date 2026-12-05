@@ -35,7 +35,6 @@ import { createWorkspaceState } from "@/domain/document/workspace-state";
 import { createDummyWorldDocument } from "@/tests/helpers/dummy-document";
 import { createEditorTestHost } from "@/tests/helpers/app-test-workspace";
 import { createRegistryContract } from "@/registry";
-import { regionalSimulationUiState } from "@/app/state/regional-simulation-ui-state";
 
 function createWorkspace(): WorkspaceContract {
   return {
@@ -225,9 +224,6 @@ function createWorkbenchStorageSnapshot(options: {
 }
 
 afterEach(() => {
-  runInAction(() => {
-    regionalSimulationUiState.reset();
-  });
   localStorage.clear();
   document.documentElement.removeAttribute("data-app-theme");
   document.documentElement.removeAttribute("style");
@@ -235,40 +231,67 @@ afterEach(() => {
 });
 
 describe("createAppTestHost", () => {
-  it("公开无副本且可观察的多基地 AppSettings 投影", () => {
-    const appHost = createAppTestHost(createWorkspace());
+  it.each([false, true])("按已选开关派生多基地状态，不受旧实验值 %s 影响", (legacyExperimentalValue) => {
+    localStorage.setItem("v3-user-settings-dialog", JSON.stringify({
+      values: { "experimental-regional-multi-base": legacyExperimentalValue },
+    }));
+    localStorage.setItem("v3-experimental-regional-multi-base", String(legacyExperimentalValue));
+    const workspace = createWorkspace();
+    const appHost = createAppTestHost(workspace);
+    const embeddedWorkspace = createWorkspace();
+    const embedded = createAppTestHost(embeddedWorkspace, { mode: "embed" });
     const observedValues: boolean[] = [];
-    const dispose = autorun(() => {
-      observedValues.push(appHost.state.settings.regionalMultiBaseEnabled);
-    });
+    const dispose = autorun(() => observedValues.push(appHost.state.settings.regionalMultiBaseEnabled));
 
     try {
       expect(appHost.internalState.settings).not.toHaveProperty("regionalMultiBaseEnabled");
       expect(appHost.state.settings).toHaveProperty("regionalMultiBaseEnabled", false);
-
-      runInAction(() => {
-        regionalSimulationUiState.experimentalEnabled = true;
-      });
-      expect(appHost.state.settings.regionalMultiBaseEnabled).toBe(false);
-
-      runInAction(() => {
-        appHost.regionalSettings.asset = {
-          ...appHost.regionalSettings.asset,
-          multiBaseEnabled: true,
-        };
-      });
+      appHost.regionalSettings.setMultiBaseEnabled(true);
+      embedded.regionalSettings.setMultiBaseEnabled(true);
       expect(appHost.state.settings.regionalMultiBaseEnabled).toBe(true);
-
-      runInAction(() => {
-        regionalSimulationUiState.experimentalEnabled = false;
-      });
+      expect(embedded.state.settings.regionalMultiBaseEnabled).toBe(false);
+      expect(observedValues).toEqual([false, true]);
+      appHost.regionalSettings.setMultiBaseEnabled(false);
       expect(appHost.state.settings.regionalMultiBaseEnabled).toBe(false);
-      expect(observedValues).toEqual([false, false, true, false]);
+      appHost.regionalSettings.setMultiBaseEnabled(true);
+      expect(appHost.state.settings.regionalMultiBaseEnabled).toBe(true);
+      expect(observedValues).toEqual([false, true, false, true]);
     } finally {
       dispose();
       appHost.dispose();
+      embedded.dispose();
     }
+
+    // AI-REMOVED 2026-12-05:
+    // Reason: 多基地资格不再由实验开关或可持久化设置资产控制。
+    // Trigger: 用户要求支持地图上的多基地同时运行恒开启，且移除用户选项。
+    // Evidence: AppHost 现按 Editor 当前地图路由派生资格，嵌入会话固定关闭。
+    // Replacement: 本用例直接验证地图资格和嵌入边界。
+    // Risk: Low；不再单独测试已删除设置值驱动的 MobX 变化。
+    // Human Review: Required
+    //
+    // Original code:
+    // editor = createEditorTestHost(workspace);
+    // const document = editor.document.getSnapshot();
+    // const observedValues: boolean[] = [];
+    // const dispose = autorun(() => {
+    //   observedValues.push(appHost.state.settings.regionalMultiBaseEnabled);
+    // });
+    // runInAction(() => { regionalSimulationUiState.experimentalEnabled = true; });
+    // expect(appHost.state.settings.regionalMultiBaseEnabled).toBe(false);
+    // runInAction(() => {
+    //   appHost.regionalSettings.asset = { ...appHost.regionalSettings.asset, multiBaseEnabled: true };
+    // });
+    // expect(appHost.state.settings.regionalMultiBaseEnabled).toBe(true);
+    // runInAction(() => { regionalSimulationUiState.experimentalEnabled = false; });
+    // expect(appHost.state.settings.regionalMultiBaseEnabled).toBe(false);
+    // expect(observedValues).toEqual([false, false, true, false]);
+    // expect(document.baseId).toBe("wuling_protocol_core");
+    // dispose();
+    // editor?.dispose();
   });
+
+  // AI-CORRECTION 2026-12-06: 用户更正多基地“恒定开启”指实验设置选项恒开，不是功能强制开启。当前受支持地图上的基地开关与 RegionalSettingsAsset.multiBaseEnabled 保留；实验设置不参与资格派生。
 
   it("projects the move entry source as a public move kind", () => {
     const appHost = createAppTestHost(createWorkspace());

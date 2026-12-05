@@ -8,6 +8,19 @@
       ]
     },
     {
+      "name": "1.7穿越甚大蘑境与你相逢版本蓝图",
+      "blueprints": [
+        "v1.7-wuling-ultimate-protocol-core",
+        "v1.7-wuling-ultimate-yinglong-pass",
+        "v1.7-wuling-ultimate-old-dam",
+        "v1.7-bio-wuling-protocol-core",
+        "v1.7-bio-wuling-tianwangping-aid",
+        "v1.7-bio-wuling-yinglong-pass",
+        "v1.7-bio-wuling-old-dam",
+        "v1.7-bio-wuling-yuanyuan-zhuang"
+      ]
+    },
+    {
       "name": "1.5雪凇幽梦版本蓝图",
       "blueprints": [
         "v1.5-copper-block-bud-needle-line",

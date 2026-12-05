@@ -429,4 +429,26 @@ describe("游戏蓝图正向转换", () => {
     expect(() => convertGameBlueprint(blueprint([]), registry, { baseId: "missing_base" }))
       .toThrow(/baseId: missing_base/);
   });
+
+  it("支持 gasliquid 工艺变体与 box_valve 启动限次阀映射", () => {
+    const { entities } = convertGameBlueprint(blueprint([
+      device(1, "filling_powder_mc_1", [{ formula_man: { cur_mode: "gasliquid" } }], { x: 6, z: 6 }),
+      device(2, "log_conditioner", [{
+        box_valve: {
+          selected_item_id: "item_plant_grass_2",
+          valve_enable: true,
+          valve_passed: 325,
+          speed_limit_enable: true,
+          speed_limit: 6,
+        },
+      }]),
+    ], 20, 20), registry);
+
+    expect(entities["game-node:1"]?.definitionId).toBe("filling_pd_mc_1_liquid");
+    expect(entities["game-node:2"]?.config["portGroups[0].ports[0].admissionRule"]).toEqual({
+      itemId: "item_plant_grass_2",
+      limit: 325,
+      perMinuteLimit: 6,
+    });
+  });
 });

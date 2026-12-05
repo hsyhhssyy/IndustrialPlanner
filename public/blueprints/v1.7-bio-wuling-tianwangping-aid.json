@@ -1,0 +1,8394 @@
+{
+  "schemaVersion": 7,
+  "blueprintId": "4763e194-bbfa-4369-a4f0-e780bcc2063d",
+  "version": "v1.3.0",
+  "name": "Bio-Hazard的1.7毕业蓝图-天王坪援建点",
+  "description": "https://www.bilibili.com/video/BV1DSy1zrEVw 【终末地】武陵终极毕业基建！从1.7用到关服！极简模块化设计，保姆级教学！(蓝图码请到视频简介获取)",
+  "baseId": "wuling_tianwangping_aid",
+  "initialGridPoint": {
+    "x": 0,
+    "y": 0
+  },
+  "entities": {
+    "1:game-node:1": {
+      "id": "1:game-node:1",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 43,
+        "y": 10
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:2": {
+      "id": "1:game-node:2",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 43,
+        "y": 7
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:3": {
+      "id": "1:game-node:3",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 45,
+        "y": 26
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:4": {
+      "id": "1:game-node:4",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 49,
+        "y": 31
+      },
+      "rotation": 90,
+      "config": {
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_liquid_water",
+          "limit": null,
+          "perMinuteLimit": null
+        },
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_liquid_water"
+          },
+          "exclude": []
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:5": {
+      "id": "1:game-node:5",
+      "definitionId": "storager_1",
+      "position": {
+        "x": 37,
+        "y": 20
+      },
+      "rotation": 270,
+      "config": {
+        "channelRecipes": {
+          "warehouse_submit": "r_warehouse_submit"
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:6": {
+      "id": "1:game-node:6",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 49,
+        "y": 33
+      },
+      "rotation": 90,
+      "config": {
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_liquid_water",
+          "limit": null,
+          "perMinuteLimit": null
+        },
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_liquid_water"
+          },
+          "exclude": []
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:7": {
+      "id": "1:game-node:7",
+      "definitionId": "pipe_converger",
+      "position": {
+        "x": 48,
+        "y": 33
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:8": {
+      "id": "1:game-node:8",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 45,
+        "y": 29
+      },
+      "rotation": 180,
+      "config": {
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_liquid_water",
+          "limit": null,
+          "perMinuteLimit": null
+        },
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_liquid_water"
+          },
+          "exclude": []
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:9": {
+      "id": "1:game-node:9",
+      "definitionId": "magic_balancer_1",
+      "position": {
+        "x": 11,
+        "y": 23
+      },
+      "rotation": 180,
+      "config": {
+        "channelRecipes": {
+          "default": "magic_balancer_1_xiranite_enr"
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:10": {
+      "id": "1:game-node:10",
+      "definitionId": "magic_balancer_1",
+      "position": {
+        "x": 16,
+        "y": 23
+      },
+      "rotation": 180,
+      "config": {
+        "channelRecipes": {
+          "default": "magic_balancer_1_xiranite_enr"
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:11": {
+      "id": "1:game-node:11",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 37,
+        "y": 11
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:12": {
+      "id": "1:game-node:12",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 37,
+        "y": 12
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:13": {
+      "id": "1:game-node:13",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 37,
+        "y": 13
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:14": {
+      "id": "1:game-node:14",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 37,
+        "y": 7
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:15": {
+      "id": "1:game-node:15",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 38,
+        "y": 7
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:16": {
+      "id": "1:game-node:16",
+      "definitionId": "log_hongs_bus",
+      "position": {
+        "x": 31,
+        "y": 30
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:17": {
+      "id": "1:game-node:17",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 22,
+        "y": 29
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:18": {
+      "id": "1:game-node:18",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 25,
+        "y": 29
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:19": {
+      "id": "1:game-node:19",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 41,
+        "y": 9
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:20": {
+      "id": "1:game-node:20",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 31,
+        "y": 29
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:21": {
+      "id": "1:game-node:21",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 39,
+        "y": 10
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:22": {
+      "id": "1:game-node:22",
+      "definitionId": "storager_1",
+      "position": {
+        "x": 42,
+        "y": 18
+      },
+      "rotation": 180,
+      "config": {
+        "channelRecipes": {
+          "warehouse_submit": "r_warehouse_submit"
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:23": {
+      "id": "1:game-node:23",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 41,
+        "y": 11
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:24": {
+      "id": "1:game-node:24",
+      "definitionId": "pipe_converger",
+      "position": {
+        "x": 40,
+        "y": 23
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:25": {
+      "id": "1:game-node:25",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 40,
+        "y": 14
+      },
+      "rotation": 270,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:26": {
+      "id": "1:game-node:26",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 39,
+        "y": 13
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:27": {
+      "id": "1:game-node:27",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 38,
+        "y": 13
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:28": {
+      "id": "1:game-node:28",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 41,
+        "y": 22
+      },
+      "rotation": 180,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:29": {
+      "id": "1:game-node:29",
+      "definitionId": "log_hongs_bus_source",
+      "position": {
+        "x": 3,
+        "y": 30
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:30": {
+      "id": "1:game-node:30",
+      "definitionId": "log_hongs_bus",
+      "position": {
+        "x": 39,
+        "y": 30
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:31": {
+      "id": "1:game-node:31",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 13,
+        "y": 29
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:32": {
+      "id": "1:game-node:32",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 10,
+        "y": 29
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:33": {
+      "id": "1:game-node:33",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 42,
+        "y": 25
+      },
+      "rotation": 180,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:34": {
+      "id": "1:game-node:34",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 45,
+        "y": 10
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:35": {
+      "id": "1:game-node:35",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 43,
+        "y": 14
+      },
+      "rotation": 270,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:36": {
+      "id": "1:game-node:36",
+      "definitionId": "log_hongs_bus",
+      "position": {
+        "x": 15,
+        "y": 30
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:37": {
+      "id": "1:game-node:37",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 46,
+        "y": 13
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:38": {
+      "id": "1:game-node:38",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 47,
+        "y": 13
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:39": {
+      "id": "1:game-node:39",
+      "definitionId": "log_converger",
+      "position": {
+        "x": 27,
+        "y": 22
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:40": {
+      "id": "1:game-node:40",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 46,
+        "y": 9
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:41": {
+      "id": "1:game-node:41",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 47,
+        "y": 9
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:42": {
+      "id": "1:game-node:42",
+      "definitionId": "power_diffuser_1",
+      "position": {
+        "x": 33,
+        "y": 23
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:43": {
+      "id": "1:game-node:43",
+      "definitionId": "power_diffuser_1",
+      "position": {
+        "x": 18,
+        "y": 21
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:44": {
+      "id": "1:game-node:44",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 49,
+        "y": 11
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:45": {
+      "id": "1:game-node:45",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 49,
+        "y": 12
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:46": {
+      "id": "1:game-node:46",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 49,
+        "y": 32
+      },
+      "rotation": 90,
+      "config": {
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_liquid_water",
+          "limit": null,
+          "perMinuteLimit": null
+        },
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_liquid_water"
+          },
+          "exclude": []
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:47": {
+      "id": "1:game-node:47",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 37,
+        "y": 9
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:48": {
+      "id": "1:game-node:48",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 37,
+        "y": 10
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:49": {
+      "id": "1:game-node:49",
+      "definitionId": "pipe_converger",
+      "position": {
+        "x": 48,
+        "y": 32
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:50": {
+      "id": "1:game-node:50",
+      "definitionId": "pipe_converger",
+      "position": {
+        "x": 48,
+        "y": 30
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:51": {
+      "id": "1:game-node:51",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 44,
+        "y": 17
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:52": {
+      "id": "1:game-node:52",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 43,
+        "y": 29
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:53": {
+      "id": "1:game-node:53",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 3,
+        "y": 39
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:54": {
+      "id": "1:game-node:54",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 1,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:55": {
+      "id": "1:game-node:55",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 4,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:56": {
+      "id": "1:game-node:56",
+      "definitionId": "storager_1",
+      "position": {
+        "x": 2,
+        "y": 43
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "warehouse_submit": "r_warehouse_submit"
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:57": {
+      "id": "1:game-node:57",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 2,
+        "y": 36
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:58": {
+      "id": "1:game-node:58",
+      "definitionId": "log_hongs_bus",
+      "position": {
+        "x": 7,
+        "y": 30
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:59": {
+      "id": "1:game-node:59",
+      "definitionId": "log_hongs_bus",
+      "position": {
+        "x": 23,
+        "y": 30
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:60": {
+      "id": "1:game-node:60",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 28,
+        "y": 29
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:61": {
+      "id": "1:game-node:61",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 4,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:62": {
+      "id": "1:game-node:62",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 1,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:63": {
+      "id": "1:game-node:63",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 5,
+        "y": 46
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:64": {
+      "id": "1:game-node:64",
+      "definitionId": "pipe_converger",
+      "position": {
+        "x": 6,
+        "y": 40
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:65": {
+      "id": "1:game-node:65",
+      "definitionId": "power_diffuser_1",
+      "position": {
+        "x": 6,
+        "y": 43
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:66": {
+      "id": "1:game-node:66",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 1,
+        "y": 37
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:67": {
+      "id": "1:game-node:67",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 0,
+        "y": 30
+      },
+      "rotation": 270,
+      "config": {
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_liquid_water",
+          "limit": null,
+          "perMinuteLimit": null
+        },
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_liquid_water"
+          },
+          "exclude": []
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:68": {
+      "id": "1:game-node:68",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 0,
+        "y": 32
+      },
+      "rotation": 270,
+      "config": {
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_liquid_water",
+          "limit": null,
+          "perMinuteLimit": null
+        },
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_liquid_water"
+          },
+          "exclude": []
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:69": {
+      "id": "1:game-node:69",
+      "definitionId": "magic_balancer_1",
+      "position": {
+        "x": 23,
+        "y": 23
+      },
+      "rotation": 180,
+      "config": {
+        "channelRecipes": {
+          "default": "magic_balancer_1_xiranite_enr"
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:70": {
+      "id": "1:game-node:70",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 40,
+        "y": 29
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:71": {
+      "id": "1:game-node:71",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 38,
+        "y": 10
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:72": {
+      "id": "1:game-node:72",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 34,
+        "y": 29
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:73": {
+      "id": "1:game-node:73",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 40,
+        "y": 13
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:74": {
+      "id": "1:game-node:74",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 43,
+        "y": 13
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:75": {
+      "id": "1:game-node:75",
+      "definitionId": "log_converger",
+      "position": {
+        "x": 36,
+        "y": 22
+      },
+      "rotation": 270,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:76": {
+      "id": "1:game-node:76",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 49,
+        "y": 10
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:77": {
+      "id": "1:game-node:77",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 49,
+        "y": 30
+      },
+      "rotation": 90,
+      "config": {
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_liquid_water",
+          "limit": null,
+          "perMinuteLimit": null
+        },
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_liquid_water"
+          },
+          "exclude": []
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:78": {
+      "id": "1:game-node:78",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 49,
+        "y": 29
+      },
+      "rotation": 90,
+      "config": {
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_liquid_water",
+          "limit": null,
+          "perMinuteLimit": null
+        },
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_liquid_water"
+          },
+          "exclude": []
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:79": {
+      "id": "1:game-node:79",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 45,
+        "y": 12
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:80": {
+      "id": "1:game-node:80",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 43,
+        "y": 11
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:81": {
+      "id": "1:game-node:81",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 43,
+        "y": 9
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:82": {
+      "id": "1:game-node:82",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 41,
+        "y": 12
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:83": {
+      "id": "1:game-node:83",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 48,
+        "y": 13
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:84": {
+      "id": "1:game-node:84",
+      "definitionId": "power_diffuser_1",
+      "position": {
+        "x": 40,
+        "y": 19
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:85": {
+      "id": "1:game-node:85",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 37,
+        "y": 8
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:86": {
+      "id": "1:game-node:86",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 48,
+        "y": 9
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:87": {
+      "id": "1:game-node:87",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 45,
+        "y": 11
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:88": {
+      "id": "1:game-node:88",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 43,
+        "y": 12
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:89": {
+      "id": "1:game-node:89",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 37,
+        "y": 29
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:90": {
+      "id": "1:game-node:90",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 40,
+        "y": 10
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:91": {
+      "id": "1:game-node:91",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 41,
+        "y": 8
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:92": {
+      "id": "1:game-node:92",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 40,
+        "y": 7
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:93": {
+      "id": "1:game-node:93",
+      "definitionId": "log_connector",
+      "position": {
+        "x": 39,
+        "y": 7
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:94": {
+      "id": "1:game-node:94",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 19,
+        "y": 29
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:95": {
+      "id": "1:game-node:95",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 16,
+        "y": 29
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:96": {
+      "id": "1:game-node:96",
+      "definitionId": "magic_balancer_1",
+      "position": {
+        "x": 35,
+        "y": 23
+      },
+      "rotation": 180,
+      "config": {
+        "channelRecipes": {
+          "default": "magic_balancer_1_xiranite_enr"
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:97": {
+      "id": "1:game-node:97",
+      "definitionId": "magic_balancer_1",
+      "position": {
+        "x": 28,
+        "y": 23
+      },
+      "rotation": 180,
+      "config": {
+        "channelRecipes": {
+          "default": "magic_balancer_1_xiranite_enr"
+        }
+      },
+      "tags": []
+    },
+    "1:game-node:98:0": {
+      "id": "1:game-node:98:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 6,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:98:1": {
+      "id": "1:game-node:98:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 6,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:98:2": {
+      "id": "1:game-node:98:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 5,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:98:3": {
+      "id": "1:game-node:98:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 5,
+        "y": 43
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:98:4": {
+      "id": "1:game-node:98:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 5,
+        "y": 44
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:98:5": {
+      "id": "1:game-node:98:5",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 5,
+        "y": 45
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:99:0": {
+      "id": "1:game-node:99:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 5,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:99:1": {
+      "id": "1:game-node:99:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 6,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:99:2": {
+      "id": "1:game-node:99:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 6,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:99:3": {
+      "id": "1:game-node:99:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 6,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:100:0": {
+      "id": "1:game-node:100:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 20,
+        "y": 28
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:101:0": {
+      "id": "1:game-node:101:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 17,
+        "y": 28
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:102:0": {
+      "id": "1:game-node:102:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 26,
+        "y": 28
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:103:0": {
+      "id": "1:game-node:103:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 23,
+        "y": 28
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:104:0": {
+      "id": "1:game-node:104:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 32,
+        "y": 28
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:105:0": {
+      "id": "1:game-node:105:0",
+      "definitionId": "belt_turn_cw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 27,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:105:1": {
+      "id": "1:game-node:105:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 28,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:105:2": {
+      "id": "1:game-node:105:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 29,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:105:3": {
+      "id": "1:game-node:105:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 30,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:105:4": {
+      "id": "1:game-node:105:4",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 31,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:105:5": {
+      "id": "1:game-node:105:5",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 32,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:105:6": {
+      "id": "1:game-node:105:6",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 33,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:105:7": {
+      "id": "1:game-node:105:7",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 34,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:105:8": {
+      "id": "1:game-node:105:8",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 35,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:105:9": {
+      "id": "1:game-node:105:9",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 36,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:106:0": {
+      "id": "1:game-node:106:0",
+      "definitionId": "belt_turn_cw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 20,
+        "y": 22
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:106:1": {
+      "id": "1:game-node:106:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 21,
+        "y": 22
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:106:2": {
+      "id": "1:game-node:106:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 22,
+        "y": 22
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:106:3": {
+      "id": "1:game-node:106:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 23,
+        "y": 22
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:106:4": {
+      "id": "1:game-node:106:4",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 24,
+        "y": 22
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:106:5": {
+      "id": "1:game-node:106:5",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 25,
+        "y": 22
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:106:6": {
+      "id": "1:game-node:106:6",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 26,
+        "y": 22
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:107:0": {
+      "id": "1:game-node:107:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 29,
+        "y": 28
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:0": {
+      "id": "1:game-node:108:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 15,
+        "y": 22
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:1": {
+      "id": "1:game-node:108:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 15,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:2": {
+      "id": "1:game-node:108:2",
+      "definitionId": "belt_turn_cw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 15,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:3": {
+      "id": "1:game-node:108:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 16,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:4": {
+      "id": "1:game-node:108:4",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 17,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:5": {
+      "id": "1:game-node:108:5",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 18,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:6": {
+      "id": "1:game-node:108:6",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 19,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:7": {
+      "id": "1:game-node:108:7",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 20,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:8": {
+      "id": "1:game-node:108:8",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 21,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:9": {
+      "id": "1:game-node:108:9",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 22,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:10": {
+      "id": "1:game-node:108:10",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 23,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:11": {
+      "id": "1:game-node:108:11",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 24,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:12": {
+      "id": "1:game-node:108:12",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 25,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:13": {
+      "id": "1:game-node:108:13",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 26,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:14": {
+      "id": "1:game-node:108:14",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 27,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:15": {
+      "id": "1:game-node:108:15",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 28,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:16": {
+      "id": "1:game-node:108:16",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 29,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:17": {
+      "id": "1:game-node:108:17",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 30,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:18": {
+      "id": "1:game-node:108:18",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 31,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:19": {
+      "id": "1:game-node:108:19",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 32,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:20": {
+      "id": "1:game-node:108:20",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 33,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:21": {
+      "id": "1:game-node:108:21",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 34,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:22": {
+      "id": "1:game-node:108:22",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 35,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:108:23": {
+      "id": "1:game-node:108:23",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 36,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:109:0": {
+      "id": "1:game-node:109:0",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 39,
+        "y": 29
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:110:0": {
+      "id": "1:game-node:110:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 38,
+        "y": 28
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:111:0": {
+      "id": "1:game-node:111:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 14,
+        "y": 28
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:112:0": {
+      "id": "1:game-node:112:0",
+      "definitionId": "belt_turn_cw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 32,
+        "y": 22
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:112:1": {
+      "id": "1:game-node:112:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 33,
+        "y": 22
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:112:2": {
+      "id": "1:game-node:112:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 34,
+        "y": 22
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:112:3": {
+      "id": "1:game-node:112:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 35,
+        "y": 22
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:113:0": {
+      "id": "1:game-node:113:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 11,
+        "y": 28
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:114:0": {
+      "id": "1:game-node:114:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 35,
+        "y": 28
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:115:0": {
+      "id": "1:game-node:115:0",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 48,
+        "y": 31
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:0": {
+      "id": "1:game-node:116:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 47,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:1": {
+      "id": "1:game-node:116:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 46,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:2": {
+      "id": "1:game-node:116:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 45,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:3": {
+      "id": "1:game-node:116:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 44,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:4": {
+      "id": "1:game-node:116:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 43,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:5": {
+      "id": "1:game-node:116:5",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 42,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:6": {
+      "id": "1:game-node:116:6",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 41,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:7": {
+      "id": "1:game-node:116:7",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 40,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:8": {
+      "id": "1:game-node:116:8",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 39,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:9": {
+      "id": "1:game-node:116:9",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 38,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:10": {
+      "id": "1:game-node:116:10",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 37,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:11": {
+      "id": "1:game-node:116:11",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 36,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:12": {
+      "id": "1:game-node:116:12",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 35,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:13": {
+      "id": "1:game-node:116:13",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 34,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:14": {
+      "id": "1:game-node:116:14",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 33,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:15": {
+      "id": "1:game-node:116:15",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 32,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:16": {
+      "id": "1:game-node:116:16",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 31,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:116:17": {
+      "id": "1:game-node:116:17",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 31,
+        "y": 33
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:117:0": {
+      "id": "1:game-node:117:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 1,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:117:1": {
+      "id": "1:game-node:117:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 2,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:117:2": {
+      "id": "1:game-node:117:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 3,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:117:3": {
+      "id": "1:game-node:117:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 4,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:117:4": {
+      "id": "1:game-node:117:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 5,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:117:5": {
+      "id": "1:game-node:117:5",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 6,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:117:6": {
+      "id": "1:game-node:117:6",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 7,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:117:7": {
+      "id": "1:game-node:117:7",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 7,
+        "y": 33
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:118:0": {
+      "id": "1:game-node:118:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 43,
+        "y": 17
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:118:1": {
+      "id": "1:game-node:118:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 42,
+        "y": 17
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:118:2": {
+      "id": "1:game-node:118:2",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 41,
+        "y": 17
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:119:0": {
+      "id": "1:game-node:119:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 45,
+        "y": 28
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:119:1": {
+      "id": "1:game-node:119:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 45,
+        "y": 27
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:120:0": {
+      "id": "1:game-node:120:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 44,
+        "y": 24
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:120:1": {
+      "id": "1:game-node:120:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 44,
+        "y": 23
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:120:2": {
+      "id": "1:game-node:120:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 44,
+        "y": 22
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:120:3": {
+      "id": "1:game-node:120:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 44,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:121:0": {
+      "id": "1:game-node:121:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 41,
+        "y": 26
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:121:1": {
+      "id": "1:game-node:121:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 40,
+        "y": 26
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:121:2": {
+      "id": "1:game-node:121:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 40,
+        "y": 25
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:121:3": {
+      "id": "1:game-node:121:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 40,
+        "y": 24
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:122:0": {
+      "id": "1:game-node:122:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 45,
+        "y": 25
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:122:1": {
+      "id": "1:game-node:122:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 45,
+        "y": 24
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:122:2": {
+      "id": "1:game-node:122:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 45,
+        "y": 23
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:122:3": {
+      "id": "1:game-node:122:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 44,
+        "y": 23
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:123:0": {
+      "id": "1:game-node:123:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 43,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:124:0": {
+      "id": "1:game-node:124:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 47,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:124:1": {
+      "id": "1:game-node:124:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 46,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:124:2": {
+      "id": "1:game-node:124:2",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 45,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:0": {
+      "id": "1:game-node:125:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 1,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:1": {
+      "id": "1:game-node:125:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 2,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:2": {
+      "id": "1:game-node:125:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 3,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:3": {
+      "id": "1:game-node:125:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 4,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:4": {
+      "id": "1:game-node:125:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 5,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:5": {
+      "id": "1:game-node:125:5",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 6,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:6": {
+      "id": "1:game-node:125:6",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 7,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:7": {
+      "id": "1:game-node:125:7",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 8,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:8": {
+      "id": "1:game-node:125:8",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 9,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:9": {
+      "id": "1:game-node:125:9",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 10,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:10": {
+      "id": "1:game-node:125:10",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 11,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:11": {
+      "id": "1:game-node:125:11",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 12,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:12": {
+      "id": "1:game-node:125:12",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 13,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:13": {
+      "id": "1:game-node:125:13",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 14,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:14": {
+      "id": "1:game-node:125:14",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 15,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:15": {
+      "id": "1:game-node:125:15",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 16,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:16": {
+      "id": "1:game-node:125:16",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 17,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:17": {
+      "id": "1:game-node:125:17",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 18,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:18": {
+      "id": "1:game-node:125:18",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 19,
+        "y": 30
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:19": {
+      "id": "1:game-node:125:19",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 19,
+        "y": 31
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:20": {
+      "id": "1:game-node:125:20",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 19,
+        "y": 32
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:125:21": {
+      "id": "1:game-node:125:21",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 19,
+        "y": 33
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:126:0": {
+      "id": "1:game-node:126:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 4,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:126:1": {
+      "id": "1:game-node:126:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 3,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:126:2": {
+      "id": "1:game-node:126:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 2,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:127:0": {
+      "id": "1:game-node:127:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 3,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:128:0": {
+      "id": "1:game-node:128:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 2,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:128:1": {
+      "id": "1:game-node:128:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 2,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:128:2": {
+      "id": "1:game-node:128:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 2,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:128:3": {
+      "id": "1:game-node:128:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 2,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:129:0": {
+      "id": "1:game-node:129:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 1,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:129:1": {
+      "id": "1:game-node:129:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 1,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:129:2": {
+      "id": "1:game-node:129:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 1,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:129:3": {
+      "id": "1:game-node:129:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 2,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:130:0": {
+      "id": "1:game-node:130:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 5,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:130:1": {
+      "id": "1:game-node:130:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 5,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:130:2": {
+      "id": "1:game-node:130:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 5,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:130:3": {
+      "id": "1:game-node:130:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 5,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:131:0": {
+      "id": "1:game-node:131:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 2,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:132:0": {
+      "id": "1:game-node:132:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 6,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:132:1": {
+      "id": "1:game-node:132:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 5,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:132:2": {
+      "id": "1:game-node:132:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 4,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:132:3": {
+      "id": "1:game-node:132:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 3,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:132:4": {
+      "id": "1:game-node:132:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 2,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:132:5": {
+      "id": "1:game-node:132:5",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 1,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:132:6": {
+      "id": "1:game-node:132:6",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 1,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:133:0": {
+      "id": "1:game-node:133:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 40,
+        "y": 22
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:133:1": {
+      "id": "1:game-node:133:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 40,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:133:2": {
+      "id": "1:game-node:133:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 41,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:133:3": {
+      "id": "1:game-node:133:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 42,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:133:4": {
+      "id": "1:game-node:133:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 43,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:133:5": {
+      "id": "1:game-node:133:5",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 44,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:133:6": {
+      "id": "1:game-node:133:6",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 45,
+        "y": 21
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:133:7": {
+      "id": "1:game-node:133:7",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 45,
+        "y": 20
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:133:8": {
+      "id": "1:game-node:133:8",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 45,
+        "y": 19
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:133:9": {
+      "id": "1:game-node:133:9",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 45,
+        "y": 18
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:133:10": {
+      "id": "1:game-node:133:10",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 45,
+        "y": 17
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:134:0": {
+      "id": "1:game-node:134:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 41,
+        "y": 28
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:134:1": {
+      "id": "1:game-node:134:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 41,
+        "y": 27
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:134:2": {
+      "id": "1:game-node:134:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 41,
+        "y": 26
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:134:3": {
+      "id": "1:game-node:134:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 41,
+        "y": 25
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:135:0": {
+      "id": "1:game-node:135:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 44,
+        "y": 28
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:136:0": {
+      "id": "1:game-node:136:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 47,
+        "y": 33
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:136:1": {
+      "id": "1:game-node:136:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 46,
+        "y": 33
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:136:2": {
+      "id": "1:game-node:136:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 45,
+        "y": 33
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:136:3": {
+      "id": "1:game-node:136:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 44,
+        "y": 33
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:136:4": {
+      "id": "1:game-node:136:4",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 43,
+        "y": 33
+      },
+      "config": {},
+      "tags": []
+    },
+    "1:game-node:137:0": {
+      "id": "1:game-node:137:0",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 48,
+        "y": 29
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:1": {
+      "id": "2:game-node:1",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 49,
+        "y": 34
+      },
+      "rotation": 90,
+      "config": {
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_liquid_water",
+          "limit": null,
+          "perMinuteLimit": null
+        },
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_liquid_water"
+          },
+          "exclude": []
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:2": {
+      "id": "2:game-node:2",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 31,
+        "y": 37
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:3": {
+      "id": "2:game-node:3",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 27,
+        "y": 39
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:4": {
+      "id": "2:game-node:4",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 25,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:5": {
+      "id": "2:game-node:5",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 34,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:6": {
+      "id": "2:game-node:6",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 31,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:7": {
+      "id": "2:game-node:7",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 34,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:8": {
+      "id": "2:game-node:8",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 28,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:9": {
+      "id": "2:game-node:9",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 25,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:10": {
+      "id": "2:game-node:10",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 29,
+        "y": 46
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:11": {
+      "id": "2:game-node:11",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 35,
+        "y": 46
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:12": {
+      "id": "2:game-node:12",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 32,
+        "y": 36
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:13": {
+      "id": "2:game-node:13",
+      "definitionId": "power_diffuser_1",
+      "position": {
+        "x": 30,
+        "y": 43
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:14": {
+      "id": "2:game-node:14",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 25,
+        "y": 37
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:15": {
+      "id": "2:game-node:15",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 33,
+        "y": 39
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:16": {
+      "id": "2:game-node:16",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 19,
+        "y": 37
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:17": {
+      "id": "2:game-node:17",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 15,
+        "y": 39
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:18": {
+      "id": "2:game-node:18",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 13,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:19": {
+      "id": "2:game-node:19",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 22,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:20": {
+      "id": "2:game-node:20",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 19,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:21": {
+      "id": "2:game-node:21",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 16,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:22": {
+      "id": "2:game-node:22",
+      "definitionId": "storager_1",
+      "position": {
+        "x": 14,
+        "y": 43
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "warehouse_submit": "r_warehouse_submit"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:23": {
+      "id": "2:game-node:23",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 14,
+        "y": 36
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:24": {
+      "id": "2:game-node:24",
+      "definitionId": "storager_1",
+      "position": {
+        "x": 20,
+        "y": 43
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "warehouse_submit": "r_warehouse_submit"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:25": {
+      "id": "2:game-node:25",
+      "definitionId": "pipe_converger",
+      "position": {
+        "x": 24,
+        "y": 40
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:26": {
+      "id": "2:game-node:26",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 19,
+        "y": 35
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:27": {
+      "id": "2:game-node:27",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 19,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_liquid_water",
+          "limit": null,
+          "perMinuteLimit": null
+        },
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_liquid_water"
+          },
+          "exclude": []
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:28": {
+      "id": "2:game-node:28",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 13,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:29": {
+      "id": "2:game-node:29",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 17,
+        "y": 46
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:30": {
+      "id": "2:game-node:30",
+      "definitionId": "pipe_converger",
+      "position": {
+        "x": 18,
+        "y": 40
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:31": {
+      "id": "2:game-node:31",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 20,
+        "y": 36
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:32": {
+      "id": "2:game-node:32",
+      "definitionId": "power_diffuser_1",
+      "position": {
+        "x": 18,
+        "y": 43
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:33": {
+      "id": "2:game-node:33",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 13,
+        "y": 37
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:34": {
+      "id": "2:game-node:34",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 21,
+        "y": 39
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:35": {
+      "id": "2:game-node:35",
+      "definitionId": "power_diffuser_1",
+      "position": {
+        "x": 42,
+        "y": 43
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:36": {
+      "id": "2:game-node:36",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 47,
+        "y": 46
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:37": {
+      "id": "2:game-node:37",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 37,
+        "y": 37
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:38": {
+      "id": "2:game-node:38",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 10,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:39": {
+      "id": "2:game-node:39",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 45,
+        "y": 39
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:40": {
+      "id": "2:game-node:40",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 41,
+        "y": 46
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:41": {
+      "id": "2:game-node:41",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 40,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:42": {
+      "id": "2:game-node:42",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 43,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:43": {
+      "id": "2:game-node:43",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 46,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:44": {
+      "id": "2:game-node:44",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 43,
+        "y": 37
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:45": {
+      "id": "2:game-node:45",
+      "definitionId": "pipe_converger",
+      "position": {
+        "x": 42,
+        "y": 40
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:46": {
+      "id": "2:game-node:46",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 39,
+        "y": 39
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:47": {
+      "id": "2:game-node:47",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 44,
+        "y": 36
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:48": {
+      "id": "2:game-node:48",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 37,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:49": {
+      "id": "2:game-node:49",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 46,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:50": {
+      "id": "2:game-node:50",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 43,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:51": {
+      "id": "2:game-node:51",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 11,
+        "y": 46
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:52": {
+      "id": "2:game-node:52",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 38,
+        "y": 36
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:53": {
+      "id": "2:game-node:53",
+      "definitionId": "pipe_converger",
+      "position": {
+        "x": 48,
+        "y": 40
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:54": {
+      "id": "2:game-node:54",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 22,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:55": {
+      "id": "2:game-node:55",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 19,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:56": {
+      "id": "2:game-node:56",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 16,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:57": {
+      "id": "2:game-node:57",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 37,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:58": {
+      "id": "2:game-node:58",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 10,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:59": {
+      "id": "2:game-node:59",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 9,
+        "y": 39
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:60": {
+      "id": "2:game-node:60",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 8,
+        "y": 36
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:61": {
+      "id": "2:game-node:61",
+      "definitionId": "storager_1",
+      "position": {
+        "x": 38,
+        "y": 43
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "warehouse_submit": "r_warehouse_submit"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:62": {
+      "id": "2:game-node:62",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 7,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:63": {
+      "id": "2:game-node:63",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 7,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_liquid_water",
+          "limit": null,
+          "perMinuteLimit": null
+        },
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_liquid_water"
+          },
+          "exclude": []
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:64": {
+      "id": "2:game-node:64",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 7,
+        "y": 35
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:65": {
+      "id": "2:game-node:65",
+      "definitionId": "pipe_converger",
+      "position": {
+        "x": 12,
+        "y": 40
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:66": {
+      "id": "2:game-node:66",
+      "definitionId": "storager_1",
+      "position": {
+        "x": 8,
+        "y": 43
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "warehouse_submit": "r_warehouse_submit"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:67": {
+      "id": "2:game-node:67",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 7,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:68": {
+      "id": "2:game-node:68",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 7,
+        "y": 37
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:69": {
+      "id": "2:game-node:69",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 40,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:70": {
+      "id": "2:game-node:70",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 23,
+        "y": 46
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:71": {
+      "id": "2:game-node:71",
+      "definitionId": "storager_1",
+      "position": {
+        "x": 44,
+        "y": 43
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "warehouse_submit": "r_warehouse_submit"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:72": {
+      "id": "2:game-node:72",
+      "definitionId": "liquid_cleaner_1",
+      "position": {
+        "x": 31,
+        "y": 47
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:73": {
+      "id": "2:game-node:73",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 31,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_liquid_water",
+          "limit": null,
+          "perMinuteLimit": null
+        },
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_liquid_water"
+          },
+          "exclude": []
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:74": {
+      "id": "2:game-node:74",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 31,
+        "y": 35
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:75": {
+      "id": "2:game-node:75",
+      "definitionId": "pipe_converger",
+      "position": {
+        "x": 36,
+        "y": 40
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:76": {
+      "id": "2:game-node:76",
+      "definitionId": "storager_1",
+      "position": {
+        "x": 32,
+        "y": 43
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "warehouse_submit": "r_warehouse_submit"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:77": {
+      "id": "2:game-node:77",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 26,
+        "y": 36
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "default": "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:78": {
+      "id": "2:game-node:78",
+      "definitionId": "storager_1",
+      "position": {
+        "x": 26,
+        "y": 43
+      },
+      "rotation": 0,
+      "config": {
+        "channelRecipes": {
+          "warehouse_submit": "r_warehouse_submit"
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:79": {
+      "id": "2:game-node:79",
+      "definitionId": "unloader_1",
+      "position": {
+        "x": 28,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:80": {
+      "id": "2:game-node:80",
+      "definitionId": "pipe_admission",
+      "position": {
+        "x": 43,
+        "y": 34
+      },
+      "rotation": 0,
+      "config": {
+        "portGroups[0].ports[0].admissionRule": {
+          "itemId": "item_liquid_water",
+          "limit": null,
+          "perMinuteLimit": null
+        },
+        "portGroups[0].ports[0].acceptRule": {
+          "base": {
+            "kind": "item",
+            "itemId": "item_liquid_water"
+          },
+          "exclude": []
+        }
+      },
+      "tags": []
+    },
+    "2:game-node:81": {
+      "id": "2:game-node:81",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 43,
+        "y": 35
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:82": {
+      "id": "2:game-node:82",
+      "definitionId": "pipe_converger",
+      "position": {
+        "x": 30,
+        "y": 40
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:83:0": {
+      "id": "2:game-node:83:0",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 48,
+        "y": 34
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:84:0": {
+      "id": "2:game-node:84:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 42,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:84:1": {
+      "id": "2:game-node:84:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 41,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:84:2": {
+      "id": "2:game-node:84:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 40,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:84:3": {
+      "id": "2:game-node:84:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 39,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:84:4": {
+      "id": "2:game-node:84:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 38,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:84:5": {
+      "id": "2:game-node:84:5",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 37,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:84:6": {
+      "id": "2:game-node:84:6",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 37,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:85:0": {
+      "id": "2:game-node:85:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 30,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:85:1": {
+      "id": "2:game-node:85:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 30,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:85:2": {
+      "id": "2:game-node:85:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 29,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:85:3": {
+      "id": "2:game-node:85:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 29,
+        "y": 43
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:85:4": {
+      "id": "2:game-node:85:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 29,
+        "y": 44
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:85:5": {
+      "id": "2:game-node:85:5",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 29,
+        "y": 45
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:86:0": {
+      "id": "2:game-node:86:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 29,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:86:1": {
+      "id": "2:game-node:86:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 30,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:86:2": {
+      "id": "2:game-node:86:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 30,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:86:3": {
+      "id": "2:game-node:86:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 30,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:87:0": {
+      "id": "2:game-node:87:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 27,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:88:0": {
+      "id": "2:game-node:88:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 28,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:88:1": {
+      "id": "2:game-node:88:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 27,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:88:2": {
+      "id": "2:game-node:88:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 26,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:89:0": {
+      "id": "2:game-node:89:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 32,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:90:0": {
+      "id": "2:game-node:90:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 32,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:90:1": {
+      "id": "2:game-node:90:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 32,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:90:2": {
+      "id": "2:game-node:90:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 32,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:90:3": {
+      "id": "2:game-node:90:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 32,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:91:0": {
+      "id": "2:game-node:91:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 31,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:92:0": {
+      "id": "2:game-node:92:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 30,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:92:1": {
+      "id": "2:game-node:92:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 29,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:92:2": {
+      "id": "2:game-node:92:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 28,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:92:3": {
+      "id": "2:game-node:92:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 27,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:92:4": {
+      "id": "2:game-node:92:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 26,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:92:5": {
+      "id": "2:game-node:92:5",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 25,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:92:6": {
+      "id": "2:game-node:92:6",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 25,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:93:0": {
+      "id": "2:game-node:93:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 34,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:93:1": {
+      "id": "2:game-node:93:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 33,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:93:2": {
+      "id": "2:game-node:93:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 32,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:94:0": {
+      "id": "2:game-node:94:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 29,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:94:1": {
+      "id": "2:game-node:94:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 29,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:94:2": {
+      "id": "2:game-node:94:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 29,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:94:3": {
+      "id": "2:game-node:94:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 29,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:95:0": {
+      "id": "2:game-node:95:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 33,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:96:0": {
+      "id": "2:game-node:96:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 26,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:96:1": {
+      "id": "2:game-node:96:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 26,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:96:2": {
+      "id": "2:game-node:96:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 26,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:96:3": {
+      "id": "2:game-node:96:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 26,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:97:0": {
+      "id": "2:game-node:97:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 25,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:97:1": {
+      "id": "2:game-node:97:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 25,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:97:2": {
+      "id": "2:game-node:97:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 25,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:97:3": {
+      "id": "2:game-node:97:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 26,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:98:0": {
+      "id": "2:game-node:98:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 35,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:98:1": {
+      "id": "2:game-node:98:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 35,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:98:2": {
+      "id": "2:game-node:98:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 35,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:98:3": {
+      "id": "2:game-node:98:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 35,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:99:0": {
+      "id": "2:game-node:99:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 31,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:99:1": {
+      "id": "2:game-node:99:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 31,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:99:2": {
+      "id": "2:game-node:99:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 31,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:99:3": {
+      "id": "2:game-node:99:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 32,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:100:0": {
+      "id": "2:game-node:100:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 26,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:101:0": {
+      "id": "2:game-node:101:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 35,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:101:1": {
+      "id": "2:game-node:101:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 36,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:101:2": {
+      "id": "2:game-node:101:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 36,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:101:3": {
+      "id": "2:game-node:101:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 36,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:102:0": {
+      "id": "2:game-node:102:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 36,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:102:1": {
+      "id": "2:game-node:102:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 36,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:102:2": {
+      "id": "2:game-node:102:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 35,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:102:3": {
+      "id": "2:game-node:102:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 35,
+        "y": 43
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:102:4": {
+      "id": "2:game-node:102:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 35,
+        "y": 44
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:102:5": {
+      "id": "2:game-node:102:5",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 35,
+        "y": 45
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:103:0": {
+      "id": "2:game-node:103:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 18,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:103:1": {
+      "id": "2:game-node:103:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 18,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:103:2": {
+      "id": "2:game-node:103:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 17,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:103:3": {
+      "id": "2:game-node:103:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 17,
+        "y": 43
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:103:4": {
+      "id": "2:game-node:103:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 17,
+        "y": 44
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:103:5": {
+      "id": "2:game-node:103:5",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 17,
+        "y": 45
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:104:0": {
+      "id": "2:game-node:104:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 17,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:104:1": {
+      "id": "2:game-node:104:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 18,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:104:2": {
+      "id": "2:game-node:104:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 18,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:104:3": {
+      "id": "2:game-node:104:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 18,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:105:0": {
+      "id": "2:game-node:105:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 15,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:106:0": {
+      "id": "2:game-node:106:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 16,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:106:1": {
+      "id": "2:game-node:106:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 15,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:106:2": {
+      "id": "2:game-node:106:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 14,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:107:0": {
+      "id": "2:game-node:107:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 20,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:108:0": {
+      "id": "2:game-node:108:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 22,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:108:1": {
+      "id": "2:game-node:108:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 21,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:108:2": {
+      "id": "2:game-node:108:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 20,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:109:0": {
+      "id": "2:game-node:109:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 17,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:109:1": {
+      "id": "2:game-node:109:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 17,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:109:2": {
+      "id": "2:game-node:109:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 17,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:109:3": {
+      "id": "2:game-node:109:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 17,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:110:0": {
+      "id": "2:game-node:110:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 21,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:111:0": {
+      "id": "2:game-node:111:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 14,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:111:1": {
+      "id": "2:game-node:111:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 14,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:111:2": {
+      "id": "2:game-node:111:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 14,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:111:3": {
+      "id": "2:game-node:111:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 14,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:112:0": {
+      "id": "2:game-node:112:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 13,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:112:1": {
+      "id": "2:game-node:112:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 13,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:112:2": {
+      "id": "2:game-node:112:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 13,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:112:3": {
+      "id": "2:game-node:112:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 14,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:113:0": {
+      "id": "2:game-node:113:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 23,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:113:1": {
+      "id": "2:game-node:113:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 23,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:113:2": {
+      "id": "2:game-node:113:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 23,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:113:3": {
+      "id": "2:game-node:113:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 23,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:114:0": {
+      "id": "2:game-node:114:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 19,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:114:1": {
+      "id": "2:game-node:114:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 19,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:114:2": {
+      "id": "2:game-node:114:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 19,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:114:3": {
+      "id": "2:game-node:114:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 20,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:115:0": {
+      "id": "2:game-node:115:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 14,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:116:0": {
+      "id": "2:game-node:116:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 23,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:116:1": {
+      "id": "2:game-node:116:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 24,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:116:2": {
+      "id": "2:game-node:116:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 24,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:116:3": {
+      "id": "2:game-node:116:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 24,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:117:0": {
+      "id": "2:game-node:117:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 24,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:117:1": {
+      "id": "2:game-node:117:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 24,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:117:2": {
+      "id": "2:game-node:117:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 23,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:117:3": {
+      "id": "2:game-node:117:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 23,
+        "y": 43
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:117:4": {
+      "id": "2:game-node:117:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 23,
+        "y": 44
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:117:5": {
+      "id": "2:game-node:117:5",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 23,
+        "y": 45
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:118:0": {
+      "id": "2:game-node:118:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 47,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:118:1": {
+      "id": "2:game-node:118:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 47,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:118:2": {
+      "id": "2:game-node:118:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 47,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:118:3": {
+      "id": "2:game-node:118:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 47,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:119:0": {
+      "id": "2:game-node:119:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 37,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:119:1": {
+      "id": "2:game-node:119:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 37,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:119:2": {
+      "id": "2:game-node:119:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 37,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:119:3": {
+      "id": "2:game-node:119:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 38,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:120:0": {
+      "id": "2:game-node:120:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 38,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:121:0": {
+      "id": "2:game-node:121:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 38,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:121:1": {
+      "id": "2:game-node:121:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 38,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:121:2": {
+      "id": "2:game-node:121:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 38,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:121:3": {
+      "id": "2:game-node:121:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 38,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:122:0": {
+      "id": "2:game-node:122:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 47,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:122:1": {
+      "id": "2:game-node:122:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 48,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:122:2": {
+      "id": "2:game-node:122:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 48,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:122:3": {
+      "id": "2:game-node:122:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 48,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:123:0": {
+      "id": "2:game-node:123:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 10,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:123:1": {
+      "id": "2:game-node:123:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 9,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:123:2": {
+      "id": "2:game-node:123:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 8,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:124:0": {
+      "id": "2:game-node:124:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 9,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:125:0": {
+      "id": "2:game-node:125:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 11,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:125:1": {
+      "id": "2:game-node:125:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 11,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:125:2": {
+      "id": "2:game-node:125:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 11,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:125:3": {
+      "id": "2:game-node:125:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 11,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:126:0": {
+      "id": "2:game-node:126:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 11,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:126:1": {
+      "id": "2:game-node:126:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 12,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:126:2": {
+      "id": "2:game-node:126:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 12,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:126:3": {
+      "id": "2:game-node:126:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 12,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:127:0": {
+      "id": "2:game-node:127:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 12,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:127:1": {
+      "id": "2:game-node:127:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 12,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:127:2": {
+      "id": "2:game-node:127:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 11,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:127:3": {
+      "id": "2:game-node:127:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 11,
+        "y": 43
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:127:4": {
+      "id": "2:game-node:127:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 11,
+        "y": 44
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:127:5": {
+      "id": "2:game-node:127:5",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 11,
+        "y": 45
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:128:0": {
+      "id": "2:game-node:128:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 20,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:128:1": {
+      "id": "2:game-node:128:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 20,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:128:2": {
+      "id": "2:game-node:128:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 20,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:128:3": {
+      "id": "2:game-node:128:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 20,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:129:0": {
+      "id": "2:game-node:129:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 19,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:130:0": {
+      "id": "2:game-node:130:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 18,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:130:1": {
+      "id": "2:game-node:130:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 17,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:130:2": {
+      "id": "2:game-node:130:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 16,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:130:3": {
+      "id": "2:game-node:130:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 15,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:130:4": {
+      "id": "2:game-node:130:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 14,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:130:5": {
+      "id": "2:game-node:130:5",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 13,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:130:6": {
+      "id": "2:game-node:130:6",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 13,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:131:0": {
+      "id": "2:game-node:131:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 46,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:131:1": {
+      "id": "2:game-node:131:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 45,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:131:2": {
+      "id": "2:game-node:131:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 44,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:132:0": {
+      "id": "2:game-node:132:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 41,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:132:1": {
+      "id": "2:game-node:132:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 41,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:132:2": {
+      "id": "2:game-node:132:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 41,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:132:3": {
+      "id": "2:game-node:132:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 41,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:133:0": {
+      "id": "2:game-node:133:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 41,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:133:1": {
+      "id": "2:game-node:133:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 42,
+        "y": 37
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:133:2": {
+      "id": "2:game-node:133:2",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 42,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:133:3": {
+      "id": "2:game-node:133:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 42,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:134:0": {
+      "id": "2:game-node:134:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 42,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:134:1": {
+      "id": "2:game-node:134:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 42,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:134:2": {
+      "id": "2:game-node:134:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 41,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:134:3": {
+      "id": "2:game-node:134:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 41,
+        "y": 43
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:134:4": {
+      "id": "2:game-node:134:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 41,
+        "y": 44
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:134:5": {
+      "id": "2:game-node:134:5",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 41,
+        "y": 45
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:135:0": {
+      "id": "2:game-node:135:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 43,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:135:1": {
+      "id": "2:game-node:135:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 43,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:135:2": {
+      "id": "2:game-node:135:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 43,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:135:3": {
+      "id": "2:game-node:135:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 44,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:136:0": {
+      "id": "2:game-node:136:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 40,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:136:1": {
+      "id": "2:game-node:136:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 180,
+      "position": {
+        "x": 39,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:136:2": {
+      "id": "2:game-node:136:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 38,
+        "y": 46
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:137:0": {
+      "id": "2:game-node:137:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 7,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:138:0": {
+      "id": "2:game-node:138:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 8,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:139:0": {
+      "id": "2:game-node:139:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 8,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:139:1": {
+      "id": "2:game-node:139:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 8,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:139:2": {
+      "id": "2:game-node:139:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 8,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:139:3": {
+      "id": "2:game-node:139:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 8,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:140:0": {
+      "id": "2:game-node:140:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 7,
+        "y": 38
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:140:1": {
+      "id": "2:game-node:140:1",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 7,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:140:2": {
+      "id": "2:game-node:140:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 7,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:140:3": {
+      "id": "2:game-node:140:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 0,
+      "position": {
+        "x": 8,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:141:0": {
+      "id": "2:game-node:141:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 45,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:142:0": {
+      "id": "2:game-node:142:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 44,
+        "y": 35
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:143:0": {
+      "id": "2:game-node:143:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 43,
+        "y": 36
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:144:0": {
+      "id": "2:game-node:144:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 39,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:145:0": {
+      "id": "2:game-node:145:0",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 48,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:145:1": {
+      "id": "2:game-node:145:1",
+      "definitionId": "pipe_turn_cw_1x1",
+      "rotation": 270,
+      "position": {
+        "x": 48,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:145:2": {
+      "id": "2:game-node:145:2",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 47,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:145:3": {
+      "id": "2:game-node:145:3",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 47,
+        "y": 43
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:145:4": {
+      "id": "2:game-node:145:4",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 47,
+        "y": 44
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:145:5": {
+      "id": "2:game-node:145:5",
+      "definitionId": "pipe_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 47,
+        "y": 45
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:146:0": {
+      "id": "2:game-node:146:0",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 44,
+        "y": 39
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:146:1": {
+      "id": "2:game-node:146:1",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 44,
+        "y": 40
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:146:2": {
+      "id": "2:game-node:146:2",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 44,
+        "y": 41
+      },
+      "config": {},
+      "tags": []
+    },
+    "2:game-node:146:3": {
+      "id": "2:game-node:146:3",
+      "definitionId": "belt_straight_1x1",
+      "rotation": 90,
+      "position": {
+        "x": 44,
+        "y": 42
+      },
+      "config": {},
+      "tags": []
+    },
+    "core:1": {
+      "id": "core:1",
+      "definitionId": "sp_sub_hub_1",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "outer:water-w30-32": {
+      "id": "outer:water-w30-32",
+      "definitionId": "udpipe_unloader_2",
+      "position": {
+        "x": -3,
+        "y": 29
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "outer:water-e0": {
+      "id": "outer:water-e0",
+      "definitionId": "udpipe_unloader_2",
+      "position": {
+        "x": 57,
+        "y": 25
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:water-e1": {
+      "id": "outer:water-e1",
+      "definitionId": "udpipe_unloader_2",
+      "position": {
+        "x": 57,
+        "y": 30
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:water-e2": {
+      "id": "outer:water-e2",
+      "definitionId": "udpipe_unloader_2",
+      "position": {
+        "x": 57,
+        "y": 35
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e29:0": {
+      "id": "outer:pipe-e29:0",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 56,
+        "y": 26
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e29:1": {
+      "id": "outer:pipe-e29:1",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 55,
+        "y": 26
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e29:2": {
+      "id": "outer:pipe-e29:2",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 54,
+        "y": 26
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e29:3": {
+      "id": "outer:pipe-e29:3",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 53,
+        "y": 26
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e29:4": {
+      "id": "outer:pipe-e29:4",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 52,
+        "y": 26
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e29:5": {
+      "id": "outer:pipe-e29:5",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "position": {
+        "x": 51,
+        "y": 26
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e29:6": {
+      "id": "outer:pipe-e29:6",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 51,
+        "y": 27
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e29:7": {
+      "id": "outer:pipe-e29:7",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 51,
+        "y": 28
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e29:8": {
+      "id": "outer:pipe-e29:8",
+      "definitionId": "pipe_turn_cw_1x1",
+      "position": {
+        "x": 51,
+        "y": 29
+      },
+      "rotation": 270,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e29:9": {
+      "id": "outer:pipe-e29:9",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 50,
+        "y": 29
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e30:0": {
+      "id": "outer:pipe-e30:0",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 56,
+        "y": 28
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e30:1": {
+      "id": "outer:pipe-e30:1",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 55,
+        "y": 28
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e30:2": {
+      "id": "outer:pipe-e30:2",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 54,
+        "y": 28
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e30:3": {
+      "id": "outer:pipe-e30:3",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 53,
+        "y": 28
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e30:4": {
+      "id": "outer:pipe-e30:4",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "position": {
+        "x": 52,
+        "y": 28
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e30:5": {
+      "id": "outer:pipe-e30:5",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 52,
+        "y": 29
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e30:6": {
+      "id": "outer:pipe-e30:6",
+      "definitionId": "pipe_turn_cw_1x1",
+      "position": {
+        "x": 52,
+        "y": 30
+      },
+      "rotation": 270,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e30:7": {
+      "id": "outer:pipe-e30:7",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 51,
+        "y": 30
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e30:8": {
+      "id": "outer:pipe-e30:8",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 50,
+        "y": 30
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e31:0": {
+      "id": "outer:pipe-e31:0",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 56,
+        "y": 31
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e31:1": {
+      "id": "outer:pipe-e31:1",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 55,
+        "y": 31
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e31:2": {
+      "id": "outer:pipe-e31:2",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 54,
+        "y": 31
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e31:3": {
+      "id": "outer:pipe-e31:3",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 53,
+        "y": 31
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e31:4": {
+      "id": "outer:pipe-e31:4",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 52,
+        "y": 31
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e31:5": {
+      "id": "outer:pipe-e31:5",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 51,
+        "y": 31
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e31:6": {
+      "id": "outer:pipe-e31:6",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 50,
+        "y": 31
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e32:0": {
+      "id": "outer:pipe-e32:0",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 56,
+        "y": 33
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e32:1": {
+      "id": "outer:pipe-e32:1",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 55,
+        "y": 33
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e32:2": {
+      "id": "outer:pipe-e32:2",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 54,
+        "y": 33
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e32:3": {
+      "id": "outer:pipe-e32:3",
+      "definitionId": "pipe_turn_cw_1x1",
+      "position": {
+        "x": 53,
+        "y": 33
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e32:4": {
+      "id": "outer:pipe-e32:4",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "position": {
+        "x": 53,
+        "y": 32
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e32:5": {
+      "id": "outer:pipe-e32:5",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 52,
+        "y": 32
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e32:6": {
+      "id": "outer:pipe-e32:6",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 51,
+        "y": 32
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e32:7": {
+      "id": "outer:pipe-e32:7",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 50,
+        "y": 32
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e33:0": {
+      "id": "outer:pipe-e33:0",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 56,
+        "y": 36
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e33:1": {
+      "id": "outer:pipe-e33:1",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 55,
+        "y": 36
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e33:2": {
+      "id": "outer:pipe-e33:2",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 54,
+        "y": 36
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e33:3": {
+      "id": "outer:pipe-e33:3",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 53,
+        "y": 36
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e33:4": {
+      "id": "outer:pipe-e33:4",
+      "definitionId": "pipe_turn_cw_1x1",
+      "position": {
+        "x": 52,
+        "y": 36
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e33:5": {
+      "id": "outer:pipe-e33:5",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 52,
+        "y": 35
+      },
+      "rotation": 270,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e33:6": {
+      "id": "outer:pipe-e33:6",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 52,
+        "y": 34
+      },
+      "rotation": 270,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e33:7": {
+      "id": "outer:pipe-e33:7",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "position": {
+        "x": 52,
+        "y": 33
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e33:8": {
+      "id": "outer:pipe-e33:8",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 51,
+        "y": 33
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e33:9": {
+      "id": "outer:pipe-e33:9",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 50,
+        "y": 33
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e34:0": {
+      "id": "outer:pipe-e34:0",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 56,
+        "y": 38
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e34:1": {
+      "id": "outer:pipe-e34:1",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 55,
+        "y": 38
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e34:2": {
+      "id": "outer:pipe-e34:2",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 54,
+        "y": 38
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e34:3": {
+      "id": "outer:pipe-e34:3",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 53,
+        "y": 38
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e34:4": {
+      "id": "outer:pipe-e34:4",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 52,
+        "y": 38
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e34:5": {
+      "id": "outer:pipe-e34:5",
+      "definitionId": "pipe_turn_cw_1x1",
+      "position": {
+        "x": 51,
+        "y": 38
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e34:6": {
+      "id": "outer:pipe-e34:6",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 51,
+        "y": 37
+      },
+      "rotation": 270,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e34:7": {
+      "id": "outer:pipe-e34:7",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 51,
+        "y": 36
+      },
+      "rotation": 270,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e34:8": {
+      "id": "outer:pipe-e34:8",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 51,
+        "y": 35
+      },
+      "rotation": 270,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e34:9": {
+      "id": "outer:pipe-e34:9",
+      "definitionId": "pipe_turn_ccw_1x1",
+      "position": {
+        "x": 51,
+        "y": 34
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    },
+    "outer:pipe-e34:10": {
+      "id": "outer:pipe-e34:10",
+      "definitionId": "pipe_straight_1x1",
+      "position": {
+        "x": 50,
+        "y": 34
+      },
+      "rotation": 180,
+      "config": {},
+      "tags": []
+    }
+  },
+  "entityOrder": [
+    "1:game-node:1",
+    "1:game-node:2",
+    "1:game-node:3",
+    "1:game-node:4",
+    "1:game-node:5",
+    "1:game-node:6",
+    "1:game-node:7",
+    "1:game-node:8",
+    "1:game-node:9",
+    "1:game-node:10",
+    "1:game-node:11",
+    "1:game-node:12",
+    "1:game-node:13",
+    "1:game-node:14",
+    "1:game-node:15",
+    "1:game-node:16",
+    "1:game-node:17",
+    "1:game-node:18",
+    "1:game-node:19",
+    "1:game-node:20",
+    "1:game-node:21",
+    "1:game-node:22",
+    "1:game-node:23",
+    "1:game-node:24",
+    "1:game-node:25",
+    "1:game-node:26",
+    "1:game-node:27",
+    "1:game-node:28",
+    "1:game-node:29",
+    "1:game-node:30",
+    "1:game-node:31",
+    "1:game-node:32",
+    "1:game-node:33",
+    "1:game-node:34",
+    "1:game-node:35",
+    "1:game-node:36",
+    "1:game-node:37",
+    "1:game-node:38",
+    "1:game-node:39",
+    "1:game-node:40",
+    "1:game-node:41",
+    "1:game-node:42",
+    "1:game-node:43",
+    "1:game-node:44",
+    "1:game-node:45",
+    "1:game-node:46",
+    "1:game-node:47",
+    "1:game-node:48",
+    "1:game-node:49",
+    "1:game-node:50",
+    "1:game-node:51",
+    "1:game-node:52",
+    "1:game-node:53",
+    "1:game-node:54",
+    "1:game-node:55",
+    "1:game-node:56",
+    "1:game-node:57",
+    "1:game-node:58",
+    "1:game-node:59",
+    "1:game-node:60",
+    "1:game-node:61",
+    "1:game-node:62",
+    "1:game-node:63",
+    "1:game-node:64",
+    "1:game-node:65",
+    "1:game-node:66",
+    "1:game-node:67",
+    "1:game-node:68",
+    "1:game-node:69",
+    "1:game-node:70",
+    "1:game-node:71",
+    "1:game-node:72",
+    "1:game-node:73",
+    "1:game-node:74",
+    "1:game-node:75",
+    "1:game-node:76",
+    "1:game-node:77",
+    "1:game-node:78",
+    "1:game-node:79",
+    "1:game-node:80",
+    "1:game-node:81",
+    "1:game-node:82",
+    "1:game-node:83",
+    "1:game-node:84",
+    "1:game-node:85",
+    "1:game-node:86",
+    "1:game-node:87",
+    "1:game-node:88",
+    "1:game-node:89",
+    "1:game-node:90",
+    "1:game-node:91",
+    "1:game-node:92",
+    "1:game-node:93",
+    "1:game-node:94",
+    "1:game-node:95",
+    "1:game-node:96",
+    "1:game-node:97",
+    "1:game-node:98:0",
+    "1:game-node:98:1",
+    "1:game-node:98:2",
+    "1:game-node:98:3",
+    "1:game-node:98:4",
+    "1:game-node:98:5",
+    "1:game-node:99:0",
+    "1:game-node:99:1",
+    "1:game-node:99:2",
+    "1:game-node:99:3",
+    "1:game-node:100:0",
+    "1:game-node:101:0",
+    "1:game-node:102:0",
+    "1:game-node:103:0",
+    "1:game-node:104:0",
+    "1:game-node:105:0",
+    "1:game-node:105:1",
+    "1:game-node:105:2",
+    "1:game-node:105:3",
+    "1:game-node:105:4",
+    "1:game-node:105:5",
+    "1:game-node:105:6",
+    "1:game-node:105:7",
+    "1:game-node:105:8",
+    "1:game-node:105:9",
+    "1:game-node:106:0",
+    "1:game-node:106:1",
+    "1:game-node:106:2",
+    "1:game-node:106:3",
+    "1:game-node:106:4",
+    "1:game-node:106:5",
+    "1:game-node:106:6",
+    "1:game-node:107:0",
+    "1:game-node:108:0",
+    "1:game-node:108:1",
+    "1:game-node:108:2",
+    "1:game-node:108:3",
+    "1:game-node:108:4",
+    "1:game-node:108:5",
+    "1:game-node:108:6",
+    "1:game-node:108:7",
+    "1:game-node:108:8",
+    "1:game-node:108:9",
+    "1:game-node:108:10",
+    "1:game-node:108:11",
+    "1:game-node:108:12",
+    "1:game-node:108:13",
+    "1:game-node:108:14",
+    "1:game-node:108:15",
+    "1:game-node:108:16",
+    "1:game-node:108:17",
+    "1:game-node:108:18",
+    "1:game-node:108:19",
+    "1:game-node:108:20",
+    "1:game-node:108:21",
+    "1:game-node:108:22",
+    "1:game-node:108:23",
+    "1:game-node:109:0",
+    "1:game-node:110:0",
+    "1:game-node:111:0",
+    "1:game-node:112:0",
+    "1:game-node:112:1",
+    "1:game-node:112:2",
+    "1:game-node:112:3",
+    "1:game-node:113:0",
+    "1:game-node:114:0",
+    "1:game-node:115:0",
+    "1:game-node:116:0",
+    "1:game-node:116:1",
+    "1:game-node:116:2",
+    "1:game-node:116:3",
+    "1:game-node:116:4",
+    "1:game-node:116:5",
+    "1:game-node:116:6",
+    "1:game-node:116:7",
+    "1:game-node:116:8",
+    "1:game-node:116:9",
+    "1:game-node:116:10",
+    "1:game-node:116:11",
+    "1:game-node:116:12",
+    "1:game-node:116:13",
+    "1:game-node:116:14",
+    "1:game-node:116:15",
+    "1:game-node:116:16",
+    "1:game-node:116:17",
+    "1:game-node:117:0",
+    "1:game-node:117:1",
+    "1:game-node:117:2",
+    "1:game-node:117:3",
+    "1:game-node:117:4",
+    "1:game-node:117:5",
+    "1:game-node:117:6",
+    "1:game-node:117:7",
+    "1:game-node:118:0",
+    "1:game-node:118:1",
+    "1:game-node:118:2",
+    "1:game-node:119:0",
+    "1:game-node:119:1",
+    "1:game-node:120:0",
+    "1:game-node:120:1",
+    "1:game-node:120:2",
+    "1:game-node:120:3",
+    "1:game-node:121:0",
+    "1:game-node:121:1",
+    "1:game-node:121:2",
+    "1:game-node:121:3",
+    "1:game-node:122:0",
+    "1:game-node:122:1",
+    "1:game-node:122:2",
+    "1:game-node:122:3",
+    "1:game-node:123:0",
+    "1:game-node:124:0",
+    "1:game-node:124:1",
+    "1:game-node:124:2",
+    "1:game-node:125:0",
+    "1:game-node:125:1",
+    "1:game-node:125:2",
+    "1:game-node:125:3",
+    "1:game-node:125:4",
+    "1:game-node:125:5",
+    "1:game-node:125:6",
+    "1:game-node:125:7",
+    "1:game-node:125:8",
+    "1:game-node:125:9",
+    "1:game-node:125:10",
+    "1:game-node:125:11",
+    "1:game-node:125:12",
+    "1:game-node:125:13",
+    "1:game-node:125:14",
+    "1:game-node:125:15",
+    "1:game-node:125:16",
+    "1:game-node:125:17",
+    "1:game-node:125:18",
+    "1:game-node:125:19",
+    "1:game-node:125:20",
+    "1:game-node:125:21",
+    "1:game-node:126:0",
+    "1:game-node:126:1",
+    "1:game-node:126:2",
+    "1:game-node:127:0",
+    "1:game-node:128:0",
+    "1:game-node:128:1",
+    "1:game-node:128:2",
+    "1:game-node:128:3",
+    "1:game-node:129:0",
+    "1:game-node:129:1",
+    "1:game-node:129:2",
+    "1:game-node:129:3",
+    "1:game-node:130:0",
+    "1:game-node:130:1",
+    "1:game-node:130:2",
+    "1:game-node:130:3",
+    "1:game-node:131:0",
+    "1:game-node:132:0",
+    "1:game-node:132:1",
+    "1:game-node:132:2",
+    "1:game-node:132:3",
+    "1:game-node:132:4",
+    "1:game-node:132:5",
+    "1:game-node:132:6",
+    "1:game-node:133:0",
+    "1:game-node:133:1",
+    "1:game-node:133:2",
+    "1:game-node:133:3",
+    "1:game-node:133:4",
+    "1:game-node:133:5",
+    "1:game-node:133:6",
+    "1:game-node:133:7",
+    "1:game-node:133:8",
+    "1:game-node:133:9",
+    "1:game-node:133:10",
+    "1:game-node:134:0",
+    "1:game-node:134:1",
+    "1:game-node:134:2",
+    "1:game-node:134:3",
+    "1:game-node:135:0",
+    "1:game-node:136:0",
+    "1:game-node:136:1",
+    "1:game-node:136:2",
+    "1:game-node:136:3",
+    "1:game-node:136:4",
+    "1:game-node:137:0",
+    "2:game-node:1",
+    "2:game-node:2",
+    "2:game-node:3",
+    "2:game-node:4",
+    "2:game-node:5",
+    "2:game-node:6",
+    "2:game-node:7",
+    "2:game-node:8",
+    "2:game-node:9",
+    "2:game-node:10",
+    "2:game-node:11",
+    "2:game-node:12",
+    "2:game-node:13",
+    "2:game-node:14",
+    "2:game-node:15",
+    "2:game-node:16",
+    "2:game-node:17",
+    "2:game-node:18",
+    "2:game-node:19",
+    "2:game-node:20",
+    "2:game-node:21",
+    "2:game-node:22",
+    "2:game-node:23",
+    "2:game-node:24",
+    "2:game-node:25",
+    "2:game-node:26",
+    "2:game-node:27",
+    "2:game-node:28",
+    "2:game-node:29",
+    "2:game-node:30",
+    "2:game-node:31",
+    "2:game-node:32",
+    "2:game-node:33",
+    "2:game-node:34",
+    "2:game-node:35",
+    "2:game-node:36",
+    "2:game-node:37",
+    "2:game-node:38",
+    "2:game-node:39",
+    "2:game-node:40",
+    "2:game-node:41",
+    "2:game-node:42",
+    "2:game-node:43",
+    "2:game-node:44",
+    "2:game-node:45",
+    "2:game-node:46",
+    "2:game-node:47",
+    "2:game-node:48",
+    "2:game-node:49",
+    "2:game-node:50",
+    "2:game-node:51",
+    "2:game-node:52",
+    "2:game-node:53",
+    "2:game-node:54",
+    "2:game-node:55",
+    "2:game-node:56",
+    "2:game-node:57",
+    "2:game-node:58",
+    "2:game-node:59",
+    "2:game-node:60",
+    "2:game-node:61",
+    "2:game-node:62",
+    "2:game-node:63",
+    "2:game-node:64",
+    "2:game-node:65",
+    "2:game-node:66",
+    "2:game-node:67",
+    "2:game-node:68",
+    "2:game-node:69",
+    "2:game-node:70",
+    "2:game-node:71",
+    "2:game-node:72",
+    "2:game-node:73",
+    "2:game-node:74",
+    "2:game-node:75",
+    "2:game-node:76",
+    "2:game-node:77",
+    "2:game-node:78",
+    "2:game-node:79",
+    "2:game-node:80",
+    "2:game-node:81",
+    "2:game-node:82",
+    "2:game-node:83:0",
+    "2:game-node:84:0",
+    "2:game-node:84:1",
+    "2:game-node:84:2",
+    "2:game-node:84:3",
+    "2:game-node:84:4",
+    "2:game-node:84:5",
+    "2:game-node:84:6",
+    "2:game-node:85:0",
+    "2:game-node:85:1",
+    "2:game-node:85:2",
+    "2:game-node:85:3",
+    "2:game-node:85:4",
+    "2:game-node:85:5",
+    "2:game-node:86:0",
+    "2:game-node:86:1",
+    "2:game-node:86:2",
+    "2:game-node:86:3",
+    "2:game-node:87:0",
+    "2:game-node:88:0",
+    "2:game-node:88:1",
+    "2:game-node:88:2",
+    "2:game-node:89:0",
+    "2:game-node:90:0",
+    "2:game-node:90:1",
+    "2:game-node:90:2",
+    "2:game-node:90:3",
+    "2:game-node:91:0",
+    "2:game-node:92:0",
+    "2:game-node:92:1",
+    "2:game-node:92:2",
+    "2:game-node:92:3",
+    "2:game-node:92:4",
+    "2:game-node:92:5",
+    "2:game-node:92:6",
+    "2:game-node:93:0",
+    "2:game-node:93:1",
+    "2:game-node:93:2",
+    "2:game-node:94:0",
+    "2:game-node:94:1",
+    "2:game-node:94:2",
+    "2:game-node:94:3",
+    "2:game-node:95:0",
+    "2:game-node:96:0",
+    "2:game-node:96:1",
+    "2:game-node:96:2",
+    "2:game-node:96:3",
+    "2:game-node:97:0",
+    "2:game-node:97:1",
+    "2:game-node:97:2",
+    "2:game-node:97:3",
+    "2:game-node:98:0",
+    "2:game-node:98:1",
+    "2:game-node:98:2",
+    "2:game-node:98:3",
+    "2:game-node:99:0",
+    "2:game-node:99:1",
+    "2:game-node:99:2",
+    "2:game-node:99:3",
+    "2:game-node:100:0",
+    "2:game-node:101:0",
+    "2:game-node:101:1",
+    "2:game-node:101:2",
+    "2:game-node:101:3",
+    "2:game-node:102:0",
+    "2:game-node:102:1",
+    "2:game-node:102:2",
+    "2:game-node:102:3",
+    "2:game-node:102:4",
+    "2:game-node:102:5",
+    "2:game-node:103:0",
+    "2:game-node:103:1",
+    "2:game-node:103:2",
+    "2:game-node:103:3",
+    "2:game-node:103:4",
+    "2:game-node:103:5",
+    "2:game-node:104:0",
+    "2:game-node:104:1",
+    "2:game-node:104:2",
+    "2:game-node:104:3",
+    "2:game-node:105:0",
+    "2:game-node:106:0",
+    "2:game-node:106:1",
+    "2:game-node:106:2",
+    "2:game-node:107:0",
+    "2:game-node:108:0",
+    "2:game-node:108:1",
+    "2:game-node:108:2",
+    "2:game-node:109:0",
+    "2:game-node:109:1",
+    "2:game-node:109:2",
+    "2:game-node:109:3",
+    "2:game-node:110:0",
+    "2:game-node:111:0",
+    "2:game-node:111:1",
+    "2:game-node:111:2",
+    "2:game-node:111:3",
+    "2:game-node:112:0",
+    "2:game-node:112:1",
+    "2:game-node:112:2",
+    "2:game-node:112:3",
+    "2:game-node:113:0",
+    "2:game-node:113:1",
+    "2:game-node:113:2",
+    "2:game-node:113:3",
+    "2:game-node:114:0",
+    "2:game-node:114:1",
+    "2:game-node:114:2",
+    "2:game-node:114:3",
+    "2:game-node:115:0",
+    "2:game-node:116:0",
+    "2:game-node:116:1",
+    "2:game-node:116:2",
+    "2:game-node:116:3",
+    "2:game-node:117:0",
+    "2:game-node:117:1",
+    "2:game-node:117:2",
+    "2:game-node:117:3",
+    "2:game-node:117:4",
+    "2:game-node:117:5",
+    "2:game-node:118:0",
+    "2:game-node:118:1",
+    "2:game-node:118:2",
+    "2:game-node:118:3",
+    "2:game-node:119:0",
+    "2:game-node:119:1",
+    "2:game-node:119:2",
+    "2:game-node:119:3",
+    "2:game-node:120:0",
+    "2:game-node:121:0",
+    "2:game-node:121:1",
+    "2:game-node:121:2",
+    "2:game-node:121:3",
+    "2:game-node:122:0",
+    "2:game-node:122:1",
+    "2:game-node:122:2",
+    "2:game-node:122:3",
+    "2:game-node:123:0",
+    "2:game-node:123:1",
+    "2:game-node:123:2",
+    "2:game-node:124:0",
+    "2:game-node:125:0",
+    "2:game-node:125:1",
+    "2:game-node:125:2",
+    "2:game-node:125:3",
+    "2:game-node:126:0",
+    "2:game-node:126:1",
+    "2:game-node:126:2",
+    "2:game-node:126:3",
+    "2:game-node:127:0",
+    "2:game-node:127:1",
+    "2:game-node:127:2",
+    "2:game-node:127:3",
+    "2:game-node:127:4",
+    "2:game-node:127:5",
+    "2:game-node:128:0",
+    "2:game-node:128:1",
+    "2:game-node:128:2",
+    "2:game-node:128:3",
+    "2:game-node:129:0",
+    "2:game-node:130:0",
+    "2:game-node:130:1",
+    "2:game-node:130:2",
+    "2:game-node:130:3",
+    "2:game-node:130:4",
+    "2:game-node:130:5",
+    "2:game-node:130:6",
+    "2:game-node:131:0",
+    "2:game-node:131:1",
+    "2:game-node:131:2",
+    "2:game-node:132:0",
+    "2:game-node:132:1",
+    "2:game-node:132:2",
+    "2:game-node:132:3",
+    "2:game-node:133:0",
+    "2:game-node:133:1",
+    "2:game-node:133:2",
+    "2:game-node:133:3",
+    "2:game-node:134:0",
+    "2:game-node:134:1",
+    "2:game-node:134:2",
+    "2:game-node:134:3",
+    "2:game-node:134:4",
+    "2:game-node:134:5",
+    "2:game-node:135:0",
+    "2:game-node:135:1",
+    "2:game-node:135:2",
+    "2:game-node:135:3",
+    "2:game-node:136:0",
+    "2:game-node:136:1",
+    "2:game-node:136:2",
+    "2:game-node:137:0",
+    "2:game-node:138:0",
+    "2:game-node:139:0",
+    "2:game-node:139:1",
+    "2:game-node:139:2",
+    "2:game-node:139:3",
+    "2:game-node:140:0",
+    "2:game-node:140:1",
+    "2:game-node:140:2",
+    "2:game-node:140:3",
+    "2:game-node:141:0",
+    "2:game-node:142:0",
+    "2:game-node:143:0",
+    "2:game-node:144:0",
+    "2:game-node:145:0",
+    "2:game-node:145:1",
+    "2:game-node:145:2",
+    "2:game-node:145:3",
+    "2:game-node:145:4",
+    "2:game-node:145:5",
+    "2:game-node:146:0",
+    "2:game-node:146:1",
+    "2:game-node:146:2",
+    "2:game-node:146:3",
+    "core:1",
+    "outer:water-w30-32",
+    "outer:water-e0",
+    "outer:water-e1",
+    "outer:water-e2",
+    "outer:pipe-e29:0",
+    "outer:pipe-e29:1",
+    "outer:pipe-e29:2",
+    "outer:pipe-e29:3",
+    "outer:pipe-e29:4",
+    "outer:pipe-e29:5",
+    "outer:pipe-e29:6",
+    "outer:pipe-e29:7",
+    "outer:pipe-e29:8",
+    "outer:pipe-e29:9",
+    "outer:pipe-e30:0",
+    "outer:pipe-e30:1",
+    "outer:pipe-e30:2",
+    "outer:pipe-e30:3",
+    "outer:pipe-e30:4",
+    "outer:pipe-e30:5",
+    "outer:pipe-e30:6",
+    "outer:pipe-e30:7",
+    "outer:pipe-e30:8",
+    "outer:pipe-e31:0",
+    "outer:pipe-e31:1",
+    "outer:pipe-e31:2",
+    "outer:pipe-e31:3",
+    "outer:pipe-e31:4",
+    "outer:pipe-e31:5",
+    "outer:pipe-e31:6",
+    "outer:pipe-e32:0",
+    "outer:pipe-e32:1",
+    "outer:pipe-e32:2",
+    "outer:pipe-e32:3",
+    "outer:pipe-e32:4",
+    "outer:pipe-e32:5",
+    "outer:pipe-e32:6",
+    "outer:pipe-e32:7",
+    "outer:pipe-e33:0",
+    "outer:pipe-e33:1",
+    "outer:pipe-e33:2",
+    "outer:pipe-e33:3",
+    "outer:pipe-e33:4",
+    "outer:pipe-e33:5",
+    "outer:pipe-e33:6",
+    "outer:pipe-e33:7",
+    "outer:pipe-e33:8",
+    "outer:pipe-e33:9",
+    "outer:pipe-e34:0",
+    "outer:pipe-e34:1",
+    "outer:pipe-e34:2",
+    "outer:pipe-e34:3",
+    "outer:pipe-e34:4",
+    "outer:pipe-e34:5",
+    "outer:pipe-e34:6",
+    "outer:pipe-e34:7",
+    "outer:pipe-e34:8",
+    "outer:pipe-e34:9",
+    "outer:pipe-e34:10"
+  ],
+  "slotLinks": [
+    {
+      "id": "1:warehouse-link:game-node:17:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "1:game-node:17",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_xiranite_ming"
+      }
+    },
+    {
+      "id": "1:warehouse-link:game-node:18:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "1:game-node:18",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_xiranite_hui"
+      }
+    },
+    {
+      "id": "1:warehouse-link:game-node:20:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "1:game-node:20",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_xiranite_hui"
+      }
+    },
+    {
+      "id": "1:warehouse-link:game-node:31:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "1:game-node:31",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_xiranite_hui"
+      }
+    },
+    {
+      "id": "1:warehouse-link:game-node:32:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "1:game-node:32",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_xiranite_ming"
+      }
+    },
+    {
+      "id": "1:warehouse-link:game-node:52:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "1:game-node:52",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "1:warehouse-link:game-node:54:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "1:game-node:54",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "1:warehouse-link:game-node:55:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "1:game-node:55",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "1:warehouse-link:game-node:60:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "1:game-node:60",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_xiranite_ming"
+      }
+    },
+    {
+      "id": "1:warehouse-link:game-node:70:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "1:game-node:70",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "1:warehouse-link:game-node:72:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "1:game-node:72",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_xiranite_ming"
+      }
+    },
+    {
+      "id": "1:warehouse-link:game-node:89:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "1:game-node:89",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_xiranite_hui"
+      }
+    },
+    {
+      "id": "1:warehouse-link:game-node:94:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "1:game-node:94",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_xiranite_hui"
+      }
+    },
+    {
+      "id": "1:warehouse-link:game-node:95:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "1:game-node:95",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_xiranite_ming"
+      }
+    },
+    {
+      "id": "2:warehouse-link:game-node:4:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "2:game-node:4",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "2:warehouse-link:game-node:5:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "2:game-node:5",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "2:warehouse-link:game-node:6:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "2:game-node:6",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "2:warehouse-link:game-node:18:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "2:game-node:18",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "2:warehouse-link:game-node:19:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "2:game-node:19",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "2:warehouse-link:game-node:20:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "2:game-node:20",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "2:warehouse-link:game-node:21:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "2:game-node:21",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "2:warehouse-link:game-node:38:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "2:game-node:38",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "2:warehouse-link:game-node:48:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "2:game-node:48",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "2:warehouse-link:game-node:49:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "2:game-node:49",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "2:warehouse-link:game-node:50:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "2:game-node:50",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "2:warehouse-link:game-node:67:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "2:game-node:67",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "2:warehouse-link:game-node:69:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "2:game-node:69",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "2:warehouse-link:game-node:79:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "2:game-node:79",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_copper_ore"
+      }
+    },
+    {
+      "id": "warehouse-link:outer:water-w30-32:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "outer:water-w30-32",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_liquid_water"
+      }
+    },
+    {
+      "id": "warehouse-link:outer:water-e0:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "outer:water-e0",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_liquid_water"
+      }
+    },
+    {
+      "id": "warehouse-link:outer:water-e1:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "outer:water-e1",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_liquid_water"
+      }
+    },
+    {
+      "id": "warehouse-link:outer:water-e2:unloader_buffer:slot_1",
+      "linkType": "share-all",
+      "source": {
+        "entityId": "outer:water-e2",
+        "storageSlotGroupId": "unloader_buffer",
+        "slotId": "slot_1"
+      },
+      "target": {
+        "entityId": "warehouse",
+        "storageSlotGroupId": "warehouse",
+        "slotId": "item_liquid_water"
+      }
+    }
+  ],
+  "regions": [],
+  "createdAt": "2026-12-05T16:50:54.960Z",
+  "updatedAt": "2026-12-05T16:50:54.960Z"
+}

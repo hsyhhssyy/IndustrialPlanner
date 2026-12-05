@@ -348,7 +348,10 @@ function resolveDefinition(
     if (mode === undefined || mode === "") continue;
     recipeModeMatches = false;
     if (typeof mode !== "string") continue;
-    const match = variants.find((definition) => resolveEntityVariantName(definition) === mode);
+    const match = variants.find((definition) => {
+      const variantName = resolveEntityVariantName(definition);
+      return variantName === mode || (mode === "gasliquid" && variantName === "liquid");
+    });
     if (match !== undefined) return { definition: match, recipeModeMatches: true };
     // 单形态设备的游戏工艺名并不生成规划器变体 ID。
     if ((mode === "normal" && exact !== null && resolveEntityVariantName(exact) === null)
@@ -410,6 +413,20 @@ function writeAdmissionConfig(
   if (paths.length !== 1 || admission === undefined) return;
   const { path, domain } = admission;
   const itemId = readItemId(valves, domain, registry);
+  let limit: number | null | undefined;
+  for (const valve of valves) {
+    if (valve.valve_enable === false) {
+      limit = null;
+      break;
+    }
+    if (valve.valve_enable === true) {
+      const passed = valve.valve_passed === undefined ? 0 : valve.valve_passed;
+      if (typeof passed === "number" && Number.isSafeInteger(passed) && passed >= 0) {
+        limit = passed;
+        break;
+      }
+    }
+  }
   let perMinuteLimit: number | null | undefined;
   for (const valve of valves) {
     if (valve.speed_limit_enable === false) {
@@ -422,8 +439,8 @@ function writeAdmissionConfig(
       break;
     }
   }
-  if (itemId === null && perMinuteLimit === undefined && !valves.some((valve) => Object.keys(valve).length === 0)) return;
-  config[`${path}.admissionRule`] = { itemId, limit: null, perMinuteLimit: perMinuteLimit ?? null };
+  if (itemId === null && limit === undefined && perMinuteLimit === undefined && !valves.some((valve) => Object.keys(valve).length === 0)) return;
+  config[`${path}.admissionRule`] = { itemId, limit: limit ?? null, perMinuteLimit: perMinuteLimit ?? null };
   if (itemId !== null) config[`${path}.acceptRule`] = { base: { kind: "item", itemId }, exclude: [] };
 }
 

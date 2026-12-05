@@ -5,6 +5,16 @@ import { normalizeBlueprintDocument } from "@/shared/blueprints/blueprint-docume
 import fixtureJson from "../fixtures/blueprints/editor-regional-dark-pipe/scene.schema7.json" with { type: "json" };
 
 const fixture = normalizeBlueprintDocument(fixtureJson)!;
+// AI-CORRECTION 2026-12-06: 用户确认多基地基地开关仍可关闭；下方 E2E 恢复真实开关交互。上一轮归档仅适用于当时被误解为恒开启的需求。
+// AI-REMOVED 2026-12-05:
+// Reason: 多基地资格不再由实验性本地选项控制。
+// Trigger: 用户要求移除开关，支持地图恒开启。
+// Evidence: 当前 AppHost 按 Editor 地图派生多基地资格。
+// Replacement: 本 E2E 在支持地图默认资格下验证暗管原生选点。
+// Risk: Low
+// Human Review: Required
+// Original code:
+// localStorage.setItem("v3-experimental-regional-multi-base", "true");
 // AI-REMOVED 2026-10-05:
 // Reason: 屏幕尺寸、DPR 与触控设置收敛到唯一来源。
 // Trigger: 用户授权统一 E2E 基座。
@@ -40,7 +50,6 @@ for (const profile of profiles) {
         localStorage.setItem("v3-user-settings-dialog", JSON.stringify({ values: {
           "other-experimental-features": true,
         } }));
-        localStorage.setItem("v3-experimental-regional-multi-base", "true");
         // AI-REMOVED 2026-10-05:
         // Reason: 桌面触控与主指针设置只保留一个实现。
         // Trigger: E2E 基座迁移。Evidence: ManagedBrowser.profile 已安装统一 Screen Profile。
@@ -75,7 +84,9 @@ for (const profile of profiles) {
         viewportWidth: profile.width, viewportHeight: profile.height, hasTouch: true,
       });
       await page.getByRole("button", { name: "基地", exact: true }).click();
+      await expect(page.getByRole("switch", { name: "同时运行所有基地" })).not.toBeChecked();
       await toggleMultiBase(page);
+      await expect(page.getByRole("switch", { name: "同时运行所有基地" })).toBeChecked();
       const bases = await page.evaluate(async blueprint => {
         const app = window.__industrialPlannerAppHost!;
         const editor = app.workspace.editor!;
@@ -104,6 +115,7 @@ for (const profile of profiles) {
       await page.screenshot({ path: testInfo.outputPath("cross-base-visible.png") });
       await testInfo.attach("connected.yaml", { body: await page.locator("body").ariaSnapshot(), contentType: "text/yaml" });
 
+      // AI-CORRECTION 2026-12-06: 多基地开关恢复真实隐藏/显示行为；以下 2026-12-05 归档是基于“功能恒开”误解的预期。
       await toggleMultiBase(page);
       await expect.poll(() => visibleRelationCount(page)).toBe(0);
       await page.screenshot({ path: testInfo.outputPath("cross-base-hidden.png") });

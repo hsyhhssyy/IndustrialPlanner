@@ -12,6 +12,18 @@ import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import { createWorkspaceState } from "@/domain/document/workspace-state";
 import { createRegistryContract } from "@/registry";
 
+// AI-CORRECTION 2026-12-06: 地区多基地默认关闭；时间轴既有交互矩阵恢复默认 workbench AppHost，另用显式开启状态覆盖禁用入口。
+// AI-REMOVED 2026-12-06:
+// Reason: embed 模式只为上一轮错误地假设 Dense 地图自动开启多基地而添加。
+// Trigger: 用户更正多基地基地开关默认关闭，时间轴在关闭时可用。
+// Evidence: RegionalSettingsAsset 默认 multiBaseEnabled=false。
+// Replacement: 时间轴矩阵使用普通 workbench；直接禁用测试显式 setMultiBaseEnabled(true)。
+// Risk: Low
+// Human Review: Required
+// Original code:
+// appHost = createAppTestHost(workspace, { mode: "embed" });
+// const backgroundAppHost = createAppTestHost(backgroundWorkspace, { mode: "embed" });
+
 function dispatchPointerEvent(
   target: Element,
   type: string,
@@ -417,6 +429,27 @@ describe("TimelineDialog", () => {
     expect(enableTimeline).not.toHaveBeenCalled();
     expect(container.textContent).toContain("时间轴不可用");
   });
+
+  // AI-REMOVED 2026-12-06:
+  // Reason: AppActionImpl.openDialog 不再单独拦截时间轴；防止用户入口冲突由顶栏禁用状态处理。
+  // Trigger: 用户确认时间轴资格应由基地面板和仿真入口限制，要求移除新增的内部 action guard。
+  // Evidence: 直接调用 internal action 不属于用户入口；保留该断言会固定已撤销的 action 层行为。
+  // Replacement: 本文件继续覆盖时间轴 UI 和仿真恢复；基地面板入口由既有测试覆盖。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // it("direct timeline dialog action cannot enable the timeline on a supported map", () => {
+  //   const workspace = createTimelineReadinessWorkspace("preparing");
+  //   Object.assign(workspace.simulation!.state, { runningState: "stop", simulationMode: "single-base" });
+  //   const enableTimeline = vi.mocked(workspace.simulation!.actions.enableTimeline);
+  //   appHost = createAppTestHost(workspace);
+  //   expect(appHost.regionalSettings.multiBaseEnabled).toBe(false);
+  //   appHost.regionalSettings.setMultiBaseEnabled(true);
+  //   expect(appHost.state.settings.regionalMultiBaseEnabled).toBe(true);
+  //   runInAction(() => { appHost?.internalActions.openDialog("timeline"); });
+  //   expect(appHost.internalState.workbench.dialogState.timeline.visible).toBe(false);
+  //   expect(enableTimeline).not.toHaveBeenCalled();
+  // });
 
   it("renders the generated timeline prefix but disables dragging while it catches up", () => {
     const seekTimelineToTick = vi.fn(async () => true);

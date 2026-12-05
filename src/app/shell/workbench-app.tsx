@@ -65,8 +65,17 @@ import LeftDock from "@/app/shell/layout/left-dock";
 import { LeftToolbar } from "@/app/shell/layout/left-toolbar";
 import { V2MigrationController } from "@/app/migration";
 import { WorkbenchSettingsDialogController } from "@/app/shell/state/settings-dialog-state";
-import { regionalSimulationUiState } from "@/app/state/regional-simulation-ui-state";
-import { writeRegionalMultiBaseExperimentalEnabled } from "@/shared/storage/regional-simulation-settings";
+// AI-REMOVED 2026-12-05:
+// Reason: 区域多基地仿真提升为正式能力。
+// Trigger: 用户要求在支持的地图恒开启并取消选项。
+// AI-CORRECTION 2026-12-06: 恒定解锁基地面板开关；实际仿真模式继续由该开关选择。
+// Evidence: 实验状态和持久化读写无活动调用者。
+// Replacement: None
+// Risk: Low
+// Human Review: Required
+// Original code:
+// import { regionalSimulationUiState } from "@/app/state/regional-simulation-ui-state";
+// import { writeRegionalMultiBaseExperimentalEnabled } from "@/shared/storage/regional-simulation-settings";
 import { RightDock } from "@/app/shell/layout/right-dock";
 import { SimulationControlButton, TimelineButton, TopBar } from "@/app/shell/layout/top-bar";
 import {
@@ -760,39 +769,48 @@ export const WorkbenchApp = observer(function WorkbenchApp({
       //         writeValue: (value) => { if (typeof value === "boolean") appHost.blueprintPlannerDialog.setEnabled(value); },
       //       },
 
-      "experimental-regional-multi-base": {
-        readValue: () => regionalSimulationUiState.experimentalEnabled,
-        writeValue: action((value) => {
-          if (typeof value === "boolean") {
-            regionalSimulationUiState.experimentalEnabled = value;
-            writeRegionalMultiBaseExperimentalEnabled(value);
-            if (!value) {
-              // AI-REMOVED 2026-08-19:
-              // Reason: App UI state 不再保存多基地模式副本。
-              // Trigger: SimulationMode 单一事实源改造。
-              // Evidence: 下方 Simulation Action 已负责切回 single-base。
-              // Replacement: appHost.workspace.simulation.state.simulationMode。
-              // Risk: Low
-              // Human Review: Required
-              //
-              // Original code:
-              // regionalSimulationUiState.allBasesEnabled = false;
-              // AI-REMOVED 2026-08-19:
-              // Reason: 关闭开发期实验开关只能停用当前有效模式，不能清除已经同步的用户选择。
-              // Trigger: 用户要求多基地选择具备记忆，且实验性开关保持设备本地。
-              // Evidence: main.tsx 根据实验开关与 RegionalSettingsController.multiBaseEnabled 派生 SimulationMode。
-              // Replacement: src/main.tsx 的多基地有效模式 reaction。
-              // Risk: Low
-              // Human Review: Required
-              //
-              // Original code:
-              // appHost.workspace.simulation?.actions.setRegionalMultiBaseEnabled(false);
-              // AI-CORRECTION 2026-08-19: 上方旧注释所述“Action 已负责切回”不再有效；有效模式由组合根 reaction 负责。
-              // AI-CORRECTION 2026-09-20: 组合根 reaction 已移除；关闭实验门控会直接使 AppSettings 投影为 false，运行中的会话模式保持不变。
-            }
-          }
-        }),
-      },
+      // AI-REMOVED 2026-12-05:
+      // Reason: 区域多基地仿真提升为正式能力。
+      // Trigger: 用户要求在支持的地图恒开启并取消选项。
+      // AI-CORRECTION 2026-12-06: 恒定解锁基地面板开关；实际仿真模式继续由该开关选择。
+      // Evidence: AppSettings 按当前地图仿真引擎派生区域模式。
+      // Replacement: None
+      // Risk: Low
+      // Human Review: Required
+      // Original code:
+      // "experimental-regional-multi-base": {
+      //   readValue: () => regionalSimulationUiState.experimentalEnabled,
+      //   writeValue: action((value) => {
+      //     if (typeof value === "boolean") {
+      //       regionalSimulationUiState.experimentalEnabled = value;
+      //       writeRegionalMultiBaseExperimentalEnabled(value);
+      //       if (!value) {
+      //         // AI-REMOVED 2026-08-19:
+      //         // Reason: App UI state 不再保存多基地模式副本。
+      //         // Trigger: SimulationMode 单一事实源改造。
+      //         // Evidence: 下方 Simulation Action 已负责切回 single-base。
+      //         // Replacement: appHost.workspace.simulation.state.simulationMode。
+      //         // Risk: Low
+      //         // Human Review: Required
+      //         //
+      //         // Original code:
+      //         // regionalSimulationUiState.allBasesEnabled = false;
+      //         // AI-REMOVED 2026-08-19:
+      //         // Reason: 关闭开发期实验开关只能停用当前有效模式，不能清除已经同步的用户选择。
+      //         // Trigger: 用户要求多基地选择具备记忆，且实验性开关保持设备本地。
+      //         // Evidence: main.tsx 根据实验开关与 RegionalSettingsController.multiBaseEnabled 派生 SimulationMode。
+      //         // Replacement: src/main.tsx 的多基地有效模式 reaction。
+      //         // Risk: Low
+      //         // Human Review: Required
+      //         //
+      //         // Original code:
+      //         // appHost.workspace.simulation?.actions.setRegionalMultiBaseEnabled(false);
+      //         // AI-CORRECTION 2026-08-19: 上方旧注释所述“Action 已负责切回”不再有效；有效模式由组合根 reaction 负责。
+      //         // AI-CORRECTION 2026-09-20: 组合根 reaction 已移除；关闭实验门控会直接使 AppSettings 投影为 false，运行中的会话模式保持不变。
+      //       }
+      //     }
+      //   }),
+      // },
       "experimental-virtual-mouse-pointer": {
         readValue: () => appHost.state.settings.virtualMousePointer,
         writeValue: action((value) => {

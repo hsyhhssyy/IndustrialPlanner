@@ -8,6 +8,7 @@ export {
   normalizeRegionalPerMinute,
   normalizeRegionalSettingsAsset,
   resolveConfigurableRegionalResourceItems,
+  resolveDefaultNaturalRegionalResourceItems,
   resolveFixedInfiniteRegionalResourceItemIds,
   resolveRegionalResourceSettings,
 } from "./model";

@@ -45,6 +45,7 @@ describe("地区仓库上限的应用层行为", () => {
     const { app } = createAppTestWorkspace();
     try {
       await app.regionalSettings.hydrate();
+      expect(app.regionalSettings.multiBaseEnabled).toBe(false);
       expect(app.state.settings.warehouseCapacityEnabledByRegion).toEqual({});
       expect(app.regionalSettings.getRegionResources(WULING)).toEqual([
         { itemId: FINITE_ITEM, mode: "rate", perMinute: 60 },

@@ -1021,13 +1021,22 @@ export const WORKBENCH_SETTINGS_GROUPS: readonly WorkbenchSettingsGroupDefinitio
         // })),
         options: SYNC_PROVIDER_OPTIONS,
       },
-      {
-        id: "experimental-regional-multi-base",
-        kind: "switch",
-        labelKey: "settingsField.experimental-regional-multi-base",
-        descriptionKey: "settingsField.experimental-regional-multi-baseDescription",
-        defaultValue: false,
-      },
+      // AI-REMOVED 2026-12-05:
+      // Reason: 区域多基地仿真提升为正式能力。
+      // Trigger: 用户要求在支持的地图恒开启并取消选项。
+      // AI-CORRECTION 2026-12-06: 恒定解锁基地面板开关；实际仿真模式继续由该开关选择。
+      // Evidence: 实验设置已无活动绑定。
+      // Replacement: None
+      // Risk: Low
+      // Human Review: Required
+      // Original code:
+      // {
+      //   id: "experimental-regional-multi-base",
+      //   kind: "switch",
+      //   labelKey: "settingsField.experimental-regional-multi-base",
+      //   descriptionKey: "settingsField.experimental-regional-multi-baseDescription",
+      //   defaultValue: false,
+      // },
       {
         id: "experimental-virtual-mouse-pointer",
         kind: "switch",

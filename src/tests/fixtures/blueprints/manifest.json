@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
-  "fixtureRevision": 63,
-  "updatedAt": "2026-12-03",
+  "fixtureRevision": 64,
+  "updatedAt": "2026-12-05",
   "entries": [
     {
       "file": "src/tests/fixtures/blueprints/collections/app/app-host/scene-01-variant-1.schema7.json",
@@ -4874,6 +4874,62 @@
       "role": "test-scene",
       "schemaVersion": 7,
       "version": "fixture-v1",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "public/blueprints/v1.7-wuling-ultimate-protocol-core.json",
+      "role": "system-blueprint",
+      "schemaVersion": 7,
+      "version": "v1.3.0",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "public/blueprints/v1.7-wuling-ultimate-yinglong-pass.json",
+      "role": "system-blueprint",
+      "schemaVersion": 7,
+      "version": "v1.3.0",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "public/blueprints/v1.7-wuling-ultimate-old-dam.json",
+      "role": "system-blueprint",
+      "schemaVersion": 7,
+      "version": "v1.3.0",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "public/blueprints/v1.7-bio-wuling-protocol-core.json",
+      "role": "system-blueprint",
+      "schemaVersion": 7,
+      "version": "v1.3.0",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "public/blueprints/v1.7-bio-wuling-tianwangping-aid.json",
+      "role": "system-blueprint",
+      "schemaVersion": 7,
+      "version": "v1.3.0",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "public/blueprints/v1.7-bio-wuling-yinglong-pass.json",
+      "role": "system-blueprint",
+      "schemaVersion": 7,
+      "version": "v1.3.0",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "public/blueprints/v1.7-bio-wuling-old-dam.json",
+      "role": "system-blueprint",
+      "schemaVersion": 7,
+      "version": "v1.3.0",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "public/blueprints/v1.7-bio-wuling-yuanyuan-zhuang.json",
+      "role": "system-blueprint",
+      "schemaVersion": 7,
+      "version": "v1.3.0",
       "unknownDefinitionIds": []
     }
   ],

@@ -762,6 +762,7 @@ const UI: Record<string, string> = {
     "encyclopediaPicker.title.entry": "Select Item or Device",
     "encyclopediaPicker.title.item": "Select Item",
     "pickerCustomFilter.naturalResources": "Natural Resources",
+    "pickerCustomFilter.naturalResourceMinerals": "Natural Resources: Minerals",
     "pickerCustomFilter.rawMaterialsAndProducts": "Raw Materials & Products",
     "feedbackDialog.bilibili.action": "Open Bilibili",
     "feedbackDialog.bilibili.description": "Best for quick comments, brief issue reports, or simple suggestions.",
@@ -851,6 +852,16 @@ const UI: Record<string, string> = {
     "basePanel.runAllBasesHelp": "Run All Bases Simultaneously Help",
     "basePanel.runAllBasesHelpLoadFailed": "Failed to load help content",
     "basePanel.runAllBasesHelpLoading": "Loading help content…",
+    // AI-REMOVED 2026-12-06:
+    // Reason: 撤回本次改动中超出用户确认范围的机制。
+    // Trigger: 用户确认局部回滚。
+    // Evidence: 教程恢复直接显示原文。
+    // Replacement: 基地面板教程原字面文案。
+    // Risk: Low
+    // Human Review: Required
+    // Original code:
+    // "basePanel.runAllBasesTutorialDismiss": "(Click anywhere to close)",
+    // "basePanel.runAllBasesTutorialNotice": "Please note",
     "basePanel.runAllBasesUnavailable": "Running all bases is unavailable on this map.",
     "regionalResources.addResource": "Add Resource",
     "regionalResources.fixedInfiniteSupply": "Fixed unlimited warehouse supply",
@@ -1083,8 +1094,17 @@ const UI: Record<string, string> = {
     "settingsField.experimental-sync-conflict-use-local": "Use Mine",
     "settingsField.experimental-sync-conflict-use-remote": "Use Remote",
     "settingsField.experimental-sync-conflict-pause": "Not Now",
-    "settingsField.experimental-regional-multi-base": "Allow Multiple Bases To Run Simultaneously",
-    "settingsField.experimental-regional-multi-baseDescription": "Unlocks the base panel switch that runs every base in the current region in one synchronized simulation.",
+    // AI-REMOVED 2026-12-05:
+    // Reason: 区域多基地仿真提升为正式能力。
+    // Trigger: 用户要求在支持的地图恒开启并取消选项。
+    // AI-CORRECTION 2026-12-06: 恒定解锁基地面板开关；实际仿真模式继续由该开关选择。
+    // Evidence: 实验选项已从设置登记表退役。
+    // Replacement: None
+    // Risk: Low
+    // Human Review: Required
+    // Original code:
+    // "settingsField.experimental-regional-multi-base": "Allow Multiple Bases To Run Simultaneously",
+    // "settingsField.experimental-regional-multi-baseDescription": "Unlocks the base panel switch that runs every base in the current region in one synchronized simulation.",
     "settingsField.experimental-virtual-mouse-pointer": "Enable Virtual Mouse Pointer",
     "settingsField.experimental-virtual-mouse-pointerDescription": "Display a virtual mouse pointer that follows the cursor, for recording tutorials and demo videos.",
     "settingsGroup.experimental": "Experimental",

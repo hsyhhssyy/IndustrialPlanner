@@ -17,6 +17,15 @@ import type { SceneAttachmentReference } from "@/domain/document/scene-view-inpu
 import type { ScreenProfile } from "@/domain/app/types/screen-profile";
 import { EntityCollectionType } from "@/domain/editor/types/editor-types";
 import type { RightDockTabId } from "@/domain/app/types/app-types";
+// AI-REMOVED 2026-12-06:
+// Reason: 撤回本次改动中超出用户确认范围的机制。
+// Trigger: 用户确认局部回滚。
+// Evidence: 直接对话框动作恢复原逻辑。
+// Replacement: None
+// Risk: Low
+// Human Review: Required
+// Original code:
+// import { SIMULATION_MODE } from "@/domain/shared/simulation-mode";
 import type {
   ClientPixelPoint,
   ClientPixelRect,
@@ -449,6 +458,23 @@ export class AppActionImpl implements AppAction, AppInternalAction {
     if (target.dialogKey === "debug-log" && !this.internalState.settings.debugMode) {
       return;
     }
+
+    // AI-REMOVED 2026-12-06:
+    // Reason: 撤回本次改动中超出用户确认范围的机制。
+    // Trigger: 用户确认局部回滚。
+    // Evidence: 不改变统一的 openDialog 入口行为。
+    // Replacement: 时间轴使用既有的顶栏及对话框门禁。
+    // Risk: Low
+    // Human Review: Required
+    // Original code:
+    // if (target.dialogKey === "timeline") {
+    //   const simulation = this.workspace.simulation;
+    //   if (simulation?.engineKind === "factorio-dense" && (simulation.state.runningState === "stop"
+    //     ? this.workspace.app?.state.settings.regionalMultiBaseEnabled === true
+    //     : simulation.state.simulationMode === SIMULATION_MODE.regionalMultiBase)) {
+    //     return;
+    //   }
+    // }
 
     const dialogState = this.ensureDialogState(target.dialogKey);
 

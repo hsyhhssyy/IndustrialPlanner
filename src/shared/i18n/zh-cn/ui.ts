@@ -762,6 +762,7 @@ const UI: Record<string, string> = {
     "encyclopediaPicker.title.entry": "选择物品或设备",
     "encyclopediaPicker.title.item": "选择物品",
     "pickerCustomFilter.naturalResources": "自然资源",
+    "pickerCustomFilter.naturalResourceMinerals": "自然资源：矿物",
     "pickerCustomFilter.rawMaterialsAndProducts": "原料与产物",
     "feedbackDialog.bilibili.action": "前往 Bilibili",
     "feedbackDialog.bilibili.description": "适合快速留言、补充现象或提出简单建议。",
@@ -849,6 +850,16 @@ const UI: Record<string, string> = {
     "basePanel.runAllBasesHelp": "同时运行所有基地帮助",
     "basePanel.runAllBasesHelpLoadFailed": "帮助内容加载失败",
     "basePanel.runAllBasesHelpLoading": "帮助内容加载中…",
+    // AI-REMOVED 2026-12-06:
+    // Reason: 撤回本次改动中超出用户确认范围的机制。
+    // Trigger: 用户确认局部回滚。
+    // Evidence: 教程恢复直接显示原文。
+    // Replacement: 基地面板教程原字面文案。
+    // Risk: Low
+    // Human Review: Required
+    // Original code:
+    // "basePanel.runAllBasesTutorialDismiss": "（点击任意位置关闭）",
+    // "basePanel.runAllBasesTutorialNotice": "请注意",
     "basePanel.runAllBasesUnavailable": "此地图无法同时运行所有基地。",
     "regionalResources.addResource": "添加资源",
     "regionalResources.fixedInfiniteSupply": "仓库固定无限供应",
@@ -1076,8 +1087,17 @@ const UI: Record<string, string> = {
     "settingsField.experimental-sync-conflict-use-local": "使用我的",
     "settingsField.experimental-sync-conflict-use-remote": "使用远端",
     "settingsField.experimental-sync-conflict-pause": "暂不处理",
-    "settingsField.experimental-regional-multi-base": "允许多个基地同时运行",
-    "settingsField.experimental-regional-multi-baseDescription": "解锁基地面板开关，可同步运行当前区域内的全部基地。",
+    // AI-REMOVED 2026-12-05:
+    // Reason: 区域多基地仿真提升为正式能力。
+    // Trigger: 用户要求在支持的地图恒开启并取消选项。
+    // AI-CORRECTION 2026-12-06: 恒定解锁基地面板开关；实际仿真模式继续由该开关选择。
+    // Evidence: 实验选项已从设置登记表退役。
+    // Replacement: None
+    // Risk: Low
+    // Human Review: Required
+    // Original code:
+    // "settingsField.experimental-regional-multi-base": "允许多个基地同时运行",
+    // "settingsField.experimental-regional-multi-baseDescription": "解锁基地面板开关，可同步运行当前区域内的全部基地。",
     "settingsField.experimental-virtual-mouse-pointer": "启用虚拟鼠标指针",
     "settingsField.experimental-virtual-mouse-pointerDescription": "在页面上显示一个跟随鼠标的虚拟指针，用于录制教程和演示视频。",
     "settingsGroup.experimental": "实验性功能",

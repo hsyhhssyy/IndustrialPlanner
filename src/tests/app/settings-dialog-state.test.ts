@@ -270,7 +270,6 @@ describe("WorkbenchSettingsDialogController", () => {
         // Original code:
         //         "experimental-blueprint-planner": false,
         "experimental-network-registry": false,
-        "experimental-regional-multi-base": false,
         "experimental-virtual-mouse-pointer": false,
         "sync-provider": "none",
       },
@@ -520,7 +519,6 @@ describe("WorkbenchSettingsDialogController", () => {
 
   it("resets every experimental setting to its default when the master switch is disabled", () => {
     let gamePlayDeviceAnimations = true;
-    let regionalMultiBase = true;
     let virtualMousePointer = true;
     let syncProvider = "webdav";
     localStorage.setItem(USER_SETTINGS_DIALOG_LOCAL_STORAGE_KEY, JSON.stringify({
@@ -538,14 +536,6 @@ describe("WorkbenchSettingsDialogController", () => {
           writeValue: (value) => {
             if (typeof value === "boolean") {
               gamePlayDeviceAnimations = value;
-            }
-          },
-        },
-        "experimental-regional-multi-base": {
-          readValue: () => regionalMultiBase,
-          writeValue: (value) => {
-            if (typeof value === "boolean") {
-              regionalMultiBase = value;
             }
           },
         },
@@ -570,6 +560,8 @@ describe("WorkbenchSettingsDialogController", () => {
     const experimentalGroup = WORKBENCH_SETTINGS_GROUPS.find((group) => group.id === "experimental");
 
     expect(experimentalGroup).toBeDefined();
+    expect(WORKBENCH_SETTINGS_GROUPS.flatMap(group => group.items.map(setting => setting.id)))
+      .not.toContain("experimental-regional-multi-base");
     for (const setting of experimentalGroup?.items ?? []) {
       expect(controller.getValue(setting.id)).toBe(setting.defaultValue);
       expect(controller.isSettingEditable(setting.id)).toBe(false);
@@ -581,12 +573,10 @@ describe("WorkbenchSettingsDialogController", () => {
     controller.updateSwitchValue("other-experimental-features", true);
     controller.updateSwitchValue("game-play-device-animations", true);
     controller.updateSelectValue("sync-provider", "cloudflare");
-    controller.updateSwitchValue("experimental-regional-multi-base", true);
     controller.updateSwitchValue("experimental-virtual-mouse-pointer", true);
 
     expect(gamePlayDeviceAnimations).toBe(true);
     expect(syncProvider).toBe("cloudflare");
-    expect(regionalMultiBase).toBe(true);
     expect(virtualMousePointer).toBe(true);
 
     controller.updateSwitchValue("other-experimental-features", false);
@@ -597,7 +587,6 @@ describe("WorkbenchSettingsDialogController", () => {
     }
     expect(gamePlayDeviceAnimations).toBe(true);
     expect(syncProvider).toBe("none");
-    expect(regionalMultiBase).toBe(false);
     expect(virtualMousePointer).toBe(false);
   });
 
@@ -612,6 +601,17 @@ describe("WorkbenchSettingsDialogController", () => {
     expect(controller.getValue("debug-legacy-simulation-engine")).toBeUndefined();
     expect(WORKBENCH_SETTINGS_GROUPS.flatMap(group => group.items).map(item => item.id))
       .not.toContain("debug-legacy-simulation-engine");
+  });
+
+  it.each([false, true])("忽略旧多基地实验选项 %s", (legacyValue) => {
+    localStorage.setItem(USER_SETTINGS_DIALOG_LOCAL_STORAGE_KEY, JSON.stringify({
+      selectedGroupId: "experimental",
+      values: { "experimental-regional-multi-base": legacyValue },
+    }));
+    const controller = new WorkbenchSettingsDialogController();
+    expect(controller.getValue("experimental-regional-multi-base")).toBeUndefined();
+    expect(WORKBENCH_SETTINGS_GROUPS.flatMap(group => group.items.map(item => item.id)))
+      .not.toContain("experimental-regional-multi-base");
   });
 
   it("locks device icons on when simplified device icons are enabled", () => {
@@ -784,7 +784,6 @@ describe("WorkbenchSettingsDialogController", () => {
         // Original code:
         //         "experimental-blueprint-planner": false,
         "experimental-network-registry": false,
-        "experimental-regional-multi-base": false,
         "experimental-virtual-mouse-pointer": false,
         "sync-provider": "none",
       },

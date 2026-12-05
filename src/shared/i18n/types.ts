@@ -724,6 +724,16 @@ export type UiKey =
   | "basePanel.runAllBasesHelp"
   | "basePanel.runAllBasesHelpLoadFailed"
   | "basePanel.runAllBasesHelpLoading"
+  // AI-REMOVED 2026-12-06:
+  // Reason: 撤回本次改动中超出用户确认范围的机制。
+  // Trigger: 用户确认局部回滚。
+  // Evidence: 教程恢复直接显示原文。
+  // Replacement: 基地面板教程原字面文案。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // | "basePanel.runAllBasesTutorialDismiss"
+  // | "basePanel.runAllBasesTutorialNotice"
   | "basePanel.runAllBasesUnavailable"
   | "regionalResources.addResource"
   | "regionalResources.fixedInfiniteSupply"
@@ -956,8 +966,17 @@ export type UiKey =
   | "settingsField.experimental-sync-conflict-use-local"
   | "settingsField.experimental-sync-conflict-use-remote"
   | "settingsField.experimental-sync-conflict-pause"
-  | "settingsField.experimental-regional-multi-base"
-  | "settingsField.experimental-regional-multi-baseDescription"
+  // AI-REMOVED 2026-12-05:
+  // Reason: 区域多基地仿真提升为正式能力。
+  // Trigger: 用户要求在支持的地图恒开启并取消选项。
+  // AI-CORRECTION 2026-12-06: 恒定解锁基地面板开关；实际仿真模式继续由该开关选择。
+  // Evidence: 实验选项已从设置登记表退役。
+  // Replacement: None
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // | "settingsField.experimental-regional-multi-base"
+  // | "settingsField.experimental-regional-multi-baseDescription"
   | "settingsField.experimental-virtual-mouse-pointer"
   | "settingsField.experimental-virtual-mouse-pointerDescription"
   | "settingsField.other-toolbox-show-all-activity-content"

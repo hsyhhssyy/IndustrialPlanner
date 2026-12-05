@@ -54,7 +54,15 @@ import {
   collectUnknownWorldEntityDefinitionIssues,
   type UnknownWorldEntityDefinitionIssue,
 } from "@/shared/world-document-unknown-entities";
-import { regionalSimulationUiState } from "@/app/state/regional-simulation-ui-state";
+// AI-REMOVED 2026-12-06:
+// Reason: 正式多基地仿真移除实验门控。
+// Trigger: 用户要求恒定解锁基地面板开关。
+// Evidence: 基地面板直接展示开关，停机态和地图资格仍约束操作。
+// Replacement: None
+// Risk: Low
+// Human Review: Required
+// Original code:
+// import { regionalSimulationUiState } from "@/app/state/regional-simulation-ui-state";
 import { createPublicAssetUrl } from "@/shared/browser/public-asset-url";
 import {
   collectBaseConfigurationProblems,
@@ -67,6 +75,18 @@ import { RegionalResourcesCard } from "@/app/shell/panels/regional-resources-car
 
 const BASE_PANEL_POWER_INTERVAL_MS = 250;
 const BASE_PANEL_PROBLEM_INTERVAL_MS = 250;
+// AI-REMOVED 2026-12-06:
+// Reason: 撤回本次改动中超出用户确认范围的机制。
+// Trigger: 用户确认局部回滚。
+// Evidence: 保留原中文帮助来源。
+// Replacement: REGIONAL_MULTI_BASE_HELP_PATH。
+// Risk: Low
+// Human Review: Required
+// Original code:
+// const REGIONAL_MULTI_BASE_HELP_PATHS = {
+//   "zh-CN": createPublicAssetUrl("help/config-guide/experimental-regional-multi-base.md"),
+//   "en-US": createPublicAssetUrl("help/config-guide/regional-multi-base.en-us.md"),
+// };
 const REGIONAL_MULTI_BASE_HELP_PATH = createPublicAssetUrl(
   "help/config-guide/experimental-regional-multi-base.md",
 );
@@ -221,6 +241,8 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
   // Original code:
   // const simulation = appHost.workspace.simulation;
   // AI-CORRECTION 2026-09-20: ST2-RQ-035 后静态 UI 读取 AppSettings 投影；RegionalSettingsController 仅保存同步资产原值。
+  // AI-CORRECTION 2026-12-06: AppSettings 同时校验当前地图资格和地区设置资产保存的选择。
+  // AI-CORRECTION 2026-12-06: AppSettings 恢复只读取地区选择；地图资格仍由基地面板独立校验。
   const multiBaseEnabled = appHost.state.settings.regionalMultiBaseEnabled;
   const regionalMultiBaseSupported = appHost.workspace.simulation?.engineKind === "factorio-dense";
   const currentUnknownEntityProblems = useMemo<RegionalUnknownEntityProblem[]>(() => {
@@ -579,88 +601,108 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
             <WorkbenchIcon kind="edit" />
           </span>
         </button>
-        {regionalSimulationUiState.experimentalEnabled && (
-          <div className={cm(styles, "base-regional-switch")}>
-            <label className={cm(styles, "base-regional-switch-control")}>
-              <input
-                checked={multiBaseEnabled}
-                disabled={
-                  !regionalMultiBaseSupported
-                  // AI-REMOVED 2026-09-25:
-                  // Reason: Dense 单基地合图可用，开关不再受同地区基地数量限制。
-                  // Trigger: 草稿箱单基地启动。
-                  // Evidence: Dense regional document 仅要求至少一份基地文档。
-                  // Replacement: !regionalMultiBaseSupported 与运行态门禁。
-                  // Risk: Low
-                  // Human Review: Required
-                  // Original code:
-                  // || regionalSimulationUiState.siblingBaseCount < 1
-                  || appHost.workspace.simulation?.state.runningState !== "stop"
+        {/* AI-REMOVED 2026-12-06:
+         * Reason: 基地面板开关成为正式入口。
+         * Trigger: 用户要求恒定解锁此开关。
+         * Evidence: 地图资格和运行状态已在开关本身校验。
+         * Replacement: 下方直接显示基地面板开关。
+         * Risk: Low
+         * Human Review: Required
+         * Original code:
+         * {regionalSimulationUiState.experimentalEnabled && (
+         * )}
+         */}
+        <div className={cm(styles, "base-regional-switch")}>
+          <label className={cm(styles, "base-regional-switch-control")}>
+            <input
+              checked={multiBaseEnabled}
+              disabled={
+                !regionalMultiBaseSupported
+                // AI-REMOVED 2026-09-25:
+                // Reason: Dense 单基地合图可用，开关不再受同地区基地数量限制。
+                // Trigger: 草稿箱单基地启动。
+                // Evidence: Dense regional document 仅要求至少一份基地文档。
+                // Replacement: !regionalMultiBaseSupported 与运行态门禁。
+                // Risk: Low
+                // Human Review: Required
+                // Original code:
+                // || regionalSimulationUiState.siblingBaseCount < 1
+                || appHost.workspace.simulation?.state.runningState !== "stop"
+              }
+              onChange={(event) => {
+                const simulation = appHost.workspace.simulation;
+                if (simulation === null || !regionalMultiBaseSupported) return;
+
+                const enabled = event.target.checked;
+                if (
+                  enabled
+                  && (
+                    appHost.internalState.workbench.dialogState.timeline.visible
+                    || simulation.state.timeline.enabled
+                  )
+                ) {
+                  simulation.actions.disableTimeline();
                 }
-                onChange={(event) => {
-                  const simulation = appHost.workspace.simulation;
-                  if (simulation === null || !regionalMultiBaseSupported) return;
 
-                  const enabled = event.target.checked;
-                  if (
-                    enabled
-                    && (
-                      appHost.internalState.workbench.dialogState.timeline.visible
-                      || simulation.state.timeline.enabled
-                    )
-                  ) {
-                    simulation.actions.disableTimeline();
-                  }
-
-                  // AI-REMOVED 2026-08-19:
-                  // Reason: 多基地选择属于可同步的地区设置资产，SimulationMode 仅保存实验开关过滤后的当前有效模式。
-                  // Trigger: 用户要求“同时运行所有基地”具备记忆并跨设备同步，同时关闭实验开关不得丢失选择。
-                  // Evidence: RegionalSettingsController.multiBaseEnabled 已是持久化与同步的唯一事实来源。
-                  // Replacement: appHost.regionalSettings.setMultiBaseEnabled(enabled)。
-                  // Risk: Low
-                  // Human Review: Required
-                  //
-                  // Original code:
-                  // simulation.actions.setRegionalMultiBaseEnabled(enabled);
-                  appHost.regionalSettings.setMultiBaseEnabled(enabled);
-                  // AI-REMOVED 2026-08-19:
-                  // Reason: checkbox 状态直接观察 SimulationState.simulationMode，不再同步 App 副本。
-                  // Trigger: SimulationMode 单一事实源改造。
-                  // Evidence: Action 会在非 stop 状态拒绝切换，直接读取 state 可避免 UI 错误显示已切换。
-                  // Replacement: simulation.actions.setRegionalMultiBaseEnabled(enabled)。
-                  // Risk: Low
-                  // Human Review: Required
-                  //
-                  // Original code:
-                  // runInAction(() => {
-                  //   regionalSimulationUiState.allBasesEnabled = enabled;
-                  // });
-                  // AI-CORRECTION 2026-08-19: 当前 checkbox 读取 RegionalSettingsController，SimulationMode 由 main.tsx 的实验门控 reaction 派生。
-                  // AI-CORRECTION 2026-08-20: 当前控件使用 switch 语义与外观，状态仍读取 RegionalSettingsController。
-                  // AI-CORRECTION 2026-09-20: 当前 switch 读取 AppSettings；SimulationMode 只在 Simulation.start 时固化。
-                  if (enabled) {
-                    setRegionalHelpTutorialVisible(true);
-                  }
-                }}
-                role="switch"
-                type="checkbox"
-              />
-              <span className={cm(styles, "base-regional-switch-track")} aria-hidden="true">
-                <span className={cm(styles, "base-regional-switch-thumb")} />
-              </span>
-              <span className={cm(styles, "base-regional-switch-label")}>
-                {t("basePanel.runAllBases")}
-              </span>
-            </label>
-            <RegionalMultiBaseHelp
-              compactLayout={appHost.state.screenProfile.deviceClass === "mobile"}
-              unavailable={!regionalMultiBaseSupported}
-              onCloseTutorial={() => setRegionalHelpTutorialVisible(false)}
-              t={t}
-              tutorialVisible={regionalHelpTutorialVisible}
+                // AI-REMOVED 2026-08-19:
+                // Reason: 多基地选择属于可同步的地区设置资产，SimulationMode 仅保存实验开关过滤后的当前有效模式。
+                // Trigger: 用户要求“同时运行所有基地”具备记忆并跨设备同步，同时关闭实验开关不得丢失选择。
+                // Evidence: RegionalSettingsController.multiBaseEnabled 已是持久化与同步的唯一事实来源。
+                // Replacement: appHost.regionalSettings.setMultiBaseEnabled(enabled)。
+                // Risk: Low
+                // Human Review: Required
+                //
+                // Original code:
+                // simulation.actions.setRegionalMultiBaseEnabled(enabled);
+                appHost.regionalSettings.setMultiBaseEnabled(enabled);
+                // AI-REMOVED 2026-08-19:
+                // Reason: checkbox 状态直接观察 SimulationState.simulationMode，不再同步 App 副本。
+                // Trigger: SimulationMode 单一事实源改造。
+                // Evidence: Action 会在非 stop 状态拒绝切换，直接读取 state 可避免 UI 错误显示已切换。
+                // Replacement: simulation.actions.setRegionalMultiBaseEnabled(enabled)。
+                // Risk: Low
+                // Human Review: Required
+                //
+                // Original code:
+                // runInAction(() => {
+                //   regionalSimulationUiState.allBasesEnabled = enabled;
+                // });
+                // AI-CORRECTION 2026-08-19: 当前 checkbox 读取 RegionalSettingsController，SimulationMode 由 main.tsx 的实验门控 reaction 派生。
+                // AI-CORRECTION 2026-08-20: 当前控件使用 switch 语义与外观，状态仍读取 RegionalSettingsController。
+                // AI-CORRECTION 2026-09-20: 当前 switch 读取 AppSettings；SimulationMode 只在 Simulation.start 时固化。
+                if (enabled) {
+                  setRegionalHelpTutorialVisible(true);
+                }
+              }}
+              role="switch"
+              type="checkbox"
             />
-          </div>
-        )}
+            <span className={cm(styles, "base-regional-switch-track")} aria-hidden="true">
+              <span className={cm(styles, "base-regional-switch-thumb")} />
+            </span>
+            <span className={cm(styles, "base-regional-switch-label")}>
+              {t("basePanel.runAllBases")}
+            </span>
+          </label>
+          {/* AI-REMOVED 2026-12-06:
+           * Reason: 撤回本次改动中超出用户确认范围的机制。
+           * Trigger: 用户确认局部回滚。
+           * Evidence: 帮助恢复共享静态路径，组件无需随语言重挂载。
+           * Replacement: REGIONAL_MULTI_BASE_HELP_PATH。
+           * Risk: Low
+           * Human Review: Required
+           * Original code:
+           *   key={appHost.state.settings.locale}
+           *   path={REGIONAL_MULTI_BASE_HELP_PATHS[appHost.state.settings.locale]}
+           */}
+          <RegionalMultiBaseHelp
+            compactLayout={appHost.state.screenProfile.deviceClass === "mobile"}
+            unavailable={!regionalMultiBaseSupported}
+            onCloseTutorial={() => setRegionalHelpTutorialVisible(false)}
+            t={t}
+            tutorialVisible={regionalHelpTutorialVisible}
+          />
+        </div>
       </article>
       <RegionalResourcesCard
         appHost={appHost}
@@ -861,12 +903,30 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
 
 function RegionalMultiBaseHelp({
   compactLayout,
+  // AI-REMOVED 2026-12-06:
+  // Reason: 撤回本次改动中超出用户确认范围的机制。
+  // Trigger: 用户确认局部回滚。
+  // Evidence: 组件不再接收按语言切换的帮助资源。
+  // Replacement: REGIONAL_MULTI_BASE_HELP_PATH。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // path,
   unavailable,
   onCloseTutorial,
   t,
   tutorialVisible,
 }: {
   compactLayout: boolean;
+  // AI-REMOVED 2026-12-06:
+  // Reason: 撤回本次改动中超出用户确认范围的机制。
+  // Trigger: 用户确认局部回滚。
+  // Evidence: 组件不再接收按语言切换的帮助资源。
+  // Replacement: REGIONAL_MULTI_BASE_HELP_PATH。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // path: string;
   unavailable: boolean;
   onCloseTutorial: () => void;
   t: AppHost["actions"]["translate"];
@@ -928,7 +988,10 @@ function RegionalMultiBaseHelp({
         setTooltipVisible(false);
       }
     };
-    const handleViewportChange = () => {
+    const handleViewportChange = (event: Event) => {
+      if (event.type === "scroll" && event.target instanceof Node && tooltipRef.current?.contains(event.target)) {
+        return;
+      }
       setTooltipVisible(false);
     };
 

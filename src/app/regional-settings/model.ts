@@ -40,13 +40,24 @@ export function createDefaultRegionalSettingsAsset(): RegionalSettingsAsset {
   };
 }
 
-export function resolveConfigurableRegionalResourceItems(
+export function resolveDefaultNaturalRegionalResourceItems(
   itemDefinitions: readonly ItemDefinition[],
 ): readonly ItemDefinition[] {
   return [...itemDefinitions]
     .filter((item) => (
       item.tags.includes("自然资源")
       && !item.tags.includes("无限供应")
+    ))
+    .sort(compareItemDefinitions);
+}
+
+export function resolveConfigurableRegionalResourceItems(
+  itemDefinitions: readonly ItemDefinition[],
+): readonly ItemDefinition[] {
+  return [...itemDefinitions]
+    .filter((item) => !(
+      item.tags.includes("自然资源")
+      && item.tags.includes("无限供应")
     ))
     .sort(compareItemDefinitions);
 }
@@ -66,7 +77,7 @@ export function resolveFixedInfiniteRegionalResourceItemIds(
 export function createInfiniteRegionalResourceSettings(
   itemDefinitions: readonly ItemDefinition[],
 ): readonly RegionalResourceSetting[] {
-  return resolveConfigurableRegionalResourceItems(itemDefinitions).map((item) => ({
+  return resolveDefaultNaturalRegionalResourceItems(itemDefinitions).map((item) => ({
     itemId: item.id,
     mode: "infinite",
     perMinute: 10,
@@ -216,7 +227,7 @@ export function normalizeRegionalPerMinute(value: number): number {
   if (!Number.isFinite(value)) {
     return 10;
   }
-  return Math.max(10, Math.round(value / 10) * 10);
+  return Math.max(1, Math.round(value));
 }
 
 function normalizeRegionalResourceSetting(
@@ -244,8 +255,7 @@ function normalizeRegionalResourceSetting(
     && (
       typeof value.perMinute !== "number"
       || !Number.isSafeInteger(value.perMinute)
-      || value.perMinute < 10
-      || value.perMinute % 10 !== 0
+      || value.perMinute < 1
     )
   ) {
     return null;
