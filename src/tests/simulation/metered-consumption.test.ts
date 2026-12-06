@@ -1,4 +1,4 @@
-import type { BlueprintDocument } from "@/domain/document/blueprint-document";
+import { createBlueprintDocument, type BlueprintDocument } from "@/domain/document/blueprint-document";
 import { loadBlueprintVariantFromFile, loadBlueprintFromFile } from "./blueprint-test-helpers";
 import { describe, expect, it } from "vitest";
 
@@ -128,6 +128,59 @@ describe("consumption channel device mechanism", () => {
       )).toBe(true);
     }
   });
+
+  it("compiles magic spawners with the same capacity-five consume buffer and five leading consumption channels", () => {
+    for (const definitionId of ["magic_spawner_1", "magic_spawner_2"] as const) {
+      const topology = compilePoweredBlueprint(createMinimalDeviceBlueprint(definitionId));
+      const device = topology.devices["device:device"]!;
+      const portId = device.portIds.find(
+        (candidate) => topology.ports[candidate]?.direction === "input"
+          && topology.nodes[topology.ports[candidate]!.boundNodeIds[0]!]
+            ?.sourceStorageSlotGroupId === "consume_buffer",
+      )!;
+      const nodeId = topology.ports[portId]!.boundNodeIds[0]!;
+      const slotId = topology.nodes[nodeId]!.slotIds[0]!;
+
+      expect(topology.nodes[nodeId]?.sourceStorageSlotGroupId).toBe("consume_buffer");
+      expect(topology.slots[slotId]).toMatchObject({
+        sourceStorageSlotGroupId: "consume_buffer",
+        capacity: 5,
+        initialItemType: null,
+        initialCount: 0,
+      });
+      expect(device.consumptionChannelCount).toBe(5);
+      expect(device.recipeChannels.slice(0, 5).every(
+        (channel) => channel.type === "consumption-channel",
+      )).toBe(true);
+      expect(device.recipeChannels.slice(5).every(
+        (channel) => channel.type === "normal-channel",
+      )).toBe(true);
+    }
+  });
+
+  it.each([
+    ["magic_spawner_1", "r_magic_spawner_xiranite_consumption_internal"],
+    ["magic_spawner_2", "r_bipolar_magic_spawner_xiranite_consumption_internal"],
+  ] as const)(
+    "starts five concurrent consumption channels and resets them together after ten seconds on %s",
+    (definitionId, expectedRecipeId) => {
+      const topology = compilePoweredBlueprint(createMinimalDeviceBlueprint(definitionId));
+      const test = createConsumptionRuntime(topology, "device");
+      test.put("consume_buffer", "item_gas_xiranite", 5);
+      test.at(0);
+      const recipes = test.active();
+      expect(recipes).toHaveLength(5);
+      expect(new Set(recipes.map((recipe) => recipe.recipeId)))
+        .toEqual(new Set([expectedRecipeId]));
+      expect(test.read("consume_buffer")).toMatchObject({ count: 5, reserved: 5 });
+      expect(getStorageSlot(topology, "device:device", "consume_buffer").capacity).toBe(5);
+      test.kernel.advanceToTick(test.kernel.tickNumber + topology.standardTickRate * 10 - 1);
+      expect(test.read("consume_buffer")).toMatchObject({ count: 5, reserved: 5 });
+      test.at(10);
+      expect(test.active()).toHaveLength(0);
+      expect(test.read("consume_buffer")).toMatchObject({ count: 0, reserved: 0 });
+    },
+  );
 
   it("keeps one reserved item in the slot until exactly ten seconds complete", () => {
     // AI-REMOVED 2026-09-14:
@@ -303,6 +356,28 @@ describe("consumption channel device mechanism", () => {
     expect(test.read("gas_output_buffer").count).toBe(50);
   });
 });
+
+function createMinimalDeviceBlueprint(definitionId: string): BlueprintDocument {
+  return createBlueprintDocument({
+    blueprintId: `minimal-${definitionId}`,
+    version: "test-v1",
+    name: definitionId,
+    baseId: "wuling_protocol_core",
+    initialGridPoint: { x: 0, y: 0 },
+    entities: {
+      device: {
+        id: "device",
+        definitionId,
+        position: { x: 0, y: 0 },
+        rotation: 0,
+        config: {},
+        tags: [],
+      },
+    },
+    entityOrder: ["device"],
+    slotLinks: [],
+  });
+}
 
 function compilePoweredBlueprint(
   blueprint: BlueprintDocument,

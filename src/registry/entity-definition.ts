@@ -719,8 +719,19 @@ function createRecipeChannel(
   return { id, type, ingredientStorageGroupIds, productStorageGroupIds, manualRecipeOnly };
 }
 
-function createConsumptionRecipeChannels(ids: readonly string[] = CONSUMPTION_CHANNEL_IDS): RecipeChannelDefinition[] {
-  return ids.map((id) =>
+// AI-REMOVED 2026-12-06:
+// Reason: 所有带消耗通道的设备均统一使用全部 5 路 CONSUMPTION_CHANNEL_IDS，不再接受通道子集参数。
+// Trigger: 修复明晦炉与分影明晦炉仅开启 1 路消耗通道导致的 5 路并发耗气行为不一致问题。
+// Evidence: src/registry/entity-definition.ts 中其他 consumption 设备均无参调用 createConsumptionRecipeChannels()，仅 magic_spawner_1/2 曾传入单元素切片。
+// Replacement: 下方无参 createConsumptionRecipeChannels() 实现（固定遍历 CONSUMPTION_CHANNEL_IDS）。
+// Risk: Low
+// Human Review: Required
+//
+// Original code:
+// function createConsumptionRecipeChannels(ids: readonly string[] = CONSUMPTION_CHANNEL_IDS): RecipeChannelDefinition[] {
+//   return ids.map((id) =>
+function createConsumptionRecipeChannels(): RecipeChannelDefinition[] {
+  return CONSUMPTION_CHANNEL_IDS.map((id) =>
     createRecipeChannel(
       id,
       [CONSUMPTION_STORAGE_GROUP_ID],
@@ -6188,7 +6199,8 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
     uiGroup: "basicProduction",
     displayOrder: 511,
     placementWhitelist: WULING_PLACEMENT_WHITELIST,
-    tags: ["武陵"],
+    // AI-CORRECTION 2026-12-06: 明晦炉消耗息壤气需记入仓库消耗统计并展示消费管口虚影，须标记 Producer。
+    tags: [PRODUCER_TAG, "武陵"],
     requiresPower: false,
     powerDemand: 0,
     ranges: [{
@@ -6208,7 +6220,17 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
         FLUID_PIPE_PORT,
         "input",
         [createPort("in_n_2", 2, 0, "N", {
-          acceptRule: createGasItemWhitelistAcceptRule(MAGIC_SPAWNER_CONSUMPTION_ITEM_IDS),
+          // AI-REMOVED 2026-12-06:
+          // Reason: 明晦炉消费管口仅接收息壤气，改用与 transmuter_2_gastrans 一致的精确单物品规则。
+          // Trigger: 统一单物品耗气端口 acceptRule 声明，避免保留气体域黑名单。
+          // Evidence: src/registry/entity-definition.ts 中 transmuter_2_gastrans 的 consume_input 使用 { base: { kind: "item", itemId: "item_gas_xiranite" }, exclude: [] }。
+          // Replacement: 下方精确 item acceptRule。
+          // Risk: Low
+          // Human Review: Required
+          //
+          // Original code:
+          // acceptRule: createGasItemWhitelistAcceptRule(MAGIC_SPAWNER_CONSUMPTION_ITEM_IDS),
+          acceptRule: { base: { kind: "item", itemId: "item_gas_xiranite" }, exclude: [] },
         })],
       ),
     ],
@@ -6216,7 +6238,17 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
       createConsumptionStorageSlotGroup(ItemDomainFlag.Gas, MAGIC_SPAWNER_CONSUMPTION_ITEM_IDS),
     ],
     recipeChannels: [
-      ...createConsumptionRecipeChannels([CONSUMPTION_CHANNEL_IDS[0]]),
+      // AI-REMOVED 2026-12-06:
+      // Reason: 恢复明晦炉 5 路并行 consumption-channel，与容量 5 的 consume_buffer 槽一致。
+      // Trigger: 修复明晦炉耗气仅运行单通道的问题。
+      // Evidence: src/shared/consumption-channel.ts 声明 5 路 CONSUMPTION_CHANNEL_IDS；其余耗气设备均使用 5 路。
+      // Replacement: 下方无参 createConsumptionRecipeChannels()。
+      // Risk: Low
+      // Human Review: Required
+      //
+      // Original code:
+      // ...createConsumptionRecipeChannels([CONSUMPTION_CHANNEL_IDS[0]]),
+      ...createConsumptionRecipeChannels(),
       { ...createRecipeChannel("east", [], [], true), projectionRangeIds: ["east"] },
     ],
     // 2026-11-25: recipeStatus 面板只由声明渲染，缺少该声明时明晦模式控件不会出现。
@@ -6247,7 +6279,8 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
     uiGroup: "basicProduction",
     displayOrder: 512,
     placementWhitelist: WULING_PLACEMENT_WHITELIST,
-    tags: ["武陵"],
+    // AI-CORRECTION 2026-12-06: 分影明晦炉消耗息壤气需记入仓库消耗统计并展示消费管口虚影，须标记 Producer。
+    tags: [PRODUCER_TAG, "武陵"],
     requiresPower: false,
     powerDemand: 0,
     ranges: [
@@ -6280,7 +6313,17 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
         FLUID_PIPE_PORT,
         "input",
         [createPort("in_n_2", 2, 0, "N", {
-          acceptRule: createGasItemWhitelistAcceptRule(MAGIC_SPAWNER_CONSUMPTION_ITEM_IDS),
+          // AI-REMOVED 2026-12-06:
+          // Reason: 分影明晦炉消费管口仅接收息壤气，改用与 transmuter_2_gastrans 一致的精确单物品规则。
+          // Trigger: 统一单物品耗气端口 acceptRule 声明，避免保留气体域黑名单。
+          // Evidence: src/registry/entity-definition.ts 中 transmuter_2_gastrans 的 consume_input 使用 { base: { kind: "item", itemId: "item_gas_xiranite" }, exclude: [] }。
+          // Replacement: 下方精确 item acceptRule。
+          // Risk: Low
+          // Human Review: Required
+          //
+          // Original code:
+          // acceptRule: createGasItemWhitelistAcceptRule(MAGIC_SPAWNER_CONSUMPTION_ITEM_IDS),
+          acceptRule: { base: { kind: "item", itemId: "item_gas_xiranite" }, exclude: [] },
         })],
       ),
     ],
@@ -6288,7 +6331,17 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
       createConsumptionStorageSlotGroup(ItemDomainFlag.Gas, MAGIC_SPAWNER_CONSUMPTION_ITEM_IDS),
     ],
     recipeChannels: [
-      ...createConsumptionRecipeChannels([CONSUMPTION_CHANNEL_IDS[0]]),
+      // AI-REMOVED 2026-12-06:
+      // Reason: 恢复分影明晦炉 5 路并行 consumption-channel，与容量 5 的 consume_buffer 槽一致。
+      // Trigger: 修复分影明晦炉耗气仅运行单通道的问题。
+      // Evidence: src/shared/consumption-channel.ts 声明 5 路 CONSUMPTION_CHANNEL_IDS；其余耗气设备均使用 5 路。
+      // Replacement: 下方无参 createConsumptionRecipeChannels()。
+      // Risk: Low
+      // Human Review: Required
+      //
+      // Original code:
+      // ...createConsumptionRecipeChannels([CONSUMPTION_CHANNEL_IDS[0]]),
+      ...createConsumptionRecipeChannels(),
       { ...createRecipeChannel("east", [], [], true), projectionRangeIds: ["east"] },
       { ...createRecipeChannel("south", [], [], true), projectionRangeIds: ["south"] },
     ],

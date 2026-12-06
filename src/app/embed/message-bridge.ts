@@ -4,6 +4,11 @@ import { embedError, type BlueprintEmbedOptions, type EmbedLayoutPosition } from
 
 export const BLUEPRINT_EMBED_CHANNEL = "industrial-planner:blueprint";
 
+export interface BlueprintEmbedRegionControl {
+  get(): boolean;
+  set(show: boolean): void;
+}
+
 export function applyBlueprintEmbedSettings(app: AppHost, options: Pick<BlueprintEmbedOptions, "view" | "animations">): void {
   runInAction(() => {
     app.internalState.settings.gameUseBlueprintStyleDeviceImages = options.view === "blueprint";
@@ -18,6 +23,7 @@ export function createBlueprintEmbedBridge(target: Window = window) {
   let parentOrigin: string | null = null;
   let app: AppHost | null = null;
   let readLayout: (() => readonly EmbedLayoutPosition[]) | undefined;
+  let regionControl: BlueprintEmbedRegionControl | undefined;
   let failure: { code: string; message: string } | null = null;
   let disposed = false;
   let queue: Promise<void> = Promise.resolve();
@@ -31,6 +37,7 @@ export function createBlueprintEmbedBridge(target: Window = window) {
     tickNumber: app?.workspace.simulation?.queries.getDocumentRuntimeStatus()?.tickNumber ?? null,
     view: app?.state.settings.gameUseBlueprintStyleDeviceImages ? "blueprint" : "3d-top",
     animations: app?.state.settings.gamePlayDeviceAnimations ?? false,
+    showRegion: regionControl?.get() ?? false,
     viewport: app?.workspace.editor ? {
       center: { ...app.mainCanvas.view.state.center },
       gridSize: app.mainCanvas.view.state.gridSize,
@@ -84,6 +91,10 @@ export function createBlueprintEmbedBridge(target: Window = window) {
           view: app.state.settings.gameUseBlueprintStyleDeviceImages ? "blueprint" : "3d-top", animations: message.value,
         });
         break;
+      case "setShowRegion":
+        if (typeof message.value !== "boolean") throw invalid();
+        regionControl?.set(message.value);
+        break;
       case "zoom":
         if (typeof message.step !== "number" || !Number.isFinite(message.step) || Math.abs(message.step) > 12) throw invalid();
         app.mainCanvas.view.actions.zoom(message.step);
@@ -130,10 +141,11 @@ export function createBlueprintEmbedBridge(target: Window = window) {
   };
   target.addEventListener("message", onMessage);
   return {
-    attach(host: AppHost, getLayout?: () => readonly EmbedLayoutPosition[]) {
+    attach(host: AppHost, getLayout?: () => readonly EmbedLayoutPosition[], region?: BlueprintEmbedRegionControl) {
       if (disposed) return;
       app = host;
       readLayout = getLayout;
+      regionControl = region;
       failure = null;
       send("ready", { state: state() });
       sendLayout(null);
@@ -153,6 +165,7 @@ export function createBlueprintEmbedBridge(target: Window = window) {
       target.removeEventListener("message", onMessage);
       app = null;
       readLayout = undefined;
+      regionControl = undefined;
     },
   };
 }

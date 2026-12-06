@@ -55,23 +55,84 @@ describe("内置分影明晦炉", () => {
       .toEqual({ east: ming, south: hui });
   });
 
-  it("两口同相且只运行一个气耗通道", () => {
+  // AI-REMOVED 2026-12-06:
+  // Reason: magic_spawner_2 恢复 5 路并行 consumption-channel 与 Producer 标记，原单通道断言已过时。
+  // Trigger: 恢复明晦炉与分影明晦炉的 5 路消耗通道及消耗统计。
+  // Evidence: src/registry/entity-definition.ts 中 magic_spawner_2 已改为 ...createConsumptionRecipeChannels() 与 tags: [PRODUCER_TAG, "武陵"]。
+  // Replacement: 下方五路气耗并发预留与十秒耗尽统计用例。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // it("两口同相且只运行一个气耗通道", () => {
+  //   const doc = layout({ east: ming, south: ming });
+  //   const rate = 4;
+  //   const topology = compileSimulationTopology({ document: doc, registry, simulationMode: "single-base",
+  //     standardTickRate: rate, poweredEntityIds: new Set(doc.entityOrder) });
+  //   const patch = { entityId: "forge", storageGroupId: CONSUMPTION_STORAGE_GROUP_ID, slotId: CONSUMPTION_SLOT_ID,
+  //     itemType: "item_gas_xiranite", count: 2, ignoreStock: false };
+  //   const kernel = new FactorioDenseSimulationKernel(topology, compileFactorioDenseTopologyLayout(topology, registry), registry);
+  //   kernel.patchRuntimeSlot(patch);
+  //   kernel.advanceToTick(1 + rate * 6);
+  //   expect(kernel.periodicRegionSnapshots.map(region => [region.effect, region.layers, region.progressTimeUnits]))
+  //     .toEqual([["ming", 1, 18000], ["ming", 1, 18000]]);
+  //   const index = kernel.layout.dictionary.deviceIds.indexOf("device:forge");
+  //   expect(kernel.createDeviceSnapshot(index).channelRecipes).toMatchObject({
+  //     east: { recipeId: ming }, south: { recipeId: ming }, [CONSUMPTION_CHANNEL_IDS[0]]: { isProgressing: true },
+  //   });
+  //   expect(topology.devices["device:forge"]!.recipeChannels.filter(ch => ch.type === "consumption-channel")).toHaveLength(1);
+  // });
+  it("两口同相共享五路气耗通道，并行预留并在十秒后扣完计入消耗统计", () => {
     const doc = layout({ east: ming, south: ming });
     const rate = 4;
     const topology = compileSimulationTopology({ document: doc, registry, simulationMode: "single-base",
       standardTickRate: rate, poweredEntityIds: new Set(doc.entityOrder) });
-    const patch = { entityId: "forge", storageGroupId: CONSUMPTION_STORAGE_GROUP_ID, slotId: CONSUMPTION_SLOT_ID,
-      itemType: "item_gas_xiranite", count: 2, ignoreStock: false };
-    const kernel = new FactorioDenseSimulationKernel(topology, compileFactorioDenseTopologyLayout(topology, registry), registry);
-    kernel.patchRuntimeSlot(patch);
-    kernel.advanceToTick(1 + rate * 6);
-    expect(kernel.periodicRegionSnapshots.map(region => [region.effect, region.layers, region.progressTimeUnits]))
+    const consumptionChannels = topology.devices["device:forge"]!.recipeChannels.filter(ch => ch.type === "consumption-channel");
+    expect(consumptionChannels.map(ch => ch.id)).toEqual([...CONSUMPTION_CHANNEL_IDS]);
+
+    const denseLayout = compileFactorioDenseTopologyLayout(topology, registry);
+    const consumeNodeId = topology.devices["device:forge"]!.nodeIds.find(
+      id => topology.nodes[id]?.sourceStorageSlotGroupId === CONSUMPTION_STORAGE_GROUP_ID,
+    )!;
+    const consumeStorageIndex = denseLayout.slotStorageIndexes[
+      denseLayout.dictionary.slotIds.indexOf(topology.nodes[consumeNodeId]!.slotIds[0]!)
+    ]!;
+    const gasItemIndex = denseLayout.dictionary.itemIds.indexOf("item_gas_xiranite");
+    const deviceIndex = denseLayout.dictionary.deviceIds.indexOf("device:forge");
+
+    // 放入 2 件息壤气时前 2 路并行预留运行，后 3 路保持空闲，两口同相共享设备气耗授权
+    const partialKernel = new FactorioDenseSimulationKernel(topology, denseLayout, registry);
+    partialKernel.patchRuntimeSlot({ entityId: "forge", storageGroupId: CONSUMPTION_STORAGE_GROUP_ID, slotId: CONSUMPTION_SLOT_ID,
+      itemType: "item_gas_xiranite", count: 2, ignoreStock: false });
+    partialKernel.advanceToTick(1 + rate * 6);
+    expect(partialKernel.periodicRegionSnapshots.map(region => [region.effect, region.layers, region.progressTimeUnits]))
       .toEqual([["ming", 1, 18000], ["ming", 1, 18000]]);
-    const index = kernel.layout.dictionary.deviceIds.indexOf("device:forge");
-    expect(kernel.createDeviceSnapshot(index).channelRecipes).toMatchObject({
-      east: { recipeId: ming }, south: { recipeId: ming }, [CONSUMPTION_CHANNEL_IDS[0]]: { isProgressing: true },
+    const partialRecipes = partialKernel.createDeviceSnapshot(deviceIndex).channelRecipes;
+    expect(partialRecipes).toMatchObject({
+      east: { recipeId: ming },
+      south: { recipeId: ming },
+      [CONSUMPTION_CHANNEL_IDS[0]]: { isProgressing: true },
+      [CONSUMPTION_CHANNEL_IDS[1]]: { isProgressing: true },
     });
-    expect(topology.devices["device:forge"]!.recipeChannels.filter(ch => ch.type === "consumption-channel")).toHaveLength(1);
+    for (const channelId of CONSUMPTION_CHANNEL_IDS.slice(2)) {
+      expect(partialRecipes[channelId] ?? null).toBeNull();
+    }
+    expect(partialKernel.state.readSlot(consumeStorageIndex)).toMatchObject({ count: 2, reserved: 2 });
+
+    // 放入满槽 5 个息壤气时 5 路并行预留，10 秒后全部扣完并计入 warehouseConsumedTotals
+    const fullKernel = new FactorioDenseSimulationKernel(topology, denseLayout, registry);
+    fullKernel.patchRuntimeSlot({ entityId: "forge", storageGroupId: CONSUMPTION_STORAGE_GROUP_ID, slotId: CONSUMPTION_SLOT_ID,
+      itemType: "item_gas_xiranite", count: 5, ignoreStock: false });
+    fullKernel.advanceToTick(1);
+    const fullRecipes = fullKernel.createDeviceSnapshot(deviceIndex).channelRecipes;
+    for (const channelId of CONSUMPTION_CHANNEL_IDS) {
+      expect(fullRecipes[channelId]).toMatchObject({ isProgressing: true, state: "running" });
+    }
+    expect(fullKernel.state.readSlot(consumeStorageIndex)).toMatchObject({ count: 5, reserved: 5 });
+
+    fullKernel.advanceToTick(1 + rate * 10);
+    expect(fullKernel.state.readSlot(consumeStorageIndex)).toMatchObject({ count: 0, reserved: 0 });
+    expect(fullKernel.createCheckpoint().warehouseConsumedTotals[gasItemIndex]).toBe(5);
   });
 
   it("两个各有一格传送带的独立区域分别向上取整，同格管道不增加名额", () => {
@@ -164,8 +225,19 @@ describe("内置分影明晦炉", () => {
       standardTickRate: 4, poweredEntityIds: new Set(doc.entityOrder) });
     const denseLayout = compileFactorioDenseTopologyLayout(topology, registry);
     const kernel = new FactorioDenseSimulationKernel(topology, denseLayout, registry, undefined, { next() { throw Error("四层明不抽样"); } });
+    // AI-REMOVED 2026-12-06:
+    // Reason: 恢复 5 路并行 consumption-channel 后，2 件有限库存会在 tick 41 边界同时耗尽并失去气耗授权，改用不减库存的恒定供气。
+    // Trigger: 5 路并行耗气在 10 秒边界同时消耗完有限库存导致四层明/一层晦结算时断气。
+    // Evidence: 同文件上一用例已使用 count: 1, ignoreStock: true 维持 10 秒跨周期供气。
+    // Replacement: 下方 ignoreStock: true 供气调用。
+    // Risk: Low - 本用例测试的是四层明 + 一层晦阵列转化与混带产耗，而非有限库存耗尽。
+    // Human Review: Required
+    //
+    // Original code:
+    // for (const [i] of rotations.entries()) kernel.patchRuntimeSlot({ entityId: "forge" + i, storageGroupId: CONSUMPTION_STORAGE_GROUP_ID,
+    //   slotId: CONSUMPTION_SLOT_ID, itemType: "item_gas_xiranite", count: 2, ignoreStock: false });
     for (const [i] of rotations.entries()) kernel.patchRuntimeSlot({ entityId: "forge" + i, storageGroupId: CONSUMPTION_STORAGE_GROUP_ID,
-      slotId: CONSUMPTION_SLOT_ID, itemType: "item_gas_xiranite", count: 2, ignoreStock: false });
+      slotId: CONSUMPTION_SLOT_ID, itemType: "item_gas_xiranite", count: 1, ignoreStock: true });
     const initial = kernel.createCheckpoint();
     for (const item of raw) {
       const itemIndex = denseLayout.dictionary.itemIds.indexOf(item);
@@ -181,33 +253,98 @@ describe("内置分影明晦炉", () => {
     }
   });
 
-  it("Dense 恢复六通道旧炉检查点时释放多余气体预留并继续两个投影", () => {
-    const doc = layout({ east: ming, south: ming });
+  // AI-REMOVED 2026-12-06:
+  // Reason: magic_spawner_2 已恢复 5 路耗气（共 7 通道），且 FactorioDenseSimulationKernel.restoreLegacyFurnaceChannelLayout 已移除。
+  // Trigger: 废弃临时单耗气通道布局与旧检查点重排逻辑。
+  // Evidence: src/simulation/factorio-dense/factorio-dense-simulation-kernel.ts 已注释移除 restoreLegacyFurnaceChannelLayout。
+  // Replacement: 下方 7 通道（5 消耗 + east + south）检查点创建与恢复测试。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // it("Dense 恢复六通道旧炉检查点时释放多余气体预留并继续两个投影", () => {
+  //   const doc = layout({ east: ming, south: ming });
+  //   const topology = compileSimulationTopology({ document: doc, registry, simulationMode: "single-base",
+  //     standardTickRate: 4, poweredEntityIds: new Set(doc.entityOrder) });
+  //   const denseLayout = compileFactorioDenseTopologyLayout(topology, registry);
+  //   const kernel = new FactorioDenseSimulationKernel(topology, denseLayout, registry);
+  //   kernel.patchRuntimeSlot({ entityId: "forge", storageGroupId: CONSUMPTION_STORAGE_GROUP_ID, slotId: CONSUMPTION_SLOT_ID,
+  //     itemType: "item_gas_xiranite", count: 3, ignoreStock: false });
+  //   kernel.advanceToTick(25);
+  //   const curr = kernel.createCheckpoint();
+  //   const reservation = curr.channelReservations[0]![0]!;
+  //   const slotReserved = curr.slotReserved.slice();
+  //   const slot = denseLayout.slotStorageIndexes[reservation.slotIndex]!;
+  //   slotReserved[slot] = slotReserved[slot]! + reservation.amount;
+  //   const indexes = [0, 0, 0, 0, 0, 1];
+  //   const old = { ...curr, slotReserved,
+  //     channelRecipeIndexes: Int32Array.from(indexes, i => curr.channelRecipeIndexes[i]!),
+  //     channelProgressTicks: Float64Array.from(indexes, i => curr.channelProgressTicks[i]!),
+  //     channelStates: Uint8Array.from([curr.channelStates[0]!, curr.channelStates[0]!, 0, 0, 0, curr.channelStates[1]!]),
+  //     channelRunIds: Uint32Array.from(indexes, i => curr.channelRunIds[i]!),
+  //     channelReservations: [curr.channelReservations[0]!, curr.channelReservations[0]!, null, null, null, curr.channelReservations[1]!],
+  //     channelInputItems: indexes.map(i => curr.channelInputItems[i] ?? null),
+  //   };
+  //   const resumed = new FactorioDenseSimulationKernel(topology, denseLayout, registry);
+  //   resumed.restoreCheckpoint(old);
+  //   expect(resumed.createCheckpoint().slotReserved).toEqual(curr.slotReserved);
+  //   expect(resumed.periodicRegionSnapshots.map(r => [r.effect, r.progressTimeUnits])).toEqual([["ming", 18000], ["ming", 18000]]);
+  // });
+  it("Dense 创建并恢复七通道分影炉检查点后完整还原多路并发预留与双口投影进度", () => {
+    const doc = layout({ east: ming, south: hui });
+    const rate = 4;
     const topology = compileSimulationTopology({ document: doc, registry, simulationMode: "single-base",
-      standardTickRate: 4, poweredEntityIds: new Set(doc.entityOrder) });
+      standardTickRate: rate, poweredEntityIds: new Set(doc.entityOrder) });
+    expect(topology.devices["device:forge"]!.recipeChannels.map(ch => ch.id))
+      .toEqual([...CONSUMPTION_CHANNEL_IDS, "east", "south"]);
+
     const denseLayout = compileFactorioDenseTopologyLayout(topology, registry);
+    const consumeNodeId = topology.devices["device:forge"]!.nodeIds.find(
+      id => topology.nodes[id]?.sourceStorageSlotGroupId === CONSUMPTION_STORAGE_GROUP_ID,
+    )!;
+    const consumeStorageIndex = denseLayout.slotStorageIndexes[
+      denseLayout.dictionary.slotIds.indexOf(topology.nodes[consumeNodeId]!.slotIds[0]!)
+    ]!;
+    const gasItemIndex = denseLayout.dictionary.itemIds.indexOf("item_gas_xiranite");
+    const deviceIndex = denseLayout.dictionary.deviceIds.indexOf("device:forge");
+
     const kernel = new FactorioDenseSimulationKernel(topology, denseLayout, registry);
     kernel.patchRuntimeSlot({ entityId: "forge", storageGroupId: CONSUMPTION_STORAGE_GROUP_ID, slotId: CONSUMPTION_SLOT_ID,
       itemType: "item_gas_xiranite", count: 3, ignoreStock: false });
-    kernel.advanceToTick(25);
-    const curr = kernel.createCheckpoint();
-    const reservation = curr.channelReservations[0]![0]!;
-    const slotReserved = curr.slotReserved.slice();
-    const slot = denseLayout.slotStorageIndexes[reservation.slotIndex]!;
-    slotReserved[slot] = slotReserved[slot]! + reservation.amount;
-    const indexes = [0, 0, 0, 0, 0, 1];
-    const old = { ...curr, slotReserved,
-      channelRecipeIndexes: Int32Array.from(indexes, i => curr.channelRecipeIndexes[i]!),
-      channelProgressTicks: Float64Array.from(indexes, i => curr.channelProgressTicks[i]!),
-      channelStates: Uint8Array.from([curr.channelStates[0]!, curr.channelStates[0]!, 0, 0, 0, curr.channelStates[1]!]),
-      channelRunIds: Uint32Array.from(indexes, i => curr.channelRunIds[i]!),
-      channelReservations: [curr.channelReservations[0]!, curr.channelReservations[0]!, null, null, null, curr.channelReservations[1]!],
-      channelInputItems: indexes.map(i => curr.channelInputItems[i] ?? null),
-    };
+    kernel.advanceToTick(1 + rate * 6);
+
+    const checkpoint = kernel.createCheckpoint();
+    expect(checkpoint.channelStates).toHaveLength(7);
+    expect(checkpoint.slotCounts[consumeStorageIndex]).toBe(3);
+    expect(checkpoint.slotReserved[consumeStorageIndex]).toBe(3);
+
     const resumed = new FactorioDenseSimulationKernel(topology, denseLayout, registry);
-    resumed.restoreCheckpoint(old);
-    expect(resumed.createCheckpoint().slotReserved).toEqual(curr.slotReserved);
-    expect(resumed.periodicRegionSnapshots.map(r => [r.effect, r.progressTimeUnits])).toEqual([["ming", 18000], ["ming", 18000]]);
+    resumed.restoreCheckpoint(checkpoint);
+    expect(resumed.createCheckpoint()).toEqual(checkpoint);
+    expect(resumed.state.readSlot(consumeStorageIndex)).toMatchObject({ count: 3, reserved: 3 });
+    expect(resumed.periodicRegionSnapshots).toHaveLength(2);
+    expect(resumed.periodicRegionSnapshots).toEqual(expect.arrayContaining([
+      expect.objectContaining({ gridRect: { x: 19, y: 10, width: 5, height: 5 }, effect: "ming", layers: 1, progressTimeUnits: 18000 }),
+      expect.objectContaining({ gridRect: { x: 10, y: 19, width: 5, height: 5 }, effect: "hui", layers: 1, progressTimeUnits: 18000 }),
+    ]));
+    expect(resumed.createDeviceSnapshot(deviceIndex).channelRecipes).toMatchObject({
+      [CONSUMPTION_CHANNEL_IDS[0]]: { isProgressing: true, progressTicks: 24 },
+      [CONSUMPTION_CHANNEL_IDS[1]]: { isProgressing: true, progressTicks: 24 },
+      [CONSUMPTION_CHANNEL_IDS[2]]: { isProgressing: true, progressTicks: 24 },
+      east: { recipeId: ming, isProgressing: true, progressTicks: 24 },
+      south: { recipeId: hui, isProgressing: true, progressTicks: 24 },
+    });
+
+    resumed.advanceToTick(1 + rate * 7);
+    expect(resumed.periodicRegionSnapshots).toHaveLength(2);
+    expect(resumed.periodicRegionSnapshots).toEqual(expect.arrayContaining([
+      expect.objectContaining({ gridRect: { x: 19, y: 10, width: 5, height: 5 }, effect: "ming", layers: 1, progressTimeUnits: 21000 }),
+      expect.objectContaining({ gridRect: { x: 10, y: 19, width: 5, height: 5 }, effect: "hui", layers: 1, progressTimeUnits: 21000 }),
+    ]));
+
+    resumed.advanceToTick(1 + rate * 10);
+    expect(resumed.state.readSlot(consumeStorageIndex)).toMatchObject({ count: 0, reserved: 0 });
+    expect(resumed.createCheckpoint().warehouseConsumedTotals[gasItemIndex]).toBe(3);
   });
 
 

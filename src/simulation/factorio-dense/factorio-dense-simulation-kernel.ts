@@ -671,7 +671,16 @@ export class FactorioDenseSimulationKernel {
     if (checkpoint.standardTickRate !== this.topology.standardTickRate) {
       throw new Error("Dense checkpoint time unit does not match the current standard tick rate.");
     }
-    checkpoint = this.restoreLegacyFurnaceChannelLayout(checkpoint);
+    // AI-REMOVED 2026-12-06:
+    // Reason: 明晦炉与分影明晦炉已恢复为 5 路 consumption-channel（6 / 7 通道布局），不再将 5 路耗气检查点压缩为单耗气通道旧布局。
+    // Trigger: 恢复 magic_spawner_1/2 的 5 路并行耗气通道，废弃临时兼容重排路径。
+    // Evidence: src/registry/entity-definition.ts 已恢复 createConsumptionRecipeChannels() 5 路通道定义。
+    // Replacement: None
+    // Risk: Low - 仅影响临时单耗气通道布局期间保存的历史检查点。
+    // Human Review: Required
+    //
+    // Original code:
+    // checkpoint = this.restoreLegacyFurnaceChannelLayout(checkpoint);
     this.assertCheckpointShape(checkpoint);
     this.deviceStates.restore(checkpoint.deviceStates);
     this.cultivation.restore(checkpoint.cultivation);
@@ -3191,54 +3200,63 @@ export class FactorioDenseSimulationKernel {
     return result;
   }
 
-  /** 旧 Dense 检查点按设备顺序平铺五个耗气槽和一个相位。只在精确命中旧布局时重排。 */
-  private restoreLegacyFurnaceChannelLayout(saved: FactorioDenseKernelCheckpoint): FactorioDenseKernelCheckpoint {
-    if (saved.channelStates.length === this.channelStates.length) return saved;
-    const indexes: number[] = [];
-    const retired: number[] = [];
-    const newPhaseRuns: number[] = [];
-    let oldOffset = 0;
-    for (const id of this.layout.dictionary.deviceIds) {
-      const device = this.topology.devices[id]!;
-      const channels = device.recipeChannels;
-      const official = (device.definitionId === "magic_spawner_1" || device.definitionId === "magic_spawner_2")
-        && channels[0]?.id === "consumption_1" && channels[1]?.id === "east"
-        && (channels.length === 2 || (channels.length === 3 && channels[2]?.id === "south"));
-      if (official) {
-        // 保留一个已有气耗周期，其余旧并发预留退回原库存。
-        const fuels = Array.from({ length: 5 }, (_, index) => oldOffset + index);
-        const fuel = fuels.find(index => saved.channelStates[index] !== CHANNEL_IDLE) ?? oldOffset;
-        retired.push(...fuels.filter(index => index !== fuel));
-        indexes.push(fuel, oldOffset + 5);
-        if (channels.length === 3) {
-          if (saved.channelStates[oldOffset + 5] !== CHANNEL_IDLE) newPhaseRuns.push(indexes.length);
-          indexes.push(oldOffset + 5);
-        }
-        oldOffset += 6;
-      } else {
-        for (let index = 0; index < channels.length; index++) indexes.push(oldOffset++);
-      }
-    }
-    if (oldOffset !== saved.channelStates.length) return saved;
-    const slotReserved = saved.slotReserved.slice();
-    for (const index of retired) {
-      for (const reservation of saved.channelReservations[index] ?? []) {
-        if (reservation.ignoreStock) continue;
-        const slot = this.layout.slotStorageIndexes[reservation.slotIndex]!;
-        slotReserved[slot] = slotReserved[slot]! - reservation.amount;
-      }
-    }
-    let nextRecipeRunId = saved.nextRecipeRunId;
-    const channelRunIds = Uint32Array.from(indexes, index => saved.channelRunIds[index]!);
-    for (const phase of newPhaseRuns) channelRunIds[phase] = nextRecipeRunId++;
-    return { ...saved, slotReserved, channelRunIds, nextRecipeRunId,
-      channelRecipeIndexes: Int32Array.from(indexes, index => saved.channelRecipeIndexes[index]!),
-      channelProgressTicks: Float64Array.from(indexes, index => saved.channelProgressTicks[index]!),
-      channelStates: Uint8Array.from(indexes, index => saved.channelStates[index]!),
-      channelReservations: indexes.map(index => saved.channelReservations[index] ?? null),
-      channelInputItems: indexes.map(index => saved.channelInputItems[index] ?? null),
-    };
-  }
+  // AI-REMOVED 2026-12-06:
+  // Reason: 明晦炉与分影明晦炉已恢复为 5 路 consumption-channel 布局，不再需要把 6 / 7 通道检查点降维重排到 2 / 3 通道。
+  // Trigger: 恢复 magic_spawner_1/2 的 5 路并行耗气通道，废弃单耗气通道兼容层。
+  // Evidence: src/registry/entity-definition.ts 已恢复 createConsumptionRecipeChannels() 全部 5 路通道声明。
+  // Replacement: None
+  // Risk: Low - 仅历史单耗气通道期间的临时检查点不再重排。
+  // Human Review: Required
+  //
+  // Original code:
+  // /** 旧 Dense 检查点按设备顺序平铺五个耗气槽和一个相位。只在精确命中旧布局时重排。 */
+  // private restoreLegacyFurnaceChannelLayout(saved: FactorioDenseKernelCheckpoint): FactorioDenseKernelCheckpoint {
+  //   if (saved.channelStates.length === this.channelStates.length) return saved;
+  //   const indexes: number[] = [];
+  //   const retired: number[] = [];
+  //   const newPhaseRuns: number[] = [];
+  //   let oldOffset = 0;
+  //   for (const id of this.layout.dictionary.deviceIds) {
+  //     const device = this.topology.devices[id]!;
+  //     const channels = device.recipeChannels;
+  //     const official = (device.definitionId === "magic_spawner_1" || device.definitionId === "magic_spawner_2")
+  //       && channels[0]?.id === "consumption_1" && channels[1]?.id === "east"
+  //       && (channels.length === 2 || (channels.length === 3 && channels[2]?.id === "south"));
+  //     if (official) {
+  //       // 保留一个已有气耗周期，其余旧并发预留退回原库存。
+  //       const fuels = Array.from({ length: 5 }, (_, index) => oldOffset + index);
+  //       const fuel = fuels.find(index => saved.channelStates[index] !== CHANNEL_IDLE) ?? oldOffset;
+  //       retired.push(...fuels.filter(index => index !== fuel));
+  //       indexes.push(fuel, oldOffset + 5);
+  //       if (channels.length === 3) {
+  //         if (saved.channelStates[oldOffset + 5] !== CHANNEL_IDLE) newPhaseRuns.push(indexes.length);
+  //         indexes.push(oldOffset + 5);
+  //       }
+  //       oldOffset += 6;
+  //     } else {
+  //       for (let index = 0; index < channels.length; index++) indexes.push(oldOffset++);
+  //     }
+  //   }
+  //   if (oldOffset !== saved.channelStates.length) return saved;
+  //   const slotReserved = saved.slotReserved.slice();
+  //   for (const index of retired) {
+  //     for (const reservation of saved.channelReservations[index] ?? []) {
+  //       if (reservation.ignoreStock) continue;
+  //       const slot = this.layout.slotStorageIndexes[reservation.slotIndex]!;
+  //       slotReserved[slot] = slotReserved[slot]! - reservation.amount;
+  //     }
+  //   }
+  //   let nextRecipeRunId = saved.nextRecipeRunId;
+  //   const channelRunIds = Uint32Array.from(indexes, index => saved.channelRunIds[index]!);
+  //   for (const phase of newPhaseRuns) channelRunIds[phase] = nextRecipeRunId++;
+  //   return { ...saved, slotReserved, channelRunIds, nextRecipeRunId,
+  //     channelRecipeIndexes: Int32Array.from(indexes, index => saved.channelRecipeIndexes[index]!),
+  //     channelProgressTicks: Float64Array.from(indexes, index => saved.channelProgressTicks[index]!),
+  //     channelStates: Uint8Array.from(indexes, index => saved.channelStates[index]!),
+  //     channelReservations: indexes.map(index => saved.channelReservations[index] ?? null),
+  //     channelInputItems: indexes.map(index => saved.channelInputItems[index] ?? null),
+  //   };
+  // }
 
   private assertCheckpointShape(checkpoint: FactorioDenseKernelCheckpoint): void {
     if (!Number.isSafeInteger(checkpoint.tickNumber) || checkpoint.tickNumber < 0) {

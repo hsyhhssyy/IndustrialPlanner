@@ -238,6 +238,29 @@ describe("生产设备管口虚影语义", () => {
 
     expect(entries).toEqual([]);
   });
+
+  it.each([
+    "magic_spawner_1",
+    "magic_spawner_2",
+  ])("%s 返回一个运行消耗管口虚影", (definitionId) => {
+    const entries = resolveProductionPipePortGhostEntries({
+      entities: [createEntity("device", definitionId, 10, 10, 0)],
+      entityDefinitionMap,
+      queries: registry.queries,
+    });
+
+    expect(entries).toEqual([
+      expect.objectContaining({
+        entityId: "device",
+        portGroupId: "consume_input",
+        portId: "in_n_2",
+        insideGridPoint: { x: 12, y: 10 },
+        outsideGridPoint: { x: 12, y: 9 },
+        edge: "NORTH",
+        variant: "consumption",
+      }),
+    ]);
+  });
 });
 
 describe("管口虚影展示策略", () => {

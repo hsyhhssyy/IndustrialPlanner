@@ -34,6 +34,7 @@
 | `blueprintUrl` | 单图的 JSON 文件地址 | 单图模式必填 |
 | `layoutUrl` | 整份 `[{ f, p }]` 清单的 JSON 文件地址 | `embed=layout` 时必填 |
 | `allowMove` | 内联清单和远程清单传 `1` 允许拖动整张蓝图，传 `0` 使用浏览手势。单图入口沿用浏览手势 | `0` |
+| `showRegion` | 内联清单和远程清单传 `1` 显示多图清单自动生成的区域底色和名称，传 `0` 隐藏。单图入口忽略此参数 | `0` |
 | `baseId` | 整张画布的目标基地 ID | 沿用唯一的原生蓝图基地。纯游戏蓝图使用 `draft_box` |
 | `view` | `3d-top` 或 `blueprint` | `3d-top` |
 | `animations` | `1` 播放设备动画，`0` 关闭 | `0` |
@@ -83,7 +84,7 @@ viewer.searchParams.set("allowMove", "1");
 document.querySelector("iframe").src = viewer.href;
 ```
 
-两种清单模式均默认按每个实例的实际占格生成半透明底色。同一实例的分离色块显示相同颜色，源蓝图名称只出现在实际占格最多的色块上方。不同实例原本共用的格子会叠色，例如传送带与管道的交叉格。相同的蓝图文件以相同顺序放在相同位置时，两种入口生成相同的区域和名称标注。
+多图清单的区域底色和名称默认隐藏；在清单 URL 中传入 `showRegion=1`，或由父页发送 `setShowRegion` 命令开启后，两种清单模式均按每个实例的实际占格生成半透明底色。同一实例的分离色块显示相同颜色，源蓝图名称只出现在实际占格最多的色块上方。不同实例原本共用的格子会叠色，例如传送带与管道的交叉格。相同的蓝图文件以相同顺序放在相同位置时，两种入口生成相同的区域和名称标注。
 
 显式传入 `baseId` 时，所有蓝图统一使用该基地。省略时，如果原生蓝图含有多个不同的基地 ID，查看器报告 `BASE_CONFLICT`，需要显式选定一个基地。相邻格上方向匹配的传送带和管道可以跨文件传输，供电设备可以覆盖相邻蓝图，仓库端点访问同一份基地库存。
 
@@ -222,10 +223,11 @@ const blueprint = convertGameBlueprint(input, {
 | `pause` | 暂停仿真 |
 | `setView` | `value: "3d-top"` 或 `"blueprint"` |
 | `setAnimations` | `value: true` 或 `false` |
+| `setShowRegion` | `value: true` 或 `false`，切换是否显示多图清单自动生成的区域底色和名称；仅清单模式生效，不影响蓝图自带手工区域 |
 | `zoom` | `step: number`，正数放大、负数缩小，绝对值不超过 12 |
 | `pan` | `dx`、`dy` 为客户端像素位移，各自绝对值不超过 10,000 |
 
-`ready`、`state` 和 `result` 携带 `state`，包含 `ready`、`runningState`（`stop`／`start`／`pause`）、`tickNumber`、`view`、`animations`、`viewport`。连接后每 500 ms 回传当前状态；`error` 携带 `{ code, message }`，启动加载失败时可能没有 `requestId`。显示选项切换不重载 iframe，也不重置仿真进度。
+`ready`、`state` 和 `result` 携带 `state`，包含 `ready`、`runningState`（`stop`／`start`／`pause`）、`tickNumber`、`view`、`animations`、`showRegion`、`viewport`。连接后每 500 ms 回传当前状态；`error` 携带 `{ code, message }`，启动加载失败时可能没有 `requestId`。显示选项切换不重载 iframe，也不重置仿真进度。
 
 已连接的父页可选择监听 `supplyUrl`。查看器应用新的供料或植物选择后，消息的 `url` 字段包含更新后的直达链接，可保存或分享。
 

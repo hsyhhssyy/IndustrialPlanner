@@ -19,10 +19,16 @@ interface EmbedLayoutEntry {
 }
 
 type EmbedBlueprintSource =
-  | { blueprintUrl: string; layout?: never; allowMove?: never }
-  | { blueprintUrl?: never; layout: readonly EmbedLayoutEntry[]; allowMove: boolean };
+  | { blueprintUrl: string; layout?: never; allowMove?: never; showRegion?: never }
+  | { blueprintUrl?: never; layout: readonly EmbedLayoutEntry[]; allowMove: boolean; showRegion: boolean };
 
-type RemoteEmbedLayoutSource = { blueprintUrl?: never; layout?: never; layoutUrl: string; allowMove: boolean };
+type RemoteEmbedLayoutSource = {
+  blueprintUrl?: never;
+  layout?: never;
+  layoutUrl: string;
+  allowMove: boolean;
+  showRegion: boolean;
+};
 
 interface EmbedBlueprintSettings {
   baseId?: string;
@@ -78,7 +84,7 @@ export function embedError(code: string, message: string): Error & { code: strin
 export function parseBlueprintEmbedOptions(href: string): BlueprintEmbedRequestOptions {
   const page = new URL(href);
   const params = page.searchParams;
-  for (const key of ["embed", "blueprintUrl", "layoutUrl", "baseId", "view", "animations", "autoplay", "showBase", "allowMove", "warmupSeconds"]) {
+  for (const key of ["embed", "blueprintUrl", "layoutUrl", "baseId", "view", "animations", "autoplay", "showBase", "allowMove", "showRegion", "warmupSeconds"]) {
     if (params.getAll(key).length > 1) throw embedError("INVALID_PARAMETER", `参数 ${key} 不可重复。`);
   }
   const embed = params.get("embed");
@@ -95,10 +101,11 @@ export function parseBlueprintEmbedOptions(href: string): BlueprintEmbedRequestO
     return value === "1";
   };
   const allowMove = flag("allowMove");
+  const showRegion = flag("showRegion");
   const source = embed === "blueprint"
     ? { blueprintUrl: resolveEmbedFileUrl(params.get("blueprintUrl"), page) }
-    : embed === "layout" ? { layoutUrl: resolveEmbedFileUrl(layoutUrl, page, "蓝图清单"), allowMove }
-      : { layout: parseInlineEmbedLayout(embed, page), allowMove };
+    : embed === "layout" ? { layoutUrl: resolveEmbedFileUrl(layoutUrl, page, "蓝图清单"), allowMove, showRegion }
+      : { layout: parseInlineEmbedLayout(embed, page), allowMove, showRegion };
   const baseId = params.get("baseId");
   if (baseId !== null && !baseId.trim()) throw embedError("INVALID_PARAMETER", "参数 baseId 必须为有效基地 ID。");
   const view = params.get("view") ?? "3d-top";

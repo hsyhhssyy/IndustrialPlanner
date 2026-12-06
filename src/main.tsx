@@ -75,7 +75,7 @@ import { WorkbenchApp } from "@/app/shell/workbench-app";
 import { BlueprintEmbed, BlueprintEmbedStatus, type BlueprintEmbedProgress } from "./app/shell/blueprint-embed";
 import { createBlueprintEmbedBridge, applyBlueprintEmbedSettings, createBlueprintEmbedSupplySession,
   applyEmbedLayoutDocument, createBlueprintEmbedLayoutDrag, createEmbedWorldDocument, loadEmbedBlueprintScene,
-  parseBlueprintEmbedOptions, resolveEmbedBlueprintBounds } from "./app/embed";
+  parseBlueprintEmbedOptions, resolveEmbedBlueprintBounds, type BlueprintEmbedRegionControl } from "./app/embed";
 import { createAppHost, type AppHost } from "@/app/host/app-host";
 import { createModuleBalancingSyncSources } from "@/app/module-balancing-sync-sources";
 // AI-REMOVED 2026-09-20:
@@ -578,6 +578,8 @@ function readExperimentalFeaturesEnabled(): boolean {
   return settings?.values?.["other-experimental-features"] === true;
 }
 
+const EMPTY_EMBED_REGION_ANNOTATIONS: NonNullable<ScenePresentation["regionAnnotations"]> = [];
+
 async function startBlueprintEmbed(): Promise<void> {
   const root = ReactDOM.createRoot(document.getElementById("root")!);
   const abort = new AbortController();
@@ -772,7 +774,11 @@ async function startBlueprintEmbed(): Promise<void> {
     const source = sceneFactories.createReadonlySource({ id: "embed", document: editor.document.getSnapshot(),
       space: resolveEditorSceneSpace(editor.services, editor.document.getSnapshot()) });
     releases.push(source.dispose);
-    const presentation = createScenePresentation({ app, showBaseBoundary: options.showBase, regionAnnotations,
+    let showRegion = options.showRegion ?? false;
+    let currentRegionAnnotations: ScenePresentation["regionAnnotations"] = regionAnnotations;
+    const visibleRegionAnnotations = () => (showRegion ? currentRegionAnnotations : EMPTY_EMBED_REGION_ANNOTATIONS);
+    const presentation = createScenePresentation({ app, showBaseBoundary: options.showBase,
+      regionAnnotations: visibleRegionAnnotations(),
       readTools: () => ({ activeTool: "select", moveKind: null, toolInfo: { marqueeType: "marquee", darkPipeLink: null } }) });
     releases.push(presentation.dispose);
     const overlay = createSnapshotStore<SceneOverlay | null>(null);
@@ -790,17 +796,26 @@ async function startBlueprintEmbed(): Promise<void> {
       worker?.addEventListener("controllerchange", reload);
       releases.push(() => worker?.removeEventListener("controllerchange", reload));
     } catch { /* 当前 iframe 禁用 Service Worker 时继续在线运行。 */ }
+    const regionControl: BlueprintEmbedRegionControl | undefined = layout && {
+      get: () => showRegion,
+      set: (next: boolean) => {
+        if (showRegion === next) return;
+        showRegion = next;
+        presentation.setRegionAnnotations(visibleRegionAnnotations());
+      },
+    };
     const onReady = () => {
       if (disposed || !loading) return;
       loading = false;
-      bridge.attach(app, layout && (() => layout.getSnapshot()));
+      bridge.attach(app, layout && (() => layout.getSnapshot()), regionControl);
       if (options.autoplay) void bridge.play().catch(error => bridge.reportError(error));
     };
     let supply = supplySession.bind(simulationHost, bridge.reportSupplyUrl);
     const presentLayout = (document: WorldDocument, annotations: ScenePresentation["regionAnnotations"],
       invalidEntityIds: readonly string[]) => {
       source.replace(document, resolveEditorSceneSpace(editor.services, document));
-      presentation.setRegionAnnotations(annotations);
+      currentRegionAnnotations = annotations;
+      presentation.setRegionAnnotations(visibleRegionAnnotations());
       overlay.setSnapshot(invalidEntityIds.length === 0 ? null : { invalidEntityIds, selectedEntityIds: [], deviceItemIds: {}, links: [] });
     };
     const layoutDrag = layout?.enabled ? createBlueprintEmbedLayoutDrag({

@@ -10,9 +10,11 @@ import { createWorkspaceState } from "@/domain/document/workspace-state";
 import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import { BLUEPRINT_SCHEMA_VERSION, type BlueprintDocument } from "@/domain/document/blueprint-document";
 import type { WorldEntity } from "@/domain/document/world-document";
+import type { ScenePresentation } from "@/domain/document/scene-view-input";
+import { createScenePresentation } from "@/app/canvas";
 import { createEmbedWorldDocument, decodeEmbedBlueprint, parseBlueprintEmbedOptions, loadEmbedBlueprint, loadEmbedBlueprintLayout, loadEmbedBlueprintScene, resolveEmbedBlueprintBounds, EMBED_BLUEPRINT_MAX_BYTES } from "@/app/embed/blueprint-source";
 import type { EmbedBlueprintLoadProgress, EmbedLayoutPosition } from "@/app/embed/blueprint-source";
-import { applyEmbedLayoutDocument, createBlueprintEmbedLayoutDrag, createBlueprintEmbedSupplySession, resolveBlueprintEmbedOptions } from "@/app/embed";
+import { applyEmbedLayoutDocument, createBlueprintEmbedLayoutDrag, createBlueprintEmbedSupplySession, resolveBlueprintEmbedOptions, type BlueprintEmbedRegionControl } from "@/app/embed";
 import { BLUEPRINT_EMBED_CHANNEL, createBlueprintEmbedBridge, applyBlueprintEmbedSettings } from "@/app/embed/message-bridge";
 import { resolvePlacementValidations } from "@/editor/placement-validation";
 import { prepareCurrentSimulationDocument } from "@/simulation/topology/document-preparation";
@@ -264,6 +266,63 @@ describe("蓝图嵌入输入", () => {
     await expect(loadEmbedBlueprintLayout(options, registry, new AbortController().signal))
       .rejects.toMatchObject({ code: "BLUEPRINT_TOO_LARGE" });
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("清单默认关闭 showRegion，支持 0/1 切换并保留在远程清单解析结果中；单图忽略 showRegion", async () => {
+    const native = fixture("belt-transport/scene-01-belt-transport-56e0e3f4.schema7.json");
+    const entries = [{ f: "a.json", p: "-4x8" }];
+    serveBlueprints({ "a.json": native, "list.json": entries });
+
+    const singleDefault = parseBlueprintEmbedOptions(`${layoutPage}?embed=blueprint&blueprintUrl=a.json`);
+    const singleZero = parseBlueprintEmbedOptions(`${layoutPage}?embed=blueprint&blueprintUrl=a.json&showRegion=0`);
+    const singleOne = parseBlueprintEmbedOptions(`${layoutPage}?embed=blueprint&blueprintUrl=a.json&showRegion=1`);
+    expect("showRegion" in singleDefault).toBe(false);
+    expect("showRegion" in singleZero).toBe(false);
+    expect("showRegion" in singleOne).toBe(false);
+
+    const inlineDefault = parseBlueprintEmbedOptions(`${layoutPage}?embed=${encodeURIComponent(JSON.stringify(entries))}`);
+    const inlineZero = parseBlueprintEmbedOptions(`${layoutPage}?embed=${encodeURIComponent(JSON.stringify(entries))}&showRegion=0`);
+    const inlineOne = parseBlueprintEmbedOptions(`${layoutPage}?embed=${encodeURIComponent(JSON.stringify(entries))}&showRegion=1`);
+    expect(inlineDefault.showRegion).toBe(false);
+    expect(inlineZero.showRegion).toBe(false);
+    expect(inlineOne.showRegion).toBe(true);
+
+    const remoteDefault = parseBlueprintEmbedOptions(`${layoutPage}?embed=layout&layoutUrl=list.json`);
+    const remoteZero = parseBlueprintEmbedOptions(`${layoutPage}?embed=layout&layoutUrl=list.json&showRegion=0`);
+    const remoteOne = parseBlueprintEmbedOptions(`${layoutPage}?embed=layout&layoutUrl=list.json&showRegion=1`);
+    expect(remoteDefault.showRegion).toBe(false);
+    expect(remoteZero.showRegion).toBe(false);
+    expect(remoteOne.showRegion).toBe(true);
+
+    const signal = new AbortController().signal;
+    expect((await resolveBlueprintEmbedOptions(remoteDefault, signal)).showRegion).toBe(false);
+    expect((await resolveBlueprintEmbedOptions(remoteZero, signal)).showRegion).toBe(false);
+    expect((await resolveBlueprintEmbedOptions(remoteOne, signal)).showRegion).toBe(true);
+
+    // 即使 URL 关闭 showRegion，场景仍完整计算 regionAnnotations，便于运行期动态开启。
+    const scene = await loadEmbedBlueprintScene(remoteDefault, createRegistryContract(), signal);
+    expect(scene.options.showRegion).toBe(false);
+    expect(scene.regionAnnotations).toHaveLength(1);
+    expect(scene.regionAnnotations[0]?.annotation.name).toBe(native.name);
+  });
+
+  it.each([
+    "showRegion=0&showRegion=1",
+    "showRegion=true",
+    "showRegion=false",
+    "showRegion=2",
+    "showRegion=",
+  ])("单图与清单模式均拒绝重复或非法的区域参数 %s", query => {
+    const inline = encodeURIComponent(JSON.stringify([{ f: "a.json", p: "0x0" }]));
+    for (const prefix of [
+      `${layoutPage}?embed=blueprint&blueprintUrl=a.json`,
+      `${layoutPage}?embed=layout&layoutUrl=list.json`,
+      `${layoutPage}?embed=${inline}`,
+    ]) {
+      expect(() => parseBlueprintEmbedOptions(`${prefix}&${query}`)).toThrow(
+        expect.objectContaining({ code: "INVALID_PARAMETER" }),
+      );
+    }
   });
 
   it("来源保持单图文档与内联相对路径，单图没有自动生成区域", async () => {
@@ -1256,5 +1315,152 @@ describe("真实 Host 的嵌入会话", () => {
     send({ type: "command", requestId: "disposed", command: "setView", value: "3d-top" });
     await Promise.resolve();
     expect(app.state.settings.gameUseBlueprintStyleDeviceImages).toBe(true);
+  });
+
+  it("未传 regionControl（单图模式）及就绪前正确处理 setShowRegion 与 state.showRegion", async () => {
+    const { app } = await session();
+    const parent = layoutBridge();
+    const waitReply = async (type: "result" | "error", requestId: string) => {
+      await vi.waitFor(() =>
+        expect(parent.messages(type).some(([message]) => message.requestId === requestId)).toBe(true));
+      return parent.messages(type).find(([message]) => message.requestId === requestId)![0];
+    };
+
+    parent.send({ type: "connect" });
+    expect(parent.messages("state").at(-1)?.[0].state).toMatchObject({ ready: false, showRegion: false });
+
+    parent.send({ type: "command", requestId: "before-ready", command: "setShowRegion", value: true });
+    expect(await waitReply("error", "before-ready")).toMatchObject({ error: { code: "NOT_READY" } });
+
+    parent.bridge.attach(app);
+    expect(parent.messages("ready").at(-1)?.[0].state).toMatchObject({ ready: true, showRegion: false });
+
+    for (const [index, badValue] of (["1", 1, null] as const).entries()) {
+      const requestId = `invalid-${index}`;
+      parent.send({ type: "command", requestId, command: "setShowRegion", value: badValue });
+      expect(await waitReply("error", requestId)).toMatchObject({ error: { code: "INVALID_COMMAND" } });
+    }
+
+    parent.send({ type: "command", requestId: "enable-single", command: "setShowRegion", value: true });
+    expect(await waitReply("result", "enable-single")).toMatchObject({ state: { showRegion: false } });
+
+    parent.send({ type: "command", requestId: "disable-single", command: "setShowRegion", value: false });
+    expect(await waitReply("result", "disable-single")).toMatchObject({ state: { showRegion: false } });
+    expect(app.state.settings.showRegionAnnotations).toBe(false);
+  });
+
+  it("清单模式通过 setShowRegion 运行期切换区域展示，拖动保持最新几何且关闭引用稳定", async () => {
+    const belt = fixture("belt-transport/scene-01-belt-transport-56e0e3f4.schema7.json");
+    const authored = {
+      ...partition(belt, [belt.entities.belt!]),
+      regions: [{ id: "manual", name: "手工区域", description: "", color: "#43adaa",
+        rects: [{ x: 0, y: 0, width: 2, height: 2 }] }],
+    };
+    serveBlueprints({ "a.json": authored });
+
+    const registry = createRegistryContract();
+    const signal = new AbortController().signal;
+    const options = parseBlueprintEmbedOptions(
+      `${layoutPage}?embed=${encodeURIComponent(JSON.stringify([{ f: "a.json", p: "10x10" }]))}&allowMove=1`,
+    );
+    const scene = await loadEmbedBlueprintScene(options, registry, signal);
+    expect(scene.options.showRegion).toBe(false);
+    expect(scene.regionAnnotations).toHaveLength(1);
+
+    const { app, editor } = await session("unbounded", "unbounded", scene.blueprint);
+    const EMPTY: NonNullable<ScenePresentation["regionAnnotations"]> = [];
+    let showRegion = scene.options.showRegion ?? false;
+    let currentRegionAnnotations: ScenePresentation["regionAnnotations"] = scene.regionAnnotations;
+    const visibleRegionAnnotations = () => (showRegion ? currentRegionAnnotations : EMPTY);
+
+    const presentation = createScenePresentation({
+      app,
+      showBaseBoundary: false,
+      regionAnnotations: visibleRegionAnnotations(),
+      readTools: () => ({ activeTool: "select", moveKind: null, toolInfo: { marqueeType: "marquee", darkPipeLink: null } }),
+    });
+    cleanups.push(() => presentation.dispose());
+
+    const regionControl: BlueprintEmbedRegionControl = {
+      get: () => showRegion,
+      set: (next: boolean) => {
+        if (showRegion === next) return;
+        showRegion = next;
+        presentation.setRegionAnnotations(visibleRegionAnnotations());
+      },
+    };
+
+    expect(presentation.snapshot.getSnapshot().regionAnnotations).toBe(EMPTY);
+    expect(app.state.settings.showRegionAnnotations).toBe(false);
+
+    const parent = layoutBridge();
+    const waitResult = async (requestId: string) => {
+      await vi.waitFor(() =>
+        expect(parent.messages("result").some(([message]) => message.requestId === requestId)).toBe(true));
+      return parent.messages("result").find(([message]) => message.requestId === requestId)![0];
+    };
+
+    parent.bridge.attach(app, () => scene.layout!.getSnapshot(), regionControl);
+    parent.send({ type: "connect" });
+    expect(parent.messages("ready").at(-1)?.[0].state).toMatchObject({ ready: true, showRegion: false });
+
+    parent.send({ type: "command", requestId: "show-1", command: "setShowRegion", value: true });
+    expect(await waitResult("show-1")).toMatchObject({ state: { showRegion: true } });
+    expect(presentation.snapshot.getSnapshot().regionAnnotations).toEqual(scene.regionAnnotations);
+    expect(app.state.settings.showRegionAnnotations).toBe(false);
+
+    const drag = layoutDrag(scene, editor, {
+      present(frame) {
+        currentRegionAnnotations = frame.regionAnnotations;
+        presentation.setRegionAnnotations(visibleRegionAnnotations());
+      },
+      onCommit(frame) {
+        const document = applyEmbedLayoutDocument(editor.document.getSnapshot(), frame.blueprint);
+        editor.internalDocument.setSnapshot(document);
+        currentRegionAnnotations = frame.regionAnnotations;
+        presentation.setRegionAnnotations(visibleRegionAnnotations());
+      },
+    });
+
+    parent.send({ type: "command", requestId: "hide-1", command: "setShowRegion", value: false });
+    expect(await waitResult("hide-1")).toMatchObject({ state: { showRegion: false } });
+    expect(presentation.snapshot.getSnapshot().regionAnnotations).toBe(EMPTY);
+
+    // 重复传 false 以及隐藏态下拖动更新帧，均保持同一空数组引用。
+    parent.send({ type: "command", requestId: "hide-2", command: "setShowRegion", value: false });
+    expect(await waitResult("hide-2")).toMatchObject({ state: { showRegion: false } });
+    expect(presentation.snapshot.getSnapshot().regionAnnotations).toBe(EMPTY);
+
+    expect(drag.start("embed-1:belt")).toBe(true);
+    drag.preview({ x: 4, y: 2 });
+    expect(presentation.snapshot.getSnapshot().regionAnnotations).toBe(EMPTY);
+    drag.finish({ x: 4, y: 2 });
+    expect(presentation.snapshot.getSnapshot().regionAnnotations).toBe(EMPTY);
+
+    // 再次开启立即展示拖动后最新帧的区域几何与锚点，无需重算。
+    parent.send({ type: "command", requestId: "show-2", command: "setShowRegion", value: true });
+    expect(await waitResult("show-2")).toMatchObject({ state: { showRegion: true } });
+    expect(presentation.snapshot.getSnapshot().regionAnnotations).toEqual([
+      expect.objectContaining({
+        labelAnchor: { x: 14.5, y: 12 },
+        annotation: expect.objectContaining({ rects: [{ x: 14, y: 12, width: 1, height: 1 }] }),
+      }),
+    ]);
+
+    parent.send({ type: "command", requestId: "hide-3", command: "setShowRegion", value: false });
+    expect(await waitResult("hide-3")).toMatchObject({ state: { showRegion: false } });
+    expect(presentation.snapshot.getSnapshot().regionAnnotations).toBe(EMPTY);
+    expect(app.state.settings.showRegionAnnotations).toBe(false);
+
+    const beforeDisposeResults = parent.messages("result").length;
+    const beforeDisposeErrors = parent.messages("error").length;
+    parent.bridge.dispose();
+    parent.send({ type: "command", requestId: "after-dispose", command: "setShowRegion", value: true });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(parent.messages("result")).toHaveLength(beforeDisposeResults);
+    expect(parent.messages("error")).toHaveLength(beforeDisposeErrors);
+    expect(presentation.snapshot.getSnapshot().regionAnnotations).toBe(EMPTY);
+    expect(app.state.settings.showRegionAnnotations).toBe(false);
   });
 });
