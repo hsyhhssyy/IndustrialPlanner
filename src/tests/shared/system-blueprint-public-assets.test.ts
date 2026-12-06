@@ -21,6 +21,7 @@ describe("system-blueprint public assets", () => {
     expect(snapshot.version).toBe("v1.3.0");
     expect(rootDirectory.folders.map(({ name }) => name)).toEqual([
       "赤石科技",
+      "1.7穿越甚大蘑境与你相逢版本蓝图",
       "1.5雪凇幽梦版本蓝图",
       "1.4向渊行版本蓝图",
       "武陵产线样例",
@@ -31,7 +32,7 @@ describe("system-blueprint public assets", () => {
 
     const v15FolderDirectory = listSystemBlueprintDirectory(
       snapshot,
-      rootDirectory.folders[1]?.folderId ?? null,
+      rootDirectory.folders.find(({ name }) => name === "1.5雪凇幽梦版本蓝图")?.folderId ?? null,
     );
     expect(v15FolderDirectory.blueprints.map(({ name, sourcePath }) => ({ name, sourcePath }))).toEqual([
       {
@@ -51,11 +52,11 @@ describe("system-blueprint public assets", () => {
 
     const valley4FolderDirectory = listSystemBlueprintDirectory(
       snapshot,
-      rootDirectory.folders[4]?.folderId ?? null,
+      rootDirectory.folders.find(({ name }) => name === "四号谷地产线样例")?.folderId ?? null,
     );
     const wulingFolderDirectory = listSystemBlueprintDirectory(
       snapshot,
-      rootDirectory.folders[3]?.folderId ?? null,
+      rootDirectory.folders.find(({ name }) => name === "武陵产线样例")?.folderId ?? null,
     );
 
     expect(valley4FolderDirectory.blueprints).toHaveLength(1);

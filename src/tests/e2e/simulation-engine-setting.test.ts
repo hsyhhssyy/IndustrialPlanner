@@ -12,7 +12,7 @@ for (const savedValue of [false, true]) {
     await page.goto("/");
     for (const baseId of ["wuling_protocol_core", "valley4_protocol_core"]) {
       const baseButton = page.locator('[data-ui-button-id="base-current-select"]');
-      if (!(await baseButton.isVisible())) await page.getByTitle("基地").click();
+      if (!(await baseButton.isVisible())) await page.getByTitle("基地", { exact: true }).click();
       await baseButton.click();
       await page.locator(`[data-base-id="${baseId}"]`).click();
       await page.getByRole("dialog", { name: "选择基地" }).getByRole("button", { name: "确定", exact: true }).click();

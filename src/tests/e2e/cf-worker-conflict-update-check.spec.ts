@@ -355,7 +355,7 @@ async function switchBase(
 ): Promise<void> {
   const baseButton = page.locator('[data-ui-button-id="base-current-select"]');
   if (!(await baseButton.isVisible().catch(() => false))) {
-    await page.getByTitle("基地").click();
+    await page.getByTitle("基地", { exact: true }).click();
     await expect(baseButton).toBeVisible({ timeout: 10_000 });
   }
 
@@ -887,7 +887,7 @@ async function runConflictScenario(options: {
   await page.waitForTimeout(2000);
 
   // ─── Phase 2: 切换基地 → 盈天台建设站 ───
-  await page.getByTitle("基地").click();
+  await page.getByTitle("基地", { exact: true }).click();
   await page.waitForTimeout(800);
 
   const baseBtn = page.locator('[data-ui-button-id="base-current-select"]');

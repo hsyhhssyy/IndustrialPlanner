@@ -3317,7 +3317,7 @@ describe("Base panel power bar", () => {
     // 无仿真数据 → 电池百分比 --%
     expect(basePanel?.querySelector(".power-bar-percent")?.textContent).toBe("--%");
     // switch 应为开启状态
-    const switchButton = basePanel?.querySelector('[role="switch"]');
+    const switchButton = basePanel?.querySelector('.power-infinite-switch [role="switch"]');
     expect(switchButton?.getAttribute("aria-checked")).toBe("true");
   });
 
@@ -3333,7 +3333,7 @@ describe("Base panel power bar", () => {
     expect(basePanel?.textContent).toContain("200 kW");
     expect(basePanel?.querySelector(".power-bar-percent")?.textContent).toBe("75.00%");
     // switch 应为关闭状态
-    const switchButton = basePanel?.querySelector('[role="switch"]');
+    const switchButton = basePanel?.querySelector('.power-infinite-switch [role="switch"]');
     expect(switchButton?.getAttribute("aria-checked")).toBe("false");
   });
 
@@ -3436,7 +3436,7 @@ describe("Base panel power bar", () => {
     );
     const basePanel = switchToBasePanel();
 
-    const switchButton = basePanel?.querySelector('[role="switch"]') as HTMLButtonElement | null;
+    const switchButton = basePanel?.querySelector('.power-infinite-switch [role="switch"]') as HTMLButtonElement | null;
 
     expect(switchButton).not.toBeNull();
     expect(switchButton?.getAttribute("aria-checked")).toBe("true");

@@ -235,7 +235,7 @@ export async function switchBase(
 ): Promise<void> {
   const baseButton = page.locator('[data-ui-button-id="base-current-select"]');
   if (!(await baseButton.isVisible().catch(() => false))) {
-    await page.getByTitle("基地").click();
+    await page.getByTitle("基地", { exact: true }).click();
     await expect(baseButton).toBeVisible({ timeout: 10_000 });
   }
   await baseButton.click();

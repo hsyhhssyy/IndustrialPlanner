@@ -528,7 +528,7 @@ async function runAutoDownloadScenario(options: {
   ).toBe(false);
 
   // ─── Phase 3: 切换基地 → 盈天台建设站 ───
-  await page.getByTitle("基地").click();
+  await page.getByTitle("基地", { exact: true }).click();
   await page.waitForTimeout(800);
 
   const baseBtn = page.locator('[data-ui-button-id="base-current-select"]');
