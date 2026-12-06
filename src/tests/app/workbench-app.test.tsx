@@ -4017,6 +4017,19 @@ describe("WorkbenchApp", () => {
       );
       const input = dialog?.querySelector("input");
       if (!dialog || !input) throw new Error(`Missing quantity dialog: ${title}`);
+      const backdrop = dialog.closest(".module-balancing-editor-backdrop");
+      expect(backdrop).not.toBeNull();
+      expect(backdrop?.classList.contains("is-touch")).toBe(usesDrawer);
+      expect(dialog.classList.contains("module-balancing-quantity-dialog")).toBe(true);
+      const stepButtons = Array.from(dialog.querySelectorAll<HTMLButtonElement>(".module-balancing-step-row button"));
+      const decrementButtons = stepButtons.filter((button) => /^-\d/.test(button.textContent?.trim() ?? ""));
+      const incrementButtons = stepButtons.filter((button) => /^\+\d/.test(button.textContent?.trim() ?? ""));
+      expect(decrementButtons.every((button) => button.classList.contains("is-decrement"))).toBe(true);
+      expect(incrementButtons.every((button) => button.classList.contains("is-increment"))).toBe(true);
+      if (deviceClass !== "mobile") {
+        expect(decrementButtons.length).toBeGreaterThan(0);
+      }
+      expect(incrementButtons.length).toBeGreaterThan(0);
       const controlOrder = Array.from(dialog.querySelectorAll("input, button")).filter(
         (control) => control === input || /^[+-]\d/.test(control.textContent?.trim() ?? ""),
       ).map((control) => control === input ? "input" : control.textContent?.trim());
@@ -4684,6 +4697,368 @@ describe("WorkbenchApp", () => {
     expect(desktopLayout?.classList.contains("has-library")).toBe(false);
     expect(desktopLayout?.querySelector(".module-balancing-library-panel")).toBeNull();
     expect(desktopLayout?.querySelector(".module-balancing-wizard")).not.toBeNull();
+  });
+
+  it("searches module library from expanded stage balance details without overwriting persisted section preferences", async () => {
+    localStorage.setItem(
+      WORKBENCH_STATE_LOCAL_STORAGE_KEY,
+      JSON.stringify(createWorkbenchStorageSnapshot({
+        toolboxDialog: createDialogStateSnapshot({
+          visible: true,
+          activeTab: TOOLBOX_DIALOG_TAB_IDS[2],
+        }),
+        moduleBalancing: createModuleBalancingStorageSnapshot({
+          canvases: [{
+            id: DEFAULT_MODULE_BALANCING_CANVAS_ID,
+            name: "主基地配平",
+            globalInputs: [],
+            stages: [{
+              id: DEFAULT_MODULE_BALANCING_STAGE_ID,
+              name: "Stage 1",
+              entries: [
+                { moduleId: "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic", quantity: 1 },
+                { moduleId: "r_furnace_iron_nugget_from_iron_ore_basic", quantity: 1 },
+              ],
+            }],
+            warehouseCapacity: null,
+          }],
+        }),
+        moduleBalancingLibraryUi: createModuleBalancingLibraryUiStorageSnapshot({
+          expandedSections: {
+            system: false,
+            recommended: false,
+            custom: false,
+          },
+        }),
+      })),
+    );
+
+    const workspace = createWorkspace();
+    const appHost = createAppTestHost(workspace);
+
+    await act(async () => {
+      root.render(<WorkbenchApp appHost={appHost} />);
+      await flushMicrotasks();
+    });
+
+    const getSectionToggles = () =>
+      Array.from(container.querySelectorAll<HTMLButtonElement>(".module-balancing-library-section .module-balancing-section-toggle"));
+    const getSearchInput = () =>
+      container.querySelector<HTMLInputElement>(".module-balancing-search input");
+    const getModuleCardTitles = () =>
+      Array.from(container.querySelectorAll(".module-balancing-module-card .module-balancing-module-title"))
+        .map((node) => node.textContent ?? "");
+
+    expect(getSectionToggles()).toHaveLength(3);
+    expect(getSectionToggles().every((button) => button.getAttribute("aria-expanded") === "false")).toBe(true);
+    expect(getModuleCardTitles()).toHaveLength(0);
+
+    const stageTab = Array.from(container.querySelectorAll("button"))
+      .find((button) => button.textContent?.trim() === "Stage 1");
+    expect(stageTab).toBeDefined();
+    await act(async () => {
+      stageTab?.click();
+      await flushMicrotasks();
+    });
+
+    const expandDetailsButton = Array.from(container.querySelectorAll("button"))
+      .find((button) => button.textContent?.trim() === "展开详情");
+    expect(expandDetailsButton).toBeDefined();
+    await act(async () => {
+      expandDetailsButton?.click();
+      await flushMicrotasks();
+    });
+
+    const copperButton = container.querySelector<HTMLButtonElement>(
+      '.module-balancing-balance-detail button.module-balancing-item-search-button[aria-label="在模块库中搜索「赤铜块」"]',
+    );
+    const ironButton = container.querySelector<HTMLButtonElement>(
+      '.module-balancing-balance-detail button.module-balancing-item-search-button[aria-label="在模块库中搜索「蓝铁块」"]',
+    );
+    expect(copperButton).not.toBeNull();
+    expect(ironButton).not.toBeNull();
+
+    await act(async () => {
+      copperButton?.click();
+      await flushMicrotasks();
+    });
+
+    expect(getSearchInput()?.value).toBe("赤铜块");
+    expect(getSectionToggles().every((button) => button.getAttribute("aria-expanded") === "true")).toBe(true);
+    const copperTitles = getModuleCardTitles();
+    expect(copperTitles.length).toBeGreaterThan(0);
+    expect(appHost.internalState.workbench.toolbox.moduleBalancingLibraryUi.expandedSections).toEqual({
+      system: false,
+      recommended: false,
+      custom: false,
+    });
+
+    await act(async () => {
+      ironButton?.click();
+      await flushMicrotasks();
+    });
+
+    expect(getSearchInput()?.value).toBe("蓝铁块");
+    const ironTitles = getModuleCardTitles();
+    expect(ironTitles.length).toBeGreaterThan(0);
+    expect(ironTitles).not.toEqual(copperTitles);
+    expect(appHost.internalState.workbench.toolbox.moduleBalancingLibraryUi.expandedSections).toEqual({
+      system: false,
+      recommended: false,
+      custom: false,
+    });
+
+    const clearButton = container.querySelector<HTMLButtonElement>('button[aria-label="清除搜索"]');
+    expect(clearButton).not.toBeNull();
+    await act(async () => {
+      clearButton?.click();
+      await flushMicrotasks();
+    });
+
+    expect(getSearchInput()?.value).toBe("");
+    expect(container.querySelector('button[aria-label="清除搜索"]')).toBeNull();
+    expect(getSectionToggles().every((button) => button.getAttribute("aria-expanded") === "false")).toBe(true);
+    expect(getModuleCardTitles()).toHaveLength(0);
+    expect(appHost.internalState.workbench.toolbox.moduleBalancingLibraryUi.expandedSections).toEqual({
+      system: false,
+      recommended: false,
+      custom: false,
+    });
+  });
+
+  it("searches module library from collapsed balance chips and summary item buttons", async () => {
+    localStorage.setItem(
+      WORKBENCH_STATE_LOCAL_STORAGE_KEY,
+      JSON.stringify(createWorkbenchStorageSnapshot({
+        toolboxDialog: createDialogStateSnapshot({
+          visible: true,
+          activeTab: TOOLBOX_DIALOG_TAB_IDS[2],
+        }),
+        moduleBalancing: createModuleBalancingStorageSnapshot({
+          canvases: [{
+            id: DEFAULT_MODULE_BALANCING_CANVAS_ID,
+            name: "主基地配平",
+            globalInputs: [],
+            stages: [{
+              id: DEFAULT_MODULE_BALANCING_STAGE_ID,
+              name: "Stage 1",
+              entries: [
+                { moduleId: "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic", quantity: 1 },
+                { moduleId: "r_furnace_iron_nugget_from_iron_ore_basic", quantity: 1 },
+              ],
+            }],
+            warehouseCapacity: null,
+          }],
+        }),
+      })),
+    );
+
+    const workspace = createWorkspace();
+    const appHost = createAppTestHost(workspace);
+
+    await act(async () => {
+      root.render(<WorkbenchApp appHost={appHost} />);
+      await flushMicrotasks();
+    });
+
+    const totalCardsBeforeSearch = container.querySelectorAll(".module-balancing-module-card").length;
+    expect(totalCardsBeforeSearch).toBeGreaterThan(0);
+
+    const stageTab = Array.from(container.querySelectorAll("button"))
+      .find((button) => button.textContent?.trim() === "Stage 1");
+    await act(async () => {
+      stageTab?.click();
+      await flushMicrotasks();
+    });
+
+    const chipButtons = Array.from(
+      container.querySelectorAll<HTMLButtonElement>("button.module-balancing-balance-chip"),
+    );
+    expect(chipButtons.length).toBeGreaterThan(0);
+    const firstChip = chipButtons[0]!;
+    const chipLabelMatch = firstChip.getAttribute("aria-label")?.match(/在模块库中搜索「(.+)」/);
+    expect(chipLabelMatch?.[1]).toBeTruthy();
+    const chipItemName = chipLabelMatch![1]!;
+
+    await act(async () => {
+      firstChip.click();
+      await flushMicrotasks();
+    });
+
+    const searchInput = container.querySelector<HTMLInputElement>(".module-balancing-search input");
+    expect(searchInput?.value).toBe(chipItemName);
+    const cardsAfterChip = container.querySelectorAll(".module-balancing-module-card").length;
+    expect(cardsAfterChip).toBeGreaterThan(0);
+    expect(cardsAfterChip).toBeLessThan(totalCardsBeforeSearch);
+
+    const summaryTab = Array.from(container.querySelectorAll("button"))
+      .find((button) => button.textContent?.trim() === "汇总");
+    expect(summaryTab).toBeDefined();
+    await act(async () => {
+      summaryTab?.click();
+      await flushMicrotasks();
+    });
+
+    const targetSummaryItemName = chipItemName === "赤铜块" ? "蓝铁块" : "赤铜块";
+    const summaryItemButton = container.querySelector<HTMLButtonElement>(
+      `.module-balancing-summary-list button.module-balancing-item-search-button[aria-label="在模块库中搜索「${targetSummaryItemName}」"]`,
+    );
+    expect(summaryItemButton).not.toBeNull();
+    await act(async () => {
+      summaryItemButton?.click();
+      await flushMicrotasks();
+    });
+
+    expect(searchInput?.value).toBe(targetSummaryItemName);
+    const cardsAfterSummary = container.querySelectorAll(".module-balancing-module-card").length;
+    expect(cardsAfterSummary).toBeGreaterThan(0);
+    expect(cardsAfterSummary).toBeLessThan(totalCardsBeforeSearch);
+  });
+
+  it.each([
+    { deviceClass: "desktop", width: 2552, height: 1315, device: "Windows NT 10.0; Win64; x64" },
+    { deviceClass: "tablet", width: 711, height: 665, device: "iPad; CPU OS 18_0 like Mac OS X" },
+    { deviceClass: "mobile", width: 764, height: 345, device: "iPhone; CPU iPhone OS 18_0 like Mac OS X" },
+  ])("auto-opens the module library on item search and avoids focusing search input on $deviceClass", async ({
+    deviceClass, width, height, device,
+  }) => {
+    const isTouchDevice = deviceClass !== "desktop";
+    coarsePointer = isTouchDevice;
+    hoverNone = isTouchDevice;
+    setViewport({
+      width,
+      height,
+      userAgent: `Mozilla/5.0 (${device}) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15`,
+      maxTouchPoints: 5,
+    });
+    localStorage.setItem(
+      WORKBENCH_STATE_LOCAL_STORAGE_KEY,
+      JSON.stringify(createWorkbenchStorageSnapshot({
+        toolboxDialog: createDialogStateSnapshot({
+          visible: true,
+          activeTab: TOOLBOX_DIALOG_TAB_IDS[2],
+        }),
+        moduleBalancing: createModuleBalancingStorageSnapshot({
+          canvases: [{
+            id: DEFAULT_MODULE_BALANCING_CANVAS_ID,
+            name: "主基地配平",
+            globalInputs: [],
+            stages: [{
+              id: DEFAULT_MODULE_BALANCING_STAGE_ID,
+              name: "Stage 1",
+              entries: [
+                { moduleId: "r_chrono_liquid_furnace_refined_copper_from_copper_ore_basic", quantity: 1 },
+              ],
+            }],
+            warehouseCapacity: null,
+          }],
+        }),
+      })),
+    );
+
+    const appHost = createAppTestHost(createWorkspace());
+    await act(async () => {
+      root.render(<WorkbenchApp appHost={appHost} />);
+      await flushMicrotasks();
+    });
+    expect(appHost.state.screenProfile.deviceClass).toBe(deviceClass);
+
+    if (!isTouchDevice) {
+      const closeLibraryButton = container.querySelector<HTMLButtonElement>(
+        '.module-balancing-library-panel button[aria-label="关闭"]',
+      );
+      expect(closeLibraryButton).not.toBeNull();
+      await act(async () => {
+        closeLibraryButton?.click();
+        await flushMicrotasks();
+      });
+      expect(container.querySelector(".module-balancing-library-panel")).toBeNull();
+    } else {
+      expect(container.querySelector(".module-balancing-drawer")).toBeNull();
+    }
+
+    const stageTab = Array.from(container.querySelectorAll("button"))
+      .find((button) => button.textContent?.trim() === "Stage 1");
+    await act(async () => {
+      stageTab?.click();
+      await flushMicrotasks();
+    });
+
+    const expandDetailsButton = Array.from(container.querySelectorAll("button"))
+      .find((button) => button.textContent?.trim() === "展开详情");
+    await act(async () => {
+      expandDetailsButton?.click();
+      await flushMicrotasks();
+    });
+
+    const copperButton = container.querySelector<HTMLButtonElement>(
+      '.module-balancing-balance-detail button.module-balancing-item-search-button[aria-label="在模块库中搜索「赤铜块」"]',
+    );
+    expect(copperButton).not.toBeNull();
+    await act(async () => {
+      copperButton?.click();
+      await flushMicrotasks();
+    });
+
+    if (isTouchDevice) {
+      expect(container.querySelector(".module-balancing-drawer")).not.toBeNull();
+    } else {
+      expect(container.querySelector(".module-balancing-desktop-layout")?.classList.contains("has-library")).toBe(true);
+      expect(container.querySelector(".module-balancing-library-panel")).not.toBeNull();
+    }
+
+    const searchInput = container.querySelector<HTMLInputElement>(".module-balancing-search input");
+    expect(searchInput).not.toBeNull();
+    expect(searchInput?.value).toBe("赤铜块");
+    expect(container.querySelectorAll(".module-balancing-module-card").length).toBeGreaterThan(0);
+    if (isTouchDevice) {
+      expect(document.activeElement).not.toBe(searchInput);
+    }
+  });
+
+  it("shows empty state when module library search matches no modules", async () => {
+    localStorage.setItem(
+      WORKBENCH_STATE_LOCAL_STORAGE_KEY,
+      JSON.stringify(createWorkbenchStorageSnapshot({
+        toolboxDialog: createDialogStateSnapshot({
+          visible: true,
+          activeTab: TOOLBOX_DIALOG_TAB_IDS[2],
+        }),
+      })),
+    );
+
+    const workspace = createWorkspace();
+    const appHost = createAppTestHost(workspace);
+
+    await act(async () => {
+      root.render(<WorkbenchApp appHost={appHost} />);
+      await flushMicrotasks();
+    });
+
+    const searchInput = container.querySelector<HTMLInputElement>(".module-balancing-search input");
+    expect(searchInput).not.toBeNull();
+    expect(container.querySelector(".module-balancing-search-empty")).toBeNull();
+
+    await act(async () => {
+      dispatchInputEvent(searchInput!, "不存在的模块关键词_xyz_999");
+      await flushMicrotasks();
+    });
+
+    const emptyState = container.querySelector(".module-balancing-search-empty");
+    expect(emptyState).not.toBeNull();
+    expect(emptyState?.getAttribute("role")).toBe("status");
+    expect(emptyState?.textContent).toContain("未找到匹配的模块");
+    expect(container.querySelectorAll(".module-balancing-module-card")).toHaveLength(0);
+
+    const clearButton = container.querySelector<HTMLButtonElement>('button[aria-label="清除搜索"]');
+    expect(clearButton).not.toBeNull();
+    await act(async () => {
+      clearButton?.click();
+      await flushMicrotasks();
+    });
+
+    expect(container.querySelector(".module-balancing-search-empty")).toBeNull();
+    expect(container.querySelectorAll(".module-balancing-module-card").length).toBeGreaterThan(0);
   });
 
   it("temporarily falls back to the floating toolbox on phones and restores bottom dock on tablets", () => {

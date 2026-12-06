@@ -28,7 +28,17 @@ import type { AppHost } from "@/app/host/app-host";
 import { DEFAULT_WORLD_BASE_ID } from "@/domain/document/world-document";
 import {
   buildWarehouseStatsEntries,
-  resolveCompactWarehouseEntries,
+  // AI-REMOVED 2026-12-06:
+  // Reason: BasePanel 改用带去抖动定时重排的稳定器 Hook，不再直接每帧无状态重排。
+  // Trigger: Issue #47 左侧紧凑仓库统计表方案 A 改造。
+  // Evidence: useStabilizedCompactWarehouseEntries 接管稳定排序与实时数值刷新。
+  // Replacement: useStabilizedCompactWarehouseEntries。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // resolveCompactWarehouseEntries,
+  useStabilizedCompactWarehouseEntries,
   useWarehousePinnedItems,
   useWarehouseStats,
   WarehouseStatsView,
@@ -143,12 +153,37 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
   // }, [appHost.workspace.registry.baseDefinitions, currentBase?.tag]);
   const warehouseStats = useWarehouseStats(appHost, active);
   const pinnedItems = useWarehousePinnedItems(appHost);
-  const warehouseEntries = buildWarehouseStatsEntries({
+  // AI-REMOVED 2026-12-06:
+  // Reason: 改用 useMemo + recorded-and-pinned 底表并接入去抖动稳定器，支持未仿真显示已置顶物品与平滑重排。
+  // Trigger: Issue #50 与 Issue #47 改造。
+  // Evidence: 左侧面板需要固定置顶并防抖动排序，且未仿真时展示已置顶项。
+  // Replacement: 下方 warehouseEntries 与 useStabilizedCompactWarehouseEntries。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // const warehouseEntries = buildWarehouseStatsEntries({
+  //   appHost,
+  //   stats: warehouseStats,
+  //   pinnedItemIds: pinnedItems.pinnedItemIds,
+  // });
+  // const compactWarehouseEntries = resolveCompactWarehouseEntries(warehouseEntries);
+  const locale = appHost.state.settings.locale;
+  const itemDefinitions = appHost.workspace.registry.itemDefinitions;
+  const warehouseEntries = useMemo(() => buildWarehouseStatsEntries({
     appHost,
     stats: warehouseStats,
     pinnedItemIds: pinnedItems.pinnedItemIds,
+    scope: "recorded-and-pinned",
+    locale,
+    itemDefinitions,
+  }), [appHost, itemDefinitions, locale, pinnedItems.pinnedItemIds, warehouseStats]);
+  const compactWarehouseEntries = useStabilizedCompactWarehouseEntries({
+    entries: warehouseEntries,
+    active,
+    resetKey: activeDocumentBaseId ?? "__no_document__",
+    hasStats: warehouseStats !== null,
   });
-  const compactWarehouseEntries = resolveCompactWarehouseEntries(warehouseEntries);
 
   const deviceStats = useMemo(() => {
     if (currentDocument === null) {
@@ -763,19 +798,49 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
           </div>
         ) : null}
       </article>
-      <article className={cm(styles, "inspector-card")}> 
-        <div className={cm(styles, "card-header warehouse-stats-card-header")}> 
+      <article className={cm(styles, "inspector-card")}>
+        <div className={cm(styles, "card-header warehouse-stats-card-header")}>
           <h3>{t("warehouseStats.title")}</h3>
           <button
             className={cm(styles, "warehouse-stats-more-button")}
-            disabled={warehouseStats === null}
+            // AI-REMOVED 2026-12-06:
+            // Reason: 未运行仿真时也允许打开仓库统计详情弹窗，提前置顶或取消置顶物品。
+            // Trigger: Issue #50 放开未仿真打开详情弹窗。
+            // Evidence: WarehouseStatsDialog 在 stats === null 时以 all-items 全物品底表渲染。
+            // Replacement: 移除 disabled 限制。
+            // Risk: Low
+            // Human Review: Required
+            //
+            // Original code:
+            // disabled={warehouseStats === null}
             onClick={() => appHost.internalActions.openDialog("warehouse-stats")}
             type="button"
           >
             {t("warehouseStats.more")}
           </button>
         </div>
-        {warehouseStats === null ? (
+        {/* AI-REMOVED 2026-12-06:
+         * Reason: 未运行仿真时若有已置顶物品，紧凑面板也需直接显示这些置顶物品。
+         * Trigger: 用户补充需求：未运行仿真时左侧紧凑仓库统计面板也显示已置顶物品。
+         * Evidence: recorded-and-pinned 模式会在 stats === null 时输出 pinnedItemIds 对应条目。
+         * Replacement: 仅在 warehouseStats === null && compactWarehouseEntries.length === 0 时显示提示占位。
+         * Risk: Low
+         * Human Review: Required
+         *
+         * Original code:
+         * {warehouseStats === null ? (
+         *   <div className={cm(styles, "warehouse-stats-placeholder")}>{t("warehouseStats.runToView")}</div>
+         * ) : (
+         *   <WarehouseStatsView
+         *     appHost={appHost}
+         *     entries={compactWarehouseEntries}
+         *     mode="compact"
+         *     onTogglePinned={pinnedItems.togglePinned}
+         *     pinnedItemIds={pinnedItems.pinnedItemIds}
+         *   />
+         * )}
+         */}
+        {warehouseStats === null && compactWarehouseEntries.length === 0 ? (
           <div className={cm(styles, "warehouse-stats-placeholder")}>{t("warehouseStats.runToView")}</div>
         ) : (
           <WarehouseStatsView

@@ -170,6 +170,13 @@ type ModuleBalancingPage =
 // Original code:
 // type ModuleLibraryTab = "recipes" | "modules";
 type ModuleLibrarySectionId = "system" | "recommended" | "custom";
+type LibraryExpandedSections = Record<ModuleLibrarySectionId, boolean>;
+
+const ALL_LIBRARY_SECTIONS_EXPANDED: LibraryExpandedSections = {
+  system: true,
+  recommended: true,
+  custom: true,
+};
 
 interface QuantityDraft {
   mode: "add" | "edit";
@@ -274,10 +281,12 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
     selectedActivityIds: appHost.internalState.settings.selectedActivityIds,
   });
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchExpandedSections, setSearchExpandedSections] = useState<LibraryExpandedSections | null>(null);
   const [selectedStageId, setSelectedStageId] = useState<string | null>(null);
   const [activePage, setActivePage] = useState<ModuleBalancingPage>({ kind: "canvas" });
   const [libraryOpen, setLibraryOpen] = useState(!isTouch);
   const [libraryHighlight, setLibraryHighlight] = useState(false);
+  const libraryHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // AI-REMOVED 2026-07-27:
   // Reason: 模块库不再使用互斥 tab，三个板块改为独立展开/收起。
   // Trigger: 用户要求 tab 样式切换改为展开收起形式。
@@ -288,6 +297,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
   //
   // Original code:
   // const [libraryTab, setLibraryTab] = useState<ModuleLibraryTab>("recipes");
+  // AI-CORRECTION 2026-12-06: 搜索期临时展开状态（searchExpandedSections）与有效展开态已统一收敛至 ModuleBalancingPanel 管理，持久化折叠偏好仍由 libraryUiState.expandedSections 维护。
   const [newCanvasDialogOpen, setNewCanvasDialogOpen] = useState(false);
   const [newCanvasName, setNewCanvasName] = useState("");
   const [canvasLibraryDialogOpen, setCanvasLibraryDialogOpen] = useState(false);
@@ -308,6 +318,23 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
     layerId: "module-balancing:library",
     visible: libraryOpen,
   });
+
+  const triggerLibraryHighlight = useCallback(() => {
+    if (libraryHighlightTimerRef.current !== null) {
+      clearTimeout(libraryHighlightTimerRef.current);
+    }
+    setLibraryHighlight(true);
+    libraryHighlightTimerRef.current = setTimeout(() => {
+      libraryHighlightTimerRef.current = null;
+      setLibraryHighlight(false);
+    }, 2500);
+  }, []);
+
+  useEffect(() => () => {
+    if (libraryHighlightTimerRef.current !== null) {
+      clearTimeout(libraryHighlightTimerRef.current);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -751,6 +778,104 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
     () => setCanvasLibraryDialogOpen(true), "open");
   const openModuleLibrary = () => runBusiness(directory.refresh,
     () => setLibraryOpen(true), "open");
+
+  const isSearching = searchQuery.trim().length > 0;
+  const persistedExpandedSections: LibraryExpandedSections = {
+    system: libraryUiState.expandedSections.system,
+    recommended: libraryUiState.expandedSections.recommended,
+    custom: libraryUiState.expandedSections.custom,
+  };
+  const effectiveExpandedSections = isSearching
+    ? (searchExpandedSections ?? ALL_LIBRARY_SECTIONS_EXPANDED)
+    : persistedExpandedSections;
+
+  const handleSearchQueryChange = (nextQuery: string, afterNotesVerified?: () => void) => {
+    const nextIsSearching = nextQuery.trim().length > 0;
+    if (nextIsSearching && !isSearching) {
+      setSearchExpandedSections({ ...ALL_LIBRARY_SECTIONS_EXPANDED });
+    } else if (!nextIsSearching && (isSearching || searchExpandedSections !== null)) {
+      setSearchExpandedSections(null);
+    }
+    setSearchQuery(nextQuery);
+
+    const needsNotes = (asset: OrangeCloudAsset) =>
+      asset.collection === "custom-modules"
+      && asset.deletedAt === null
+      && asset.moduleSummary?.notesTruncated === true
+      && verifiedNotes.get(asset.assetId)?.hash !== asset.contentHash;
+    const missing = nextIsSearching && directory.view
+      ? Object.values(directory.view.assets).filter(needsNotes)
+      : [];
+    if (missing.length === 0) {
+      afterNotesVerified?.();
+      return;
+    }
+
+    const fetchedNotes = new Map<string, { hash: string | null; notes: string }>();
+    runBusiness(
+      () => verifyDirectoryEntries(needsNotes, (view) => {
+        for (const asset of Object.values(view.assets)) {
+          if (!needsNotes(asset) || !asset.value || typeof asset.value !== "object" || !("notes" in asset.value)) {
+            continue;
+          }
+          if (typeof asset.value.notes === "string") {
+            fetchedNotes.set(asset.assetId, { hash: asset.contentHash, notes: asset.value.notes });
+          }
+        }
+      }),
+      () => {
+        if (fetchedNotes.size > 0) {
+          setVerifiedNotes((current) => {
+            const next = new Map(current);
+            for (const [assetId, noteEntry] of fetchedNotes) {
+              next.set(assetId, noteEntry);
+            }
+            return next;
+          });
+        }
+        afterNotesVerified?.();
+      },
+      "open",
+    );
+  };
+
+  const toggleLibrarySection = (sectionId: ModuleLibrarySectionId) => {
+    const toggle = () => {
+      if (isSearching) {
+        setSearchExpandedSections((current) => {
+          const base = current ?? { ...ALL_LIBRARY_SECTIONS_EXPANDED };
+          return {
+            ...base,
+            [sectionId]: !base[sectionId],
+          };
+        });
+        return;
+      }
+      runInAction(() => {
+        libraryUiState.expandedSections = {
+          ...libraryUiState.expandedSections,
+          [sectionId]: !libraryUiState.expandedSections[sectionId],
+        };
+      });
+    };
+    if (sectionId === "custom" && !effectiveExpandedSections.custom) {
+      runBusiness(directory.refresh, toggle, "open");
+    } else {
+      toggle();
+    }
+  };
+
+  const handleSearchItem = (itemId: string) => {
+    const itemName = resolveItemName(itemId, index, t);
+    if (!libraryOpen) {
+      handleSearchQueryChange(itemName, openModuleLibrary);
+      return;
+    }
+    handleSearchQueryChange(itemName);
+    if (!isTouch) {
+      triggerLibraryHighlight();
+    }
+  };
   const verifyCanvas = async (id: string) => {
     await refreshOrangeModuleCanvas(id);
   };
@@ -1228,8 +1353,18 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
             onAddModule={() => {
               if (libraryOpen) {
                 // 已展开 → 触发高亮闪烁引导用户点击模块库
-                setLibraryHighlight(true);
-                setTimeout(() => setLibraryHighlight(false), 2500);
+                // AI-REMOVED 2026-12-06:
+                // Reason: 高亮闪烁逻辑提取为带定时器清理的公共方法 triggerLibraryHighlight，供添加模块引导与桌面端快捷搜索共用。
+                // Trigger: GitHub Issue #44 物品名称快捷搜索需复用到模块库轻提示。
+                // Evidence: ModuleBalancingPanel 内出现多处高亮闪烁触发点。
+                // Replacement: triggerLibraryHighlight()
+                // Risk: Low
+                // Human Review: Required
+                //
+                // Original code:
+                // setLibraryHighlight(true);
+                // setTimeout(() => setLibraryHighlight(false), 2500);
+                triggerLibraryHighlight();
               } else {
                 openModuleLibrary();
               }
@@ -1240,6 +1375,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
             onEditEntry={openEditEntryDraft}
             onOpenStageAsModule={openStageAsCustomModuleForm}
             onRenameStage={(stage, name) => runInAction(() => { stage.name = name; })}
+            onSearchItem={handleSearchItem}
             onToggleBalance={(stageId) => setExpandedBalanceIds(toggleSetValue(expandedBalanceIds, stageId))}
             selectedStage={activeCanvas.stages.find((stage) => stage.id === activePage.stageId) ?? null}
             showActivityIcons={showAllActivityContent}
@@ -1253,6 +1389,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
             canvas={activeCanvas}
             dispatchTicketGroups={computation.dispatchTicketGroups}
             index={index}
+            onSearchItem={handleSearchItem}
             t={t}
             warehouseForecasts={computation.warehouseForecasts}
           />
@@ -1289,6 +1426,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
         highlight={libraryHighlight}
         index={index}
         isTouch={isTouch}
+        expandedSections={effectiveExpandedSections}
         folders={cloudRows?.folders ?? balancingState.folders}
         directoryModules={cloudRows?.modules}
         libraryUiState={libraryUiState}
@@ -1319,22 +1457,34 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
         onMoveCustomModule={(id, folder, done) => runBusiness(() => verifyDirectoryEntries(asset =>
           (asset.collection === "custom-modules" && asset.assetId === id) ||
           (asset.collection === "custom-module-folders" && asset.assetId === folder)), () => moveCustomModuleToFolder(id, folder, done), "open")}
+        onSearchQueryChange={handleSearchQueryChange}
+        onToggleSection={toggleLibrarySection}
         searchQuery={searchQuery}
-        setSearchQuery={query => {
-          const missing = query.trim() && directory.view ? Object.values(directory.view.assets).filter(asset =>
-            asset.collection === "custom-modules" && asset.deletedAt === null && asset.moduleSummary?.notesTruncated
-            && verifiedNotes.get(asset.assetId)?.hash !== asset.contentHash) : [];
-          if (!missing.length) { setSearchQuery(query); return; }
-          const notes = new Map(verifiedNotes);
-          const needsNotes = (asset: OrangeCloudAsset) => asset.collection === "custom-modules" && asset.deletedAt === null
-            && asset.moduleSummary?.notesTruncated === true && verifiedNotes.get(asset.assetId)?.hash !== asset.contentHash;
-          runBusiness(() => verifyDirectoryEntries(needsNotes, view => {
-            for (const asset of Object.values(view.assets)) {
-              if (!needsNotes(asset) || !asset.value || typeof asset.value !== "object" || !("notes" in asset.value)) continue;
-              if (typeof asset.value.notes === "string") notes.set(asset.assetId, {hash: asset.contentHash, notes: asset.value.notes});
-            }
-          }), () => { setVerifiedNotes(notes); setSearchQuery(query); }, "open");
-        }}
+        /* AI-REMOVED 2026-12-06:
+           Reason: 搜索词更新与酸橙云 notesTruncated 异步补全已统一收敛到 ModuleBalancingPanel.handleSearchQueryChange，且改为先立即更新 searchQuery 再异步补全。
+           Trigger: GitHub Issue #44 统一搜索框、清空按钮与物品名称快捷搜索状态入口并消除阻塞延迟。
+           Evidence: 原逻辑先请求云端后再 setSearchQuery，导致点击物品搜索时界面响应延迟。
+           Replacement: ModuleBalancingPanel.handleSearchQueryChange
+           Risk: Low
+           Human Review: Required
+
+           Original code:
+           setSearchQuery={query => {
+             const missing = query.trim() && directory.view ? Object.values(directory.view.assets).filter(asset =>
+               asset.collection === "custom-modules" && asset.deletedAt === null && asset.moduleSummary?.notesTruncated
+               && verifiedNotes.get(asset.assetId)?.hash !== asset.contentHash) : [];
+             if (!missing.length) { setSearchQuery(query); return; }
+             const notes = new Map(verifiedNotes);
+             const needsNotes = (asset: OrangeCloudAsset) => asset.collection === "custom-modules" && asset.deletedAt === null
+               && asset.moduleSummary?.notesTruncated === true && verifiedNotes.get(asset.assetId)?.hash !== asset.contentHash;
+             runBusiness(() => verifyDirectoryEntries(needsNotes, view => {
+               for (const asset of Object.values(view.assets)) {
+                 if (!needsNotes(asset) || !asset.value || typeof asset.value !== "object" || !("notes" in asset.value)) continue;
+                 if (typeof asset.value.notes === "string") notes.set(asset.assetId, {hash: asset.contentHash, notes: asset.value.notes});
+               }
+             }), () => { setVerifiedNotes(notes); setSearchQuery(query); }, "open");
+           }}
+        */
         showActivityIcons={showAllActivityContent}
         t={t}
       />
@@ -1625,6 +1775,7 @@ export const ModuleBalancingPanel = observer(function ModuleBalancingPanel({
           draft={quantityDraft}
           index={index}
           isMobile={appHost.state.screenProfile.deviceClass === "mobile"}
+          isTouch={isTouch}
           onCancel={() => setQuantityDraft(null)}
           onConfirm={handleConfirmQuantity}
           onDelete={deleteQuantityDraftEntry}
@@ -1640,6 +1791,7 @@ function ModuleLibrary({
   directoryModules,
   activeCanvas,
   activeActivityIds,
+  expandedSections,
   folders,
   highlight,
   index,
@@ -1655,14 +1807,16 @@ function ModuleLibrary({
   onExportCustomModuleRoot,
   onImportModuleCollection,
   onMoveCustomModule,
+  onSearchQueryChange,
+  onToggleSection,
   searchQuery,
-  setSearchQuery,
   showActivityIcons,
   t,
 }: {
   directoryModules?: ReadonlyMap<string, LibraryCustomModule>;
   activeCanvas: ModuleBalancingCanvasReadWrite;
   activeActivityIds: readonly string[];
+  expandedSections: LibraryExpandedSections;
   folders: readonly ModuleBalancingFolderReadWrite[];
   highlight: boolean;
   index: ModuleBalancingIndex;
@@ -1678,8 +1832,9 @@ function ModuleLibrary({
   onExportCustomModuleRoot: () => void;
   onImportModuleCollection: (file: File) => void;
   onMoveCustomModule: (moduleId: string, folderId: string | null, done?: () => void) => void;
+  onSearchQueryChange: (query: string) => void;
+  onToggleSection: (sectionId: ModuleLibrarySectionId) => void;
   searchQuery: string;
-  setSearchQuery: (query: string) => void;
   showActivityIcons: boolean;
   t: (key: string) => string;
 }) {
@@ -1687,9 +1842,18 @@ function ModuleLibrary({
   const directory = useOrangeModuleDirectory();
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const isSearching = normalizedQuery.length > 0;
-  const [expandedSections, setExpandedSections] = useState<Record<ModuleLibrarySectionId, boolean>>(
-    () => ({ ...libraryUiState.expandedSections }),
-  );
+  // AI-REMOVED 2026-12-06:
+  // Reason: 模块库分区临时展开状态与持久化折叠逻辑已提升至 ModuleBalancingPanel，建立单一真相来源。
+  // Trigger: GitHub Issue #44 物品快捷搜索、清空按钮与输入框需共享搜索期分区展开状态。
+  // Evidence: ModuleLibrary 内部本地状态会导致外部触发搜索时分区展开不同步。
+  // Replacement: ModuleBalancingPanel 中 effectiveExpandedSections 与 toggleLibrarySection
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // const [expandedSections, setExpandedSections] = useState<Record<ModuleLibrarySectionId, boolean>>(
+  //   () => ({ ...libraryUiState.expandedSections }),
+  // );
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<string>>(
     () => new Set(libraryUiState.collapsedFolderIds),
   );
@@ -1737,23 +1901,32 @@ function ModuleLibrary({
   //   });
   // }, [isSearching]);
 
-  const toggleSection = (sectionId: ModuleLibrarySectionId) => {
-    const toggle = () => setExpandedSections((current) => {
-      const next = {
-        ...current,
-        [sectionId]: !current[sectionId],
-      };
-      if (!isSearching) {
-        runInAction(() => {
-          libraryUiState.expandedSections = next;
-        });
-      }
-      return next;
-    });
-    if (sectionId === "custom" && !expandedSections.custom) {
-      runBusiness(directory.refresh, toggle, "open");
-    } else toggle();
-  };
+  // AI-REMOVED 2026-12-06:
+  // Reason: toggleSection 已提升至 ModuleBalancingPanel.toggleLibrarySection，确保搜索态折叠仅修改临时状态而不写回持久化偏好。
+  // Trigger: GitHub Issue #44 单一真相来源收敛。
+  // Evidence: 搜索期状态由 ModuleBalancingPanel.searchExpandedSections 统一托管。
+  // Replacement: onToggleSection(sectionId)
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // const toggleSection = (sectionId: ModuleLibrarySectionId) => {
+  //   const toggle = () => setExpandedSections((current) => {
+  //     const next = {
+  //       ...current,
+  //       [sectionId]: !current[sectionId],
+  //     };
+  //     if (!isSearching) {
+  //       runInAction(() => {
+  //         libraryUiState.expandedSections = next;
+  //       });
+  //     }
+  //     return next;
+  //   });
+  //   if (sectionId === "custom" && !expandedSections.custom) {
+  //     runBusiness(directory.refresh, toggle, "open");
+  //   } else toggle();
+  // };
   const updateCollapsedFolderIds = (
     updater: (current: ReadonlySet<string>) => Set<string>,
   ) => {
@@ -1790,6 +1963,11 @@ function ModuleLibrary({
     setDropTargetFolderId(null);
   };
 
+  const hasNoSearchMatches = isSearching
+    && systemModules.length === 0
+    && recommendedModules.length === 0
+    && customModules.length === 0;
+
   return (
     <div className={cm(styles, `module-balancing-library${highlight ? " is-highlight" : ""}`)}>
       <div className={cm(styles, "module-balancing-search")}>
@@ -1797,42 +1975,69 @@ function ModuleLibrary({
         <input
           placeholder={t("moduleBalancing.searchModules")}
           value={searchQuery}
-          onChange={(event) => {
-            const nextQuery = event.currentTarget.value;
-            const nextIsSearching = nextQuery.trim().length > 0;
-            if (nextIsSearching && !isSearching) {
-              setExpandedSections({
-                system: true,
-                recommended: true,
-                custom: true,
-              });
-            } else if (!nextIsSearching && isSearching) {
-              setExpandedSections({ ...libraryUiState.expandedSections });
-            }
-            // AI-REMOVED 2026-09-01:
-            // Reason: 搜索触发的临时展开不应覆盖用户持久化的折叠偏好。
-            // Trigger: 用户要求模块库折叠状态仅在本机持久化。
-            // Evidence: expandedSections 现在区分搜索期临时状态与 libraryUiState 中的用户偏好。
-            // Replacement: 上方 nextIsSearching 分支；退出搜索时恢复 libraryUiState.expandedSections。
-            // Risk: Low
-            // Human Review: Required
-            //
-            // Original code:
-            // if (nextQuery.trim().length > 0) {
-            //   setExpandedSections({
-            //     system: true,
-            //     recommended: true,
-            //     custom: true,
-            //   });
-            // }
-            setSearchQuery(nextQuery);
-          }}
+          onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
         />
+        {/* AI-REMOVED 2026-12-06:
+            Reason: 搜索框 onChange 与清空按钮、物品快捷搜索合并为统一入口 onSearchQueryChange。
+            Trigger: GitHub Issue #44 搜索期展开态收敛至 ModuleBalancingPanel。
+            Evidence: 原内联回调同时承担 setExpandedSections 与 setSearchQuery。
+            Replacement: ModuleBalancingPanel.handleSearchQueryChange
+            Risk: Low
+            Human Review: Required
+
+            Original code:
+            onChange={(event) => {
+              const nextQuery = event.currentTarget.value;
+              const nextIsSearching = nextQuery.trim().length > 0;
+              if (nextIsSearching && !isSearching) {
+                setExpandedSections({
+                  system: true,
+                  recommended: true,
+                  custom: true,
+                });
+              } else if (!nextIsSearching && isSearching) {
+                setExpandedSections({ ...libraryUiState.expandedSections });
+              }
+              // AI-REMOVED 2026-09-01:
+              // Reason: 搜索触发的临时展开不应覆盖用户持久化的折叠偏好。
+              // Trigger: 用户要求模块库折叠状态仅在本机持久化。
+              // Evidence: expandedSections 现在区分搜索期临时状态与 libraryUiState 中的用户偏好。
+              // Replacement: 上方 nextIsSearching 分支；退出搜索时恢复 libraryUiState.expandedSections。
+              // Risk: Low
+              // Human Review: Required
+              //
+              // Original code:
+              // if (nextQuery.trim().length > 0) {
+              //   setExpandedSections({
+              //     system: true,
+              //     recommended: true,
+              //     custom: true,
+              //   });
+              // }
+              setSearchQuery(nextQuery);
+            }}
+        */}
+        {searchQuery.length > 0 ? (
+          <button
+            aria-label={t("moduleBalancing.clearSearch")}
+            className={cm(styles, "module-balancing-search-clear")}
+            title={t("moduleBalancing.clearSearch")}
+            type="button"
+            onClick={() => onSearchQueryChange("")}
+          >
+            <LucideX aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
+      {hasNoSearchMatches ? (
+        <div className={cm(styles, "module-balancing-search-empty")} role="status">
+          <p>{t("moduleBalancing.searchNoResults")}</p>
+        </div>
+      ) : null}
       <ModuleSection
         count={systemModules.length}
         expanded={expandedSections.system}
-        onToggle={() => toggleSection("system")}
+        onToggle={() => onToggleSection("system")}
         t={t}
         title={t("moduleBalancing.systemModules")}
       >
@@ -1848,7 +2053,7 @@ function ModuleLibrary({
       <ModuleSection
         count={recommendedModules.length}
         expanded={expandedSections.recommended}
-        onToggle={() => toggleSection("recommended")}
+        onToggle={() => onToggleSection("recommended")}
         t={t}
         title={t("moduleBalancing.recommendedModules")}
       >
@@ -1876,7 +2081,7 @@ function ModuleLibrary({
         )}
         count={customModules.length}
         expanded={expandedSections.custom}
-        onToggle={() => toggleSection("custom")}
+        onToggle={() => onToggleSection("custom")}
         t={t}
         title={t("moduleBalancing.customModules")}
       >
@@ -3051,6 +3256,7 @@ const StageDetailPanel = observer(function StageDetailPanel({
   onEditEntry,
   onOpenStageAsModule,
   onRenameStage,
+  onSearchItem,
   onToggleBalance,
   selectedStage,
   showActivityIcons,
@@ -3067,6 +3273,7 @@ const StageDetailPanel = observer(function StageDetailPanel({
   onEditEntry: (stageId: string, moduleId: string, entryIndex: number, quantity: number) => void;
   onOpenStageAsModule: (stage: ModuleBalancingStageReadWrite) => void;
   onRenameStage: (stage: ModuleBalancingStageReadWrite, name: string) => void;
+  onSearchItem: (itemId: string) => void;
   onToggleBalance: (stageId: string) => void;
   selectedStage: ModuleBalancingStageReadWrite | null;
   showActivityIcons: boolean;
@@ -3110,6 +3317,7 @@ const StageDetailPanel = observer(function StageDetailPanel({
         balances={stageBalance ?? []}
         expanded={expandedBalanceIds.has(selectedStage.id)}
         index={index}
+        onSearchItem={onSearchItem}
         onToggle={() => onToggleBalance(selectedStage.id)}
         t={t}
       />
@@ -3241,16 +3449,52 @@ function StageEntryGrid({
   );
 }
 
+function ItemSearchButton({
+  bold = false,
+  index,
+  itemId,
+  onSearchItem,
+  t,
+}: {
+  bold?: boolean;
+  index: ModuleBalancingIndex;
+  itemId: string;
+  onSearchItem: (itemId: string) => void;
+  t: (key: string) => string;
+}) {
+  const itemName = resolveItemName(itemId, index, t);
+  const hint = t("moduleBalancing.searchItemHint").replace("{name}", itemName);
+
+  return (
+    <button
+      aria-label={hint}
+      className={cm(styles, "module-balancing-item-search-button")}
+      title={hint}
+      type="button"
+      onClick={() => onSearchItem(itemId)}
+    >
+      <img alt="" src={resolveItemIconSrc(itemId, index)} />
+      {bold ? (
+        <strong className={cm(styles, "module-balancing-summary-item-name")}>{itemName}</strong>
+      ) : (
+        <span>{itemName}</span>
+      )}
+    </button>
+  );
+}
+
 function BalanceStrip({
   balances,
   expanded,
   index,
+  onSearchItem,
   onToggle,
   t,
 }: {
   balances: ModuleBalancingItemBalance[];
   expanded: boolean;
   index: ModuleBalancingIndex;
+  onSearchItem: (itemId: string) => void;
   onToggle: () => void;
   t: (key: string) => string;
 }) {
@@ -3270,22 +3514,61 @@ function BalanceStrip({
         <span className={cm(styles, "module-balancing-muted")}>{t("moduleBalancing.balanced")}</span>
       ) : (
         <div className={cm(styles, expanded ? "module-balancing-balance-detail-list" : "module-balancing-balance-chip-row")}>
-          {visibleBalances.map((balance) => expanded ? (
-            <div className={cm(styles, "module-balancing-balance-detail")} key={balance.itemId}>
-              <img alt="" src={resolveItemIconSrc(balance.itemId, index)} />
-              <span>{resolveItemName(balance.itemId, index, t)}</span>
-              <div className={cm(styles, "module-balancing-summary-metrics")}>
-                <span>{t("moduleBalancing.outputItems")} {formatFlow(balance.totalOutput)}</span>
-                <span>{t("moduleBalancing.inputItems")} {formatFlow(balance.totalInput)}</span>
-                <strong className={cm(styles, resolveBalanceClassName(balance.netDelta))}>{formatSignedFlow(balance.netDelta)}/min</strong>
-              </div>
-            </div>
-          ) : (
-            <span className={cm(styles, `module-balancing-balance-chip ${resolveBalanceClassName(balance.netDelta)}`)} key={balance.itemId} title={resolveItemName(balance.itemId, index, t)}>
-              <img alt="" src={resolveItemIconSrc(balance.itemId, index)} />
-              <span>{formatSignedFlow(balance.netDelta)}</span>
-            </span>
-          ))}
+          {visibleBalances.map((balance) => {
+            if (expanded) {
+              return (
+                <div className={cm(styles, "module-balancing-balance-detail")} key={balance.itemId}>
+                  {/* AI-REMOVED 2026-12-06:
+                      Reason: 展开态明细中的物品图标与名称包装为可点击搜索按钮以支持快捷检索模块库。
+                      Trigger: GitHub Issue #44 物品名称快捷搜索接入 BalanceStrip 展开态明细。
+                      Evidence: 原纯展示 img + span 无法响应点击或键盘聚焦。
+                      Replacement: ItemSearchButton
+                      Risk: Low
+                      Human Review: Required
+
+                      Original code:
+                      <img alt="" src={resolveItemIconSrc(balance.itemId, index)} />
+                      <span>{resolveItemName(balance.itemId, index, t)}</span>
+                  */}
+                  <ItemSearchButton index={index} itemId={balance.itemId} onSearchItem={onSearchItem} t={t} />
+                  <div className={cm(styles, "module-balancing-summary-metrics")}>
+                    <span>{t("moduleBalancing.outputItems")} {formatFlow(balance.totalOutput)}</span>
+                    <span>{t("moduleBalancing.inputItems")} {formatFlow(balance.totalInput)}</span>
+                    <strong className={cm(styles, resolveBalanceClassName(balance.netDelta))}>{formatSignedFlow(balance.netDelta)}/min</strong>
+                  </div>
+                </div>
+              );
+            }
+            const itemName = resolveItemName(balance.itemId, index, t);
+            const hint = t("moduleBalancing.searchItemHint").replace("{name}", itemName);
+            return (
+              /* AI-REMOVED 2026-12-06:
+                 Reason: 折叠态 chip 由纯展示 span 替换为语义化 button，点击可按物品名称快捷搜索模块库。
+                 Trigger: GitHub Issue #44 物品名称快捷搜索接入 BalanceStrip 折叠态 chip。
+                 Evidence: 原 span 缺乏语义按钮交互与焦点可达性。
+                 Replacement: 下方 button.module-balancing-balance-chip
+                 Risk: Low
+                 Human Review: Required
+
+                 Original code:
+                 <span className={cm(styles, `module-balancing-balance-chip ${resolveBalanceClassName(balance.netDelta)}`)} key={balance.itemId} title={resolveItemName(balance.itemId, index, t)}>
+                   <img alt="" src={resolveItemIconSrc(balance.itemId, index)} />
+                   <span>{formatSignedFlow(balance.netDelta)}</span>
+                 </span>
+              */
+              <button
+                aria-label={hint}
+                className={cm(styles, `module-balancing-balance-chip ${resolveBalanceClassName(balance.netDelta)}`)}
+                key={balance.itemId}
+                title={hint}
+                type="button"
+                onClick={() => onSearchItem(balance.itemId)}
+              >
+                <img alt="" src={resolveItemIconSrc(balance.itemId, index)} />
+                <span>{formatSignedFlow(balance.netDelta)}</span>
+              </button>
+            );
+          })}
           {!expanded && hiddenCount > 0 ? (
             <button className={cm(styles, "module-balancing-link-button")} type="button" onClick={onToggle}>
               {t("moduleBalancing.nItemsMore").replace("{n}", String(hiddenCount))}
@@ -3302,6 +3585,7 @@ function SummaryPanel({
   canvas,
   dispatchTicketGroups,
   index,
+  onSearchItem,
   t,
   warehouseForecasts,
 }: {
@@ -3309,6 +3593,7 @@ function SummaryPanel({
   canvas?: ModuleBalancingCanvasReadWrite;
   dispatchTicketGroups: ModuleBalancingDispatchTicketGroup[];
   index: ModuleBalancingIndex;
+  onSearchItem: (itemId: string) => void;
   t: (key: string) => string;
   warehouseForecasts: ModuleBalancingWarehouseForecast[];
 }) {
@@ -3339,8 +3624,19 @@ function SummaryPanel({
           <p className={cm(styles, "module-balancing-muted")}>{t("moduleBalancing.noSummary")}</p>
         ) : balances.map((balance) => (
           <div className={cm(styles, "module-balancing-summary-row")} key={balance.itemId}>
-            <img alt="" src={resolveItemIconSrc(balance.itemId, index)} />
-            <strong className={cm(styles, "module-balancing-summary-item-name")}>{resolveItemName(balance.itemId, index, t)}</strong>
+            {/* AI-REMOVED 2026-12-06:
+                Reason: 汇总主列表物品图标与名称包装为可点击搜索按钮。
+                Trigger: GitHub Issue #44 物品名称快捷搜索接入 SummaryPanel 主列表。
+                Evidence: 原 img + strong 仅作展示，无法一键跳转模块库搜索。
+                Replacement: ItemSearchButton
+                Risk: Low
+                Human Review: Required
+
+                Original code:
+                <img alt="" src={resolveItemIconSrc(balance.itemId, index)} />
+                <strong className={cm(styles, "module-balancing-summary-item-name")}>{resolveItemName(balance.itemId, index, t)}</strong>
+            */}
+            <ItemSearchButton bold index={index} itemId={balance.itemId} onSearchItem={onSearchItem} t={t} />
             <div className={cm(styles, "module-balancing-summary-metrics")}>
               <span className={cm(styles, "module-balancing-summary-metric")}>{t("moduleBalancing.outputItems")} <strong>{formatFlow(balance.totalOutput)}</strong></span>
               <span className={cm(styles, "module-balancing-summary-metric")}>{t("moduleBalancing.inputItems")} <strong>{formatFlow(balance.totalInput)}</strong></span>
@@ -3365,8 +3661,19 @@ function SummaryPanel({
             </div>
             {group.items.map((summary) => (
               <div className={cm(styles, "module-balancing-warehouse-row")} key={summary.itemId}>
-                <img alt="" src={resolveItemIconSrc(summary.itemId, index)} />
-                <span>{resolveItemName(summary.itemId, index, t)}</span>
+                {/* AI-REMOVED 2026-12-06:
+                    Reason: 调度券产出物品图标与名称包装为可点击搜索按钮。
+                    Trigger: GitHub Issue #44 物品名称快捷搜索接入 SummaryPanel 地区调度券产出。
+                    Evidence: 原 img + span 仅作展示。
+                    Replacement: ItemSearchButton
+                    Risk: Low
+                    Human Review: Required
+
+                    Original code:
+                    <img alt="" src={resolveItemIconSrc(summary.itemId, index)} />
+                    <span>{resolveItemName(summary.itemId, index, t)}</span>
+                */}
+                <ItemSearchButton index={index} itemId={summary.itemId} onSearchItem={onSearchItem} t={t} />
                 <strong>{formatFlow(summary.dispatchPerMin)} {t("moduleBalancing.dispatchTicketUnit")}/min</strong>
               </div>
             ))}
@@ -3384,8 +3691,19 @@ function SummaryPanel({
             <p className={cm(styles, "module-balancing-muted")}>{t("moduleBalancing.balanced")}</p>
           ) : meaningfulForecasts.map((forecast) => (
             <div className={cm(styles, "module-balancing-warehouse-row")} key={forecast.itemId}>
-              <img alt="" src={resolveItemIconSrc(forecast.itemId, index)} />
-              <span>{resolveItemName(forecast.itemId, index, t)}</span>
+              {/* AI-REMOVED 2026-12-06:
+                  Reason: 仓库分析物品图标与名称包装为可点击搜索按钮。
+                  Trigger: GitHub Issue #44 物品名称快捷搜索接入 SummaryPanel 仓库分析。
+                  Evidence: 原 img + span 仅作展示。
+                  Replacement: ItemSearchButton
+                  Risk: Low
+                  Human Review: Required
+
+                  Original code:
+                  <img alt="" src={resolveItemIconSrc(forecast.itemId, index)} />
+                  <span>{resolveItemName(forecast.itemId, index, t)}</span>
+              */}
+              <ItemSearchButton index={index} itemId={forecast.itemId} onSearchItem={onSearchItem} t={t} />
               {forecast.timeToFillMinutes !== null ? (
                 <strong className={cm(styles, "is-surplus")}>{formatDurationMinutes(forecast.timeToFillMinutes)} {t("moduleBalancing.after")} {t("moduleBalancing.overflowTime")}</strong>
               ) : null}
@@ -3681,6 +3999,7 @@ function QuantityEditor({
   draft,
   index,
   isMobile,
+  isTouch,
   onCancel,
   onConfirm,
   onDelete,
@@ -3690,6 +4009,7 @@ function QuantityEditor({
   draft: QuantityDraft;
   index: ModuleBalancingIndex;
   isMobile: boolean;
+  isTouch: boolean;
   onCancel: () => void;
   onConfirm: (quantity: number) => void;
   onDelete: () => void;
@@ -3726,12 +4046,32 @@ function QuantityEditor({
   return (
     <OverlayStackLayer layerId={`module-balancing:quantity:${draft.stageId}:${draft.moduleId}`} visible>
       {({ zIndex }) => (
-        <div className={cm(styles, "module-balancing-editor-backdrop")} onMouseDown={(event) => {
-          if (event.target === event.currentTarget) {
-            onCancel();
-          }
-        }} style={{ zIndex }}>
-      <section className={cm(styles, "module-balancing-quantity-editor")} role="dialog" aria-modal="true">
+        /* AI-REMOVED 2026-12-06:
+           Reason: QuantityEditor 通过 OverlayStackLayer Portal 渲染到 .overlay-stack-root，需在 backdrop 挂载 is-touch 并在 section 追加专用类 module-balancing-quantity-dialog 以修复触屏样式断链且不影响共用 .module-balancing-quantity-editor 的其他弹窗。
+           Trigger: GitHub Issue #44 Portal .is-touch 样式断链修复 + 独立类名解耦。
+           Evidence: 原 backdrop 与 section 类名无法命中 .module-balancing-panel.is-touch 选择器。
+           Replacement: 下方带 is-touch 条件类的 backdrop 与带 module-balancing-quantity-dialog 的 section
+           Risk: Low
+           Human Review: Required
+
+           Original code:
+           <div className={cm(styles, "module-balancing-editor-backdrop")} onMouseDown={(event) => {
+             if (event.target === event.currentTarget) {
+               onCancel();
+             }
+           }} style={{ zIndex }}>
+             <section className={cm(styles, "module-balancing-quantity-editor")} role="dialog" aria-modal="true">
+        */
+        <div
+          className={cm(styles, "module-balancing-editor-backdrop", isTouch && "is-touch")}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              onCancel();
+            }
+          }}
+          style={{ zIndex }}
+        >
+      <section className={cm(styles, "module-balancing-quantity-editor", "module-balancing-quantity-dialog")} role="dialog" aria-modal="true">
         <header className={cm(styles, "module-balancing-form-header")}>
           <h3>{draft.mode === "add" ? t("moduleBalancing.addToStage") : t("moduleBalancing.editQuantity")}</h3>
           <button className={cm(styles, "module-balancing-icon-button")} type="button" onClick={onCancel} aria-label={t("action.close")}>

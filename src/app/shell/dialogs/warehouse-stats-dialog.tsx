@@ -41,11 +41,16 @@ export const WarehouseStatsDialog = observer(function WarehouseStatsDialog({
     && getRegionalWarehouseItemCapacity(regionTag) !== null
     && appHost.state.settings.warehouseCapacityEnabledByRegion[regionTag] === true;
   const pinnedItems = useWarehousePinnedItems(appHost);
+  const locale = appHost.state.settings.locale;
+  const itemDefinitions = appHost.workspace.registry.itemDefinitions;
   const entries = useMemo(() => buildWarehouseStatsEntries({
     appHost,
     stats,
     pinnedItemIds: pinnedItems.pinnedItemIds,
-  }), [appHost, pinnedItems.pinnedItemIds, stats]);
+    scope: "all-items",
+    locale,
+    itemDefinitions,
+  }), [appHost, itemDefinitions, locale, pinnedItems.pinnedItemIds, stats]);
 
   if (!dialogState.visible) {
     return null;
@@ -102,21 +107,42 @@ export const WarehouseStatsDialog = observer(function WarehouseStatsDialog({
             {t("warehouseStats.pinnedCount")} {pinnedItems.pinnedItemIds.length}/{pinnedItems.maxPinnedItems}
           </span>
         </div>
-        {stats === null ? (
-          <div className={cm(styles, "warehouse-stats-dialog-empty")}>{t("warehouseStats.runToView")}</div>
-        ) : (
-          <WarehouseStatsView
-            appHost={appHost}
-            entries={entries}
-            mode="dialog"
-            onSetStock={canChangeStock
-              ? (itemId, target) => simulation.actions.setWarehouseItemStock(itemId, target)
-              : undefined}
-            onTogglePinned={pinnedItems.togglePinned}
-            pinnedItemIds={pinnedItems.pinnedItemIds}
-            query={query}
-          />
-        )}
+        {/* AI-REMOVED 2026-12-06:
+         * Reason: 未运行仿真时仓库统计详情弹窗也应展示全量已登记物品并支持搜索和置顶/取消置顶。
+         * Trigger: Issue #50 要求未仿真时可打开详情弹窗并展示全物品底表。
+         * Evidence: buildWarehouseStatsEntries(scope: "all-items") 已支持 stats === null 时返回全物品条目。
+         * Replacement: 直接渲染 WarehouseStatsView，并在 stats !== null && simulation !== null && canChangeStock 时提供库存操作回调。
+         * Risk: Low
+         * Human Review: Required
+         *
+         * Original code:
+         * {stats === null ? (
+         *   <div className={cm(styles, "warehouse-stats-dialog-empty")}>{t("warehouseStats.runToView")}</div>
+         * ) : (
+         *   <WarehouseStatsView
+         *     appHost={appHost}
+         *     entries={entries}
+         *     mode="dialog"
+         *     onSetStock={canChangeStock
+         *       ? (itemId, target) => simulation.actions.setWarehouseItemStock(itemId, target)
+         *       : undefined}
+         *     onTogglePinned={pinnedItems.togglePinned}
+         *     pinnedItemIds={pinnedItems.pinnedItemIds}
+         *     query={query}
+         *   />
+         * )}
+         */}
+        <WarehouseStatsView
+          appHost={appHost}
+          entries={entries}
+          mode="dialog"
+          onSetStock={simulation !== null && canChangeStock && stats !== null
+            ? (itemId, target) => simulation.actions.setWarehouseItemStock(itemId, target)
+            : undefined}
+          onTogglePinned={pinnedItems.togglePinned}
+          pinnedItemIds={pinnedItems.pinnedItemIds}
+          query={query}
+        />
       </div>
     </DialogShell>
   );

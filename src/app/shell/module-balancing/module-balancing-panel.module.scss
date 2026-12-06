@@ -571,10 +571,21 @@
 
 .module-balancing-search {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  // AI-REMOVED 2026-12-06:
+  // Reason: 搜索框右侧新增一键清空按钮，列轨道需由 2 列扩展为 3 列。
+  // Trigger: GitHub Issue #44 搜索框一键清空按钮。
+  // Evidence: 新增 .module-balancing-search-clear 按钮放在 input 右侧。
+  // Replacement: grid-template-columns: auto minmax(0, 1fr) auto;
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // grid-template-columns: auto minmax(0, 1fr);
+  // padding: 0 8px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 6px;
-  padding: 0 8px;
+  padding: 0 6px 0 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface-1);
@@ -590,6 +601,51 @@
   border: 0;
   background: transparent;
   padding: 0;
+}
+
+.module-balancing-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.module-balancing-search-clear:hover {
+  background: var(--surface-3);
+  color: var(--text-0);
+}
+
+.module-balancing-search-clear:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
+}
+
+.module-balancing-search-clear svg {
+  width: 14px;
+  height: 14px;
+  color: currentColor;
+}
+
+.module-balancing-search-empty {
+  padding: 14px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.76rem;
+  text-align: center;
+}
+
+.module-balancing-search-empty p {
+  margin: 0;
 }
 
 .module-balancing-library-section {
@@ -1367,8 +1423,22 @@
   border: 1px solid transparent;
   border-radius: 7px;
   background: var(--surface-1);
+  color: var(--text-0);
+  font-family: inherit;
   font-size: 0.72rem;
   font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.module-balancing-balance-chip:hover {
+  border-color: var(--accent-strong);
+  background: var(--surface-3);
+}
+
+.module-balancing-balance-chip:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
 }
 
 .module-balancing-balance-chip.is-surplus {
@@ -1382,6 +1452,14 @@
   }
 }
 
+.module-balancing-balance-chip.is-surplus:hover {
+  border-color: var(--canvas-floating-toolbar-confirm);
+  @supports (background: color-mix(in srgb, red 50%, blue)) {
+    border-color: color-mix(in srgb, var(--canvas-floating-toolbar-confirm) 65%, var(--line));
+    background: color-mix(in srgb, var(--canvas-floating-toolbar-confirm) 20%, var(--surface-1));
+  }
+}
+
 .module-balancing-balance-chip.is-deficit {
   border-color: var(--line);
   @supports (background: color-mix(in srgb, red 50%, blue)) {
@@ -1391,6 +1469,58 @@
   @supports (background: color-mix(in srgb, red 50%, blue)) {
     background: color-mix(in srgb, var(--danger) 12%, var(--surface-1));
   }
+}
+
+.module-balancing-balance-chip.is-deficit:hover {
+  border-color: var(--danger);
+  @supports (background: color-mix(in srgb, red 50%, blue)) {
+    border-color: color-mix(in srgb, var(--danger) 65%, var(--line));
+    background: color-mix(in srgb, var(--danger) 20%, var(--surface-1));
+  }
+}
+
+.module-balancing-item-search-button {
+  display: inline-grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 26px;
+  padding: 2px 6px 2px 2px;
+  margin: -2px 0 -2px -2px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+
+.module-balancing-item-search-button:hover {
+  border-color: var(--accent-strong);
+  background: var(--surface-1);
+  @supports (background: color-mix(in srgb, red 50%, blue)) {
+    border-color: color-mix(in srgb, var(--accent-strong) 45%, var(--line));
+    background: var(--accent-soft);
+  }
+  color: var(--accent-strong);
+}
+
+.module-balancing-item-search-button:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
+}
+
+.module-balancing-item-search-button > span,
+.module-balancing-item-search-button > strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .module-balancing-balance-detail,
@@ -1407,7 +1537,17 @@
 }
 
 .module-balancing-balance-detail {
-  grid-template-columns: 22px minmax(90px, 1fr) auto;
+  // AI-REMOVED 2026-12-06:
+  // Reason: 图标与物品名合并为 ItemSearchButton 后由 3 列改为 2 列网格。
+  // Trigger: GitHub Issue #44 物品名称快捷搜索接入 BalanceStrip 展开态明细。
+  // Evidence: BalanceStrip 展开态明细前两项现为单个按钮元素。
+  // Replacement: grid-template-columns: minmax(118px, 1fr) auto;
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // grid-template-columns: 22px minmax(90px, 1fr) auto;
+  grid-template-columns: minmax(118px, 1fr) auto;
 }
 
 .module-balancing-summary-list,
@@ -1418,7 +1558,17 @@
 }
 
 .module-balancing-summary-row {
-  grid-template-columns: 28px 1fr auto;
+  // AI-REMOVED 2026-12-06:
+  // Reason: 图标与物品名合并为 ItemSearchButton 后由 3 列改为 2 列网格。
+  // Trigger: GitHub Issue #44 物品名称快捷搜索接入 SummaryPanel 主列表。
+  // Evidence: SummaryPanel 主列表前两项现为单个按钮元素。
+  // Replacement: grid-template-columns: minmax(0, 1fr) auto;
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // grid-template-columns: 28px 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   min-height: 34px;
   padding: 5px 10px;
   border: 1px solid transparent;
@@ -1440,7 +1590,17 @@
 }
 
 .module-balancing-warehouse-row {
-  grid-template-columns: 24px minmax(86px, 1fr) auto;
+  // AI-REMOVED 2026-12-06:
+  // Reason: 图标与物品名合并为 ItemSearchButton 后由 3 列改为 2 列网格。
+  // Trigger: GitHub Issue #44 物品名称快捷搜索接入调度券产出与仓库分析行。
+  // Evidence: 调度券与仓库分析行前两项现为单个按钮元素。
+  // Replacement: grid-template-columns: minmax(116px, 1fr) auto;
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // grid-template-columns: 24px minmax(86px, 1fr) auto;
+  grid-template-columns: minmax(116px, 1fr) auto;
 }
 
 .is-surplus {
@@ -1915,11 +2075,31 @@
 }
 
 .module-balancing-step-row .is-decrement {
-  --quantity-step-color: var(--canvas-floating-toolbar-confirm);
+  // AI-REMOVED 2026-12-06:
+  // Reason: 数量编辑步进按钮配色反转，减少应为危险红色 --danger，增加应为确认绿色 --canvas-floating-toolbar-confirm。
+  // Trigger: GitHub Issue #44 用户明确反馈配图配色相反。
+  // Evidence: 原 .is-decrement 误用确认绿色，.is-increment 误用危险红色。
+  // Replacement: --quantity-step-color: var(--danger);
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // --quantity-step-color: var(--canvas-floating-toolbar-confirm);
+  --quantity-step-color: var(--danger);
 }
 
 .module-balancing-step-row .is-increment {
-  --quantity-step-color: var(--danger);
+  // AI-REMOVED 2026-12-06:
+  // Reason: 数量编辑步进按钮配色反转，增加应为确认绿色 --canvas-floating-toolbar-confirm。
+  // Trigger: GitHub Issue #44 用户明确反馈配图配色相反。
+  // Evidence: 原 .is-increment 误用危险红色。
+  // Replacement: --quantity-step-color: var(--canvas-floating-toolbar-confirm);
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // --quantity-step-color: var(--danger);
+  --quantity-step-color: var(--canvas-floating-toolbar-confirm);
 }
 
 .module-balancing-step-row :is(input, button):focus-visible {
@@ -1990,26 +2170,65 @@
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
 }
 
+.module-balancing-panel.is-touch .module-balancing-search-clear {
+  width: 28px;
+  height: 28px;
+}
+
 .module-balancing-panel.is-touch .module-balancing-balance-detail,
 .module-balancing-panel.is-touch .module-balancing-summary-row,
 .module-balancing-panel.is-touch .module-balancing-warehouse-row {
-  grid-template-columns: 24px minmax(90px, 1fr) auto;
+  // AI-REMOVED 2026-12-06:
+  // Reason: 图标与物品名合并为 ItemSearchButton 后，触屏网格列由 3 列同步更新为 2 列。
+  // Trigger: GitHub Issue #44 物品名称快捷搜索。
+  // Evidence: .module-balancing-item-search-button 占第一列。
+  // Replacement: grid-template-columns: minmax(120px, 1fr) auto;
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // grid-template-columns: 24px minmax(90px, 1fr) auto;
+  grid-template-columns: minmax(120px, 1fr) auto;
 }
 
 .module-balancing-panel.is-touch .module-balancing-summary-metrics > span {
   display: none;
 }
 
-.module-balancing-panel.is-touch .module-balancing-editor-backdrop {
+// AI-REMOVED 2026-12-06:
+// Reason: QuantityEditor 通过 OverlayStackLayer Portal 渲染到 .overlay-stack-root，脱离了 .module-balancing-panel.is-touch；同时 .module-balancing-quantity-editor 被其他 4 个弹窗共用，需用 .module-balancing-editor-backdrop.is-touch 与专用类 .module-balancing-quantity-dialog 解耦。
+// Trigger: GitHub Issue #44 Portal .is-touch 样式断链修复 + 独立类名解耦。
+// Evidence: 原 .module-balancing-panel.is-touch 后代选择器无法命中 Portal 节点。
+// Replacement: 下方 .module-balancing-editor-backdrop.is-touch 与 .module-balancing-editor-backdrop.is-touch .module-balancing-quantity-dialog
+// Risk: Low
+// Human Review: Required
+//
+// Original code:
+// .module-balancing-panel.is-touch .module-balancing-editor-backdrop {
+//   align-items: flex-end;
+//   padding: 0;
+// }
+//
+// .module-balancing-panel.is-touch .module-balancing-quantity-editor,
+// .module-balancing-panel.is-touch .module-balancing-item-picker {
+//   width: 100%;
+//   max-height: 88%;
+//   border-radius: 14px 14px 0 0;
+// }
+.module-balancing-editor-backdrop.is-touch {
   align-items: flex-end;
   padding: 0;
 }
 
-.module-balancing-panel.is-touch .module-balancing-quantity-editor,
+.module-balancing-editor-backdrop.is-touch .module-balancing-quantity-dialog,
 .module-balancing-panel.is-touch .module-balancing-item-picker {
   width: 100%;
   max-height: 88%;
   border-radius: 14px 14px 0 0;
+}
+
+.module-balancing-quantity-dialog .module-balancing-form-actions {
+  flex-wrap: wrap;
 }
 
 
@@ -2365,7 +2584,17 @@
   }
 
   .module-balancing-summary-row {
-    grid-template-columns: 28px minmax(100px, 1fr) auto;
+    // AI-REMOVED 2026-12-06:
+    // Reason: 图标与物品名合并为 ItemSearchButton 后，窄屏网格列由 3 列同步更新为 2 列。
+    // Trigger: GitHub Issue #44 物品名称快捷搜索。
+    // Evidence: SummaryPanel 主列表前两项现为 ItemSearchButton。
+    // Replacement: grid-template-columns: minmax(134px, 1fr) auto;
+    // Risk: Low
+    // Human Review: Required
+    //
+    // Original code:
+    // grid-template-columns: 28px minmax(100px, 1fr) auto;
+    grid-template-columns: minmax(134px, 1fr) auto;
   }
 
   .module-balancing-summary-metrics > span {
@@ -2509,6 +2738,12 @@
   .module-balancing-panel.is-touch .module-balancing-mini-icon-button {
     width: 32px;
     height: 32px;
+  }
+
+  .module-balancing-editor-backdrop.is-touch .module-balancing-quantity-dialog {
+    gap: 8px;
+    max-height: 92%;
+    padding: 10px 14px;
   }
 }
 

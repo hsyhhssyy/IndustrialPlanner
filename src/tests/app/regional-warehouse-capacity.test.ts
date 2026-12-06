@@ -109,19 +109,63 @@ describe("地区仓库上限的应用层行为", () => {
       const clearLabel = app.actions.translate("warehouseStats.clearStock");
       const actions = (title: string) => [...container.querySelectorAll<HTMLButtonElement>("button")]
         .filter((button) => button.title === title);
+      const resolveItemLabel = (itemId: string) => app.actions.translate(
+        workspace.registry.itemDefinitions.find((item) => item.id === itemId)!.nameKey,
+      );
+      const finiteLabel = resolveItemLabel(FINITE_ITEM);
+      const infiniteLabel = resolveItemLabel(INFINITE_ITEM);
+      const dataRows = () => [...container.querySelectorAll<HTMLElement>(".warehouse-stats-row:not(.warehouse-stats-row-head)")];
+      const findItemRow = (label: string) => dataRows().find(
+        (row) => row.querySelector(".warehouse-stats-item-cell")?.getAttribute("title") === label,
+      );
+      const findItemActionButton = (title: string, label: string) => container.querySelector<HTMLButtonElement>(
+        `button[aria-label="${title} ${label}"]`,
+      );
       const warehouseAction = vi.spyOn(host.actions, "setWarehouseItemStock");
 
-      expect(container.textContent).toContain("∞");
-      expect(actions(fillLabel)).toHaveLength(1);
-      expect(actions(clearLabel)).toHaveLength(1);
-      await act(async () => { actions(fillLabel)[0]!.click(); });
+      // AI-REMOVED 2026-12-06:
+      // Reason: 详情弹窗改为展示全部已登记物品，所有非无限物品行均会渲染补满与清仓按钮，全表不再仅各有 1 个按钮。
+      // Trigger: Issue #50 详情弹窗全物品底表改造。
+      // Evidence: WarehouseStatsDialog 使用 scope: "all-items" 并在所有 !entry.infinite 行渲染带 aria-label 的补满/清仓按钮。
+      // Replacement: 下方按目标物品行与 aria-label 精确断言，并校验无限行无操作按钮及全物品展示。
+      // Risk: Low
+      // Human Review: Required
+      //
+      // Original code:
+      // expect(container.textContent).toContain("∞");
+      // expect(actions(fillLabel)).toHaveLength(1);
+      // expect(actions(clearLabel)).toHaveLength(1);
+      // await act(async () => { actions(fillLabel)[0]!.click(); });
+      // await vi.waitFor(() => expect(host.queries.getWarehouseStats()?.items[FINITE_ITEM]?.warehouseCount).toBe(90_000));
+      // await act(async () => { actions(clearLabel)[0]!.click(); });
+      // await vi.waitFor(() => expect(host.queries.getWarehouseStats()?.items[FINITE_ITEM]?.warehouseCount ?? 0).toBe(0));
+      expect(dataRows()).toHaveLength(workspace.registry.itemDefinitions.length);
+      const infiniteRow = findItemRow(infiniteLabel);
+      expect(infiniteRow).toBeDefined();
+      expect(infiniteRow!.textContent).toContain("∞");
+      expect(findItemActionButton(fillLabel, infiniteLabel)).toBeNull();
+      expect(findItemActionButton(clearLabel, infiniteLabel)).toBeNull();
+
+      const finiteRow = findItemRow(finiteLabel);
+      expect(finiteRow).toBeDefined();
+      const finiteFillButton = findItemActionButton(fillLabel, finiteLabel);
+      const finiteClearButton = findItemActionButton(clearLabel, finiteLabel);
+      expect(finiteFillButton).not.toBeNull();
+      expect(finiteClearButton).not.toBeNull();
+      expect(finiteRow!.contains(finiteFillButton!)).toBe(true);
+      expect(finiteRow!.contains(finiteClearButton!)).toBe(true);
+      expect(actions(fillLabel).length).toBeGreaterThan(1);
+      expect(actions(clearLabel).length).toBeGreaterThan(1);
+
+      await act(async () => { finiteFillButton!.click(); });
       await vi.waitFor(() => expect(host.queries.getWarehouseStats()?.items[FINITE_ITEM]?.warehouseCount).toBe(90_000));
-      await act(async () => { actions(clearLabel)[0]!.click(); });
+      await act(async () => { finiteClearButton!.click(); });
       await vi.waitFor(() => expect(host.queries.getWarehouseStats()?.items[FINITE_ITEM]?.warehouseCount ?? 0).toBe(0));
       expect(warehouseAction.mock.calls).toEqual([[FINITE_ITEM, "full"], [FINITE_ITEM, "empty"]]);
 
       await act(async () => { app.regionalSettings.setWarehouseCapacityEnabled(WULING, false); });
-      expect(container.textContent).toContain("∞");
+      expect(dataRows()).toHaveLength(workspace.registry.itemDefinitions.length);
+      expect(findItemRow(infiniteLabel)?.textContent).toContain("∞");
       expect(actions(fillLabel)).toHaveLength(0);
       expect(actions(clearLabel)).toHaveLength(0);
 
@@ -129,6 +173,14 @@ describe("地区仓库上限的应用层行为", () => {
         app.regionalSettings.setWarehouseCapacityEnabled(WULING, true);
         host.actions.stop();
       });
+      expect(dataRows()).toHaveLength(workspace.registry.itemDefinitions.length);
+      expect(actions(fillLabel)).toHaveLength(0);
+      expect(actions(clearLabel)).toHaveLength(0);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      });
+      await vi.waitFor(() => expect(findItemRow(infiniteLabel)?.textContent).not.toContain("∞"));
+      expect(dataRows()).toHaveLength(workspace.registry.itemDefinitions.length);
       expect(actions(fillLabel)).toHaveLength(0);
       expect(actions(clearLabel)).toHaveLength(0);
     } finally {

@@ -345,12 +345,6 @@
     "kind": "incremental"
   },
   {
-    "file": "incremental/1.7.0/1.7.0.7.md",
-    "title": "增量更新-v1.7.0.7",
-    "version": "1.7.0.7",
-    "kind": "incremental"
-  },
-  {
     "file": "1.7.1.md",
     "title": "【浏览器里的集成工业】功能更新 v1.7.1",
     "version": "1.7.1",

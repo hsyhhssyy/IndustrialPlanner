@@ -1902,10 +1902,13 @@
 
 .warehouse-stats-table-dialog .warehouse-stats-row {
   grid-template-columns: minmax(180px, 1.5fr) minmax(86px, 0.6fr) minmax(86px, 0.6fr) minmax(72px, 0.46fr) 44px;
+  width: 100%;
+  min-width: 468px;
 }
 
 .warehouse-stats-table-dialog[data-stock-actions="enabled"] .warehouse-stats-row {
   grid-template-columns: minmax(180px, 1.5fr) minmax(86px, 0.6fr) minmax(86px, 0.6fr) minmax(72px, 0.46fr) 120px;
+  min-width: 544px;
 }
 
 .warehouse-stats-table[data-device-class="mobile"],
@@ -1942,6 +1945,30 @@
   font-size: 0.68rem;
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+
+.warehouse-stats-table-dialog .warehouse-stats-row-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-2);
+  @supports (background: color-mix(in srgb, red 50%, blue)) {
+    background: color-mix(in srgb, var(--surface-2) 78%, var(--surface-4) 22%);
+  }
+}
+
+.warehouse-stats-head-number {
+  text-align: right;
+}
+
+.warehouse-stats-row > .warehouse-stats-head-actions {
+  padding-inline: 4px;
+  text-align: center;
+}
+
+.warehouse-stats-table-dialog[data-stock-actions="enabled"] .warehouse-stats-row > .warehouse-stats-head-actions {
+  padding-inline: 8px;
+  text-align: right;
 }
 
 .warehouse-stats-row.is-pinned {
@@ -2007,16 +2034,41 @@
 
 .warehouse-stats-row-actions {
   display: flex;
-  justify-content: flex-start;
+  /* AI-REMOVED 2026-12-06:
+   * Reason: 仅置顶按钮时列宽 44px 且表头居中，原 flex-start 导致按钮偏左与表头不对齐。
+   * Trigger: Issue #47 修复第 5 列表头与操作按钮列对齐。
+   * Evidence: 默认居中，启用库存操作时切换为右对齐以匹配右对齐的「操作」表头。
+   * Replacement: justify-content: center; 与下方 [data-stock-actions="enabled"] 规则。
+   * Risk: Low
+   * Human Review: Required
+   *
+   * Original code:
+   * justify-content: flex-start;
+   */
+  justify-content: center;
   gap: 4px;
   padding-inline: 8px;
+}
+
+.warehouse-stats-table-dialog[data-stock-actions="enabled"] .warehouse-stats-row-actions {
+  justify-content: flex-end;
 }
 
 .warehouse-stats-pin-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  justify-self: center;
+  /* AI-REMOVED 2026-12-06:
+   * Reason: .warehouse-stats-row-actions 为 flex 容器，justify-self 在 flex 子项上无效。
+   * Trigger: Issue #47 清理无效样式，统一由父容器对齐。
+   * Evidence: 对齐已由 .warehouse-stats-row-actions 的 justify-content 控制。
+   * Replacement: .warehouse-stats-row-actions 上的 justify-content: center / flex-end。
+   * Risk: Low
+   * Human Review: Required
+   *
+   * Original code:
+   * justify-self: center;
+   */
   width: 28px;
   height: 28px;
   padding: 0;
