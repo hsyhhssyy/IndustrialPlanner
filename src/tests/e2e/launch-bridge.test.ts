@@ -4,7 +4,7 @@ import { extname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, type Plugin } from "vite";
 import { buildLaunchBridgeUrl } from "@/shared/launch";
-import type { BrowserRound } from "../../../../scripts/browser-test/runtime.mjs";
+import type { BrowserRound } from "../../../scripts/browser-test/runtime.mjs";
 import {
   expect,
   SCREEN_PROFILES,
