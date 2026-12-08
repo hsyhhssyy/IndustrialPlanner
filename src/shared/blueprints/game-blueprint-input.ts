@@ -4,9 +4,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function readGameBlueprintInput(input: unknown): { data: unknown; field: string } | undefined {
+export function readGameBlueprintInput(input: unknown): {
+  data: unknown;
+  field: string;
+  fallbackName?: unknown;
+} | undefined {
   if (!isRecord(input)) return undefined;
-  if (input.format === GAME_FORMAT) return { data: input.blue_print_data, field: "blue_print_data" };
+  if (input.format === GAME_FORMAT) {
+    return { data: input.blue_print_data, field: "blue_print_data", fallbackName: input.blueprint_name };
+  }
   if (input.format !== undefined) return undefined;
 
   // 游戏蓝图裸正文。
@@ -19,9 +25,7 @@ export function readGameBlueprintInput(input: unknown): { data: unknown; field: 
     if (input.status !== undefined || keys.length !== 1 || keys[0] !== "blueprint") return undefined;
   }
   const data = input.blueprint;
-  if (!isRecord(data) || data.format !== undefined
-    || typeof data.name !== "string" || data.name.trim() === "" || !isRecord(data.bp_size)
-    || !Array.isArray(data.nodes)) {
+  if (!isRecord(data) || data.format !== undefined || !isRecord(data.bp_size) || !Array.isArray(data.nodes)) {
     return undefined;
   }
 

@@ -12,6 +12,7 @@ import {
   resolvePrecacheEntryByteSize,
   type PrecacheEntry as ManifestPrecacheEntry,
 } from "./precache-manifest";
+import { attachLaunchServiceWorkerRouter } from "../../shared/launch";
 
 export {};
 
@@ -107,6 +108,7 @@ declare let self: ServiceWorkerGlobalScope & {
 };
 
 const PRECACHE_DOWNLOAD_CONCURRENCY = 6;
+const IS_ROUTER_ONLY_MODE = new URL(self.location.href).searchParams.get("mode") === "router";
 const PRECACHE_METADATA_VERSION = 1;
 const OPTIONAL_COMPLETE_MARKER_VERSION = 1;
 const RAW_PRECACHE_ENTRIES = self.__WB_MANIFEST;
@@ -132,14 +134,26 @@ let animationDownloadTask: AnimationDownloadTask | null = null;
 let nextAnimationDownloadTaskId = 1;
 
 self.addEventListener("install", (event) => {
+  if (IS_ROUTER_ONLY_MODE) {
+    event.waitUntil(self.skipWaiting());
+    return;
+  }
   event.waitUntil(installPrecache());
 });
 
 self.addEventListener("activate", (event) => {
+  if (IS_ROUTER_ONLY_MODE) {
+    return;
+  }
   event.waitUntil(activatePrecache());
 });
 
+attachLaunchServiceWorkerRouter(self);
+
 self.addEventListener("message", (event) => {
+  if (IS_ROUTER_ONLY_MODE) {
+    return;
+  }
   const message = event.data as PwaClientMessage | undefined;
   if (message?.type === "PWA_AUDIO_CACHE_START") {
     event.waitUntil(startAudioPrecache());
@@ -183,6 +197,9 @@ self.addEventListener("message", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
+  if (IS_ROUTER_ONLY_MODE) {
+    return;
+  }
   const request = event.request;
 
   if (request.method !== "GET") {
@@ -969,27 +986,41 @@ async function resolvePrecachedResponse(request: Request): Promise<Response> {
 
   const cache = await caches.open(CACHE_NAME);
   const isNavigation = request.mode === "navigate";
-  const cacheUrl = isNavigation
-    ? INDEX_CACHE_URL
-    : createRuntimePrecacheCacheUrl(requestUrl, self.registration.scope);
+  // AI-REMOVED 2026-12-07:
+  // Reason: 多页独立 HTML 入口（如 blueprint-export.html、oauth/callback/、auth/callback/）导航请求若统一写入或回退到 INDEX_CACHE_URL，会在线覆盖主站 index.html 缓存并在离线时回退错页。
+  // Trigger: ST3-RQ-019 新增独立导出页 blueprint-export.html 后独立代码审查发现导航缓存污染隐患。
+  // Evidence: src/app/pwa/sw.ts L988-1015 原逻辑将全部 navigate 请求映射到 INDEX_CACHE_URL。
+  // Replacement: 按独立多页入口自身标准化路径缓存与回退，仅主站 SPA 导航使用 INDEX_CACHE_URL。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // const cacheUrl = isNavigation
+  //   ? INDEX_CACHE_URL
+  //   : createRuntimePrecacheCacheUrl(requestUrl, self.registration.scope);
+  const runtimeCacheUrl = createRuntimePrecacheCacheUrl(requestUrl, self.registration.scope);
+  const navigationCacheUrl = isNavigation
+    ? resolveNavigationCacheUrl(runtimeCacheUrl)
+    : runtimeCacheUrl;
 
   // AI-CORRECTION 2026-06-13:
   // 导航请求改用 network-first：先尝试网络获取最新 index.html，
   // 成功后更新缓存；网络失败时回退到缓存中的 index.html。
   // 旧逻辑为 cache-first，导致旧 SW 在 waiting 期间始终返回缓存中的
   // 旧 index.html → 旧 hash 的 assets 已在服务器上被替换 → 404 白屏。
+  // AI-CORRECTION 2026-12-07: 多页独立 HTML 入口（如 blueprint-export.html、oauth/callback/index.html 等）各自独立缓存与回退，避免污染主站 index.html。
   if (isNavigation) {
     try {
       const networkResponse = await fetch(request);
       if (networkResponse.ok) {
-        await cache.put(INDEX_CACHE_URL, networkResponse.clone());
+        await cache.put(navigationCacheUrl, networkResponse.clone());
         return networkResponse;
       }
     } catch {
       // 网络不可用，回退到缓存（离线场景）
     }
 
-    const cachedResponse = await cache.match(INDEX_CACHE_URL);
+    const cachedResponse = await cache.match(navigationCacheUrl);
     if (cachedResponse !== undefined) {
       return cachedResponse;
     }
@@ -999,13 +1030,29 @@ async function resolvePrecachedResponse(request: Request): Promise<Response> {
 
   // 非导航请求（assets/ 等）保持 cache-first：文件名含内容 hash，
   // 缓存命中即直接返回，避免不必要网络请求并保证离线可用。
-  const cachedResponse = await cache.match(cacheUrl);
+  const cachedResponse = await cache.match(navigationCacheUrl);
 
   if (cachedResponse !== undefined) {
     return cachedResponse;
   }
 
   return fetch(request);
+}
+
+function resolveNavigationCacheUrl(runtimeCacheUrl: string): string {
+  const normalizedUrl = runtimeCacheUrl.endsWith("/")
+    ? `${runtimeCacheUrl}index.html`
+    : runtimeCacheUrl;
+  if (
+    normalizedUrl !== INDEX_CACHE_URL
+    && CORE_ENTRIES.some((entry) => createCacheUrl(entry.url) === normalizedUrl)
+  ) {
+    return normalizedUrl;
+  }
+  if (normalizedUrl !== INDEX_CACHE_URL && normalizedUrl.toLowerCase().endsWith(".html")) {
+    return normalizedUrl;
+  }
+  return INDEX_CACHE_URL;
 }
 
 async function resolveAnimationPrecachedResponse(request: Request): Promise<Response> {

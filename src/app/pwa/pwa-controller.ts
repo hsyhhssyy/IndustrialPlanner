@@ -288,7 +288,7 @@ export class PwaController {
     navigator.serviceWorker.addEventListener("message", this.handleServiceWorkerMessage);
     navigator.serviceWorker.addEventListener("controllerchange", this.handleControllerChange);
 
-    if (navigator.serviceWorker.controller !== null && this.offlinePreference !== "declined") {
+    if (hasOfflineServiceWorkerController() && this.offlinePreference !== "declined") {
       const shouldCaptureOnlineSetting = this.offlinePreference !== "accepted";
       this.offlinePreference = "accepted";
 
@@ -607,9 +607,12 @@ export class PwaController {
       return false;
     }
 
-    const worker = navigator.serviceWorker.controller
-      ?? this.registration?.active
-      ?? null;
+    const controller = hasOfflineServiceWorkerController()
+      ? navigator.serviceWorker.controller
+      : null;
+    const active = this.registration?.active ?? null;
+    const worker = controller
+      ?? (active !== null && !isRouterOnlyServiceWorker(active) ? active : null);
 
     if (worker === null) {
       return false;
@@ -647,7 +650,7 @@ export class PwaController {
     const handleUpdateFound = () => {
       const installingWorker = registration.installing;
 
-      if (installingWorker !== null) {
+      if (installingWorker !== null && !isRouterOnlyServiceWorker(installingWorker)) {
         this.preemptDeviceAnimationForUpdate();
         this.trackInstallingWorker(installingWorker);
       }
@@ -658,19 +661,30 @@ export class PwaController {
       registration.removeEventListener("updatefound", handleUpdateFound);
     };
 
-    if (registration.installing !== null) {
+    if (registration.installing !== null && !isRouterOnlyServiceWorker(registration.installing)) {
       this.preemptDeviceAnimationForUpdate();
       this.trackInstallingWorker(registration.installing);
     }
   }
 
   private trackInstallingWorker(worker: ServiceWorker): void {
+    if (isRouterOnlyServiceWorker(worker)) {
+      return;
+    }
+
     worker.addEventListener("statechange", () => {
       if (worker.state === "installed") {
         runInAction(() => {
-          if (navigator.serviceWorker.controller !== null) {
+          if (hasOfflineServiceWorkerController()) {
             this.waitingWorker = worker;
             this.offlineStatus = "update-available";
+            return;
+          }
+
+          if (navigator.serviceWorker.controller !== null) {
+            // 当前控制者仅为 ?mode=router 路由 SW，引导正式离线 SW 立即接管。
+            this.offlineStatus = "installing";
+            worker.postMessage({ type: "PWA_SKIP_WAITING" });
             return;
           }
 
@@ -691,20 +705,28 @@ export class PwaController {
   }
 
   private resolveRegistrationState(registration: ServiceWorkerRegistration): void {
-    if (registration.waiting !== null && navigator.serviceWorker.controller !== null) {
+    if (registration.waiting !== null && !isRouterOnlyServiceWorker(registration.waiting)) {
+      if (hasOfflineServiceWorkerController()) {
+        this.preemptDeviceAnimationForUpdate();
+        this.waitingWorker = registration.waiting;
+        this.offlineStatus = "update-available";
+        return;
+      }
+
+      if (navigator.serviceWorker.controller !== null) {
+        this.offlineStatus = "installing";
+        registration.waiting.postMessage({ type: "PWA_SKIP_WAITING" });
+        return;
+      }
+    }
+
+    if (registration.installing !== null && !isRouterOnlyServiceWorker(registration.installing)) {
       this.preemptDeviceAnimationForUpdate();
-      this.waitingWorker = registration.waiting;
-      this.offlineStatus = "update-available";
+      this.offlineStatus = hasOfflineServiceWorkerController() ? "updating" : "installing";
       return;
     }
 
-    if (registration.installing !== null) {
-      this.preemptDeviceAnimationForUpdate();
-      this.offlineStatus = navigator.serviceWorker.controller === null ? "installing" : "updating";
-      return;
-    }
-
-    if (registration.active !== null) {
+    if (registration.active !== null && !isRouterOnlyServiceWorker(registration.active)) {
       this.offlineStatus = "enabled";
       this.progress = null;
       return;
@@ -714,20 +736,28 @@ export class PwaController {
   }
 
   private resolveCheckedRegistrationState(registration: ServiceWorkerRegistration): void {
-    if (registration.waiting !== null && navigator.serviceWorker.controller !== null) {
+    if (registration.waiting !== null && !isRouterOnlyServiceWorker(registration.waiting)) {
+      if (hasOfflineServiceWorkerController()) {
+        this.preemptDeviceAnimationForUpdate();
+        this.waitingWorker = registration.waiting;
+        this.offlineStatus = "update-available";
+        return;
+      }
+
+      if (navigator.serviceWorker.controller !== null) {
+        this.offlineStatus = "installing";
+        registration.waiting.postMessage({ type: "PWA_SKIP_WAITING" });
+        return;
+      }
+    }
+
+    if (registration.installing !== null && !isRouterOnlyServiceWorker(registration.installing)) {
       this.preemptDeviceAnimationForUpdate();
-      this.waitingWorker = registration.waiting;
-      this.offlineStatus = "update-available";
+      this.offlineStatus = hasOfflineServiceWorkerController() ? "updating" : "installing";
       return;
     }
 
-    if (registration.installing !== null) {
-      this.preemptDeviceAnimationForUpdate();
-      this.offlineStatus = navigator.serviceWorker.controller === null ? "installing" : "updating";
-      return;
-    }
-
-    if (registration.active !== null) {
+    if (registration.active !== null && !isRouterOnlyServiceWorker(registration.active)) {
       this.offlineStatus = "up-to-date";
       this.progress = null;
       return;
@@ -784,6 +814,10 @@ export class PwaController {
   }
 
   private handleControllerChange(): void {
+    if (isRouterOnlyServiceWorker(navigator.serviceWorker.controller)) {
+      return;
+    }
+
     if (this.reloadAfterControllerChange) {
       window.location.reload();
       return;
@@ -863,7 +897,7 @@ export class PwaController {
 
       this.progress = nextProgress;
       this.preemptDeviceAnimationForUpdate();
-      this.offlineStatus = navigator.serviceWorker.controller === null ? "installing" : "updating";
+      this.offlineStatus = hasOfflineServiceWorkerController() ? "updating" : "installing";
       return;
     }
 
@@ -896,10 +930,15 @@ export class PwaController {
       }
 
       this.progress = nextProgress;
-      if (navigator.serviceWorker.controller !== null) {
+      if (hasOfflineServiceWorkerController()) {
         this.preemptDeviceAnimationForUpdate();
         this.offlineStatus = "update-available";
         this.waitingWorker = this.registration?.waiting ?? this.waitingWorker;
+        return;
+      }
+
+      if (navigator.serviceWorker.controller !== null) {
+        this.offlineStatus = "installing";
         return;
       }
 
@@ -1033,7 +1072,11 @@ async function cleanupDevelopmentPwaState(): Promise<void> {
   }
 
   const registrations = await navigator.serviceWorker.getRegistrations();
-  await Promise.all(registrations.map((registration) => registration.unregister()));
+  await Promise.all(
+    registrations
+      .filter((registration) => !isRouterOnlyRegistration(registration))
+      .map((registration) => registration.unregister()),
+  );
 
   if (typeof caches === "undefined") {
     return;
@@ -1141,9 +1184,44 @@ function parseServiceWorkerMessage(value: unknown): PwaServiceWorkerMessage | nu
   return null;
 }
 
+export function isRouterOnlyServiceWorker(
+  worker: ServiceWorker | null | undefined,
+): boolean {
+  if (
+    worker === null
+    || worker === undefined
+    || typeof worker.scriptURL !== "string"
+    || worker.scriptURL.length === 0
+  ) {
+    return false;
+  }
+
+  try {
+    const origin = typeof window !== "undefined"
+      ? window.location.origin
+      : "https://industrial-planner.local";
+    return new URL(worker.scriptURL, origin).searchParams.get("mode") === "router";
+  } catch {
+    return false;
+  }
+}
+
+function isRouterOnlyRegistration(registration: ServiceWorkerRegistration): boolean {
+  const workers = [registration.active, registration.waiting, registration.installing]
+    .filter((worker): worker is ServiceWorker => worker !== null);
+  return workers.length > 0 && workers.every((worker) => isRouterOnlyServiceWorker(worker));
+}
+
+function hasOfflineServiceWorkerController(): boolean {
+  const controller = navigator.serviceWorker.controller;
+  return controller !== null && !isRouterOnlyServiceWorker(controller);
+}
+
 function hasPendingServiceWorkerUpdate(registration: ServiceWorkerRegistration): boolean {
-  return registration.installing !== null
-    || (registration.waiting !== null && navigator.serviceWorker.controller !== null);
+  return (registration.installing !== null && !isRouterOnlyServiceWorker(registration.installing))
+    || (registration.waiting !== null
+      && !isRouterOnlyServiceWorker(registration.waiting)
+      && navigator.serviceWorker.controller !== null);
 }
 
 function hasBlockingPwaStatus(status: PwaOfflineStatus): boolean {

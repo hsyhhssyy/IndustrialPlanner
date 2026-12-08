@@ -19,8 +19,14 @@ import LucideFolder from "~icons/lucide/folder";
 
 import {
   downloadBlueprintDocumentForTransfer,
+  downloadGameBlueprintCompatibilityIssues,
+  downloadOfficialBlueprintForTransfer,
+  exportOfficialBlueprintForTransfer,
   serializeBlueprintDocumentForTransfer,
+  serializeGameBlueprintCompatibilityIssues,
 } from "@/app/blueprint/blueprint-transfer";
+import type { GameBlueprintExportResult } from "@/shared/game-blueprint-export";
+import { BlueprintPreviewOfficialExport } from "./blueprint-preview-official-export";
 import type { AppHost } from "@/app/host/app-host";
 import { canPlaceBlueprintDocumentInCurrentBase } from "@/app/placement-zone-availability";
 import { useEditorDocumentSnapshot } from "../hooks";
@@ -468,6 +474,14 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
   const [isMovePickerReady, setIsMovePickerReady] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
   const [isCopying, setIsCopying] = useState(false);
+  const [isPreparingOfficialExport, setIsPreparingOfficialExport] = useState(false);
+  const [isCopyingOfficialIssues, setIsCopyingOfficialIssues] = useState(false);
+  const [officialIssuesCopied, setOfficialIssuesCopied] = useState(false);
+  const [officialExportState, setOfficialExportState] = useState<{
+    readonly sourceRecord: BlueprintLibraryRecord;
+    readonly result: GameBlueprintExportResult;
+  } | null>(null);
+  const officialIssuesCopiedTimerRef = useRef<number | null>(null);
   const [deleteErrorMessage, setDeleteErrorMessage] = useState<string | null>(null);
   const [moveErrorMessage, setMoveErrorMessage] = useState<string | null>(null);
   const [transferErrorMessage, setTransferErrorMessage] = useState<string | null>(null);
@@ -568,6 +582,14 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
   const rootFolderLabel = t("workbench.blueprint.rootFolder");
 
   useEffect(() => {
+    return () => {
+      if (officialIssuesCopiedTimerRef.current !== null && typeof window !== "undefined") {
+        window.clearTimeout(officialIssuesCopiedTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     setIsDeleteConfirming(false);
     setIsDeleting(false);
     setDeleteErrorMessage(null);
@@ -576,6 +598,14 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
     setIsMovePickerReady(false);
     setIsMoving(false);
     setIsCopying(false);
+    setIsPreparingOfficialExport(false);
+    setIsCopyingOfficialIssues(false);
+    setOfficialIssuesCopied(false);
+    setOfficialExportState(null);
+    if (officialIssuesCopiedTimerRef.current !== null && typeof window !== "undefined") {
+      window.clearTimeout(officialIssuesCopiedTimerRef.current);
+      officialIssuesCopiedTimerRef.current = null;
+    }
     setMoveErrorMessage(null);
     setTransferErrorMessage(null);
     setMoveFolderStack([]);
@@ -964,7 +994,10 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
   // const previewContextSummary = `${copy.anchor} (${record.initialGridPoint.x}, ${record.initialGridPoint.y}) · ${copy.base} ${record.baseId}`;
   // const previewTimeSummary = `${copy.updatedAt} ${formattedUpdatedAt}`;
   const canPlaceBlueprint = canPlaceBlueprintDocumentInCurrentBase(appHost.mainCanvas, record);
-  const withCurrentRecord = (applyRecord: (current: BlueprintLibraryRecord) => void) => {
+  const withCurrentRecord = (
+    applyRecord: (current: BlueprintLibraryRecord) => void,
+    onAbortOrError?: () => void,
+  ) => {
     if (!isOrangeBlueprintFolder(record.parentFolderId)) {
       applyRecord(record);
       return;
@@ -972,13 +1005,17 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
     const sequence = ++readActionSequence.current;
     const scope = blueprintAccountScope();
     void openBlueprintRecord(record).then((current) => {
-      if (sequence !== readActionSequence.current || controller.record !== record || blueprintAccountScope() !== scope) return;
+      if (sequence !== readActionSequence.current || controller.record !== record || blueprintAccountScope() !== scope) {
+        onAbortOrError?.();
+        return;
+      }
       controller.open(current, {canDelete: controller.canDelete});
       applyRecord(current);
     }).catch((error: unknown) => {
       if (sequence === readActionSequence.current && controller.record === record) {
         setTransferErrorMessage(error instanceof Error ? error.message : String(error));
       }
+      onAbortOrError?.();
     });
   };
   const handlePlaceButtonPointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -1141,6 +1178,98 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
       setIsCopying(false);
     }
   };
+  const handleOpenOfficialExport = () => {
+    if (isPreparingOfficialExport) {
+      return;
+    }
+
+    setTransferErrorMessage(null);
+    setDeleteErrorMessage(null);
+    setMoveErrorMessage(null);
+    setOfficialIssuesCopied(false);
+    setIsPreparingOfficialExport(true);
+
+    withCurrentRecord(
+      (current) => {
+        try {
+          const result = exportOfficialBlueprintForTransfer(current, appHost.workspace.registry);
+          setOfficialExportState({ sourceRecord: current, result });
+        } catch {
+          setTransferErrorMessage(t("workbench.blueprint.officialExportSaveFailed"));
+        } finally {
+          setIsPreparingOfficialExport(false);
+        }
+      },
+      () => {
+        setIsPreparingOfficialExport(false);
+      },
+    );
+  };
+  const handleSaveOfficialJson = () => {
+    if (officialExportState === null || officialExportState.result.blueprint === null) {
+      return;
+    }
+
+    setTransferErrorMessage(null);
+    try {
+      downloadOfficialBlueprintForTransfer(officialExportState.result.blueprint);
+    } catch {
+      setTransferErrorMessage(t("workbench.blueprint.officialExportSaveFailed"));
+    }
+  };
+  const handleCopyOfficialIssues = async () => {
+    if (isCopyingOfficialIssues || officialExportState === null) {
+      return;
+    }
+
+    if (typeof navigator === "undefined" || typeof navigator.clipboard?.writeText !== "function") {
+      setTransferErrorMessage(t("workbench.blueprint.copyClipboardUnavailable"));
+      return;
+    }
+
+    setIsCopyingOfficialIssues(true);
+    setTransferErrorMessage(null);
+
+    try {
+      await navigator.clipboard.writeText(
+        serializeGameBlueprintCompatibilityIssues({
+          blueprintName: officialExportState.sourceRecord.name,
+          blueprintId: officialExportState.sourceRecord.blueprintId,
+          result: officialExportState.result,
+        }),
+      );
+      setOfficialIssuesCopied(true);
+      if (typeof window !== "undefined") {
+        if (officialIssuesCopiedTimerRef.current !== null) {
+          window.clearTimeout(officialIssuesCopiedTimerRef.current);
+        }
+        officialIssuesCopiedTimerRef.current = window.setTimeout(() => {
+          setOfficialIssuesCopied(false);
+          officialIssuesCopiedTimerRef.current = null;
+        }, 2000);
+      }
+    } catch {
+      setTransferErrorMessage(t("workbench.blueprint.officialExportCopyIssuesFailed"));
+    } finally {
+      setIsCopyingOfficialIssues(false);
+    }
+  };
+  const handleSaveOfficialIssues = () => {
+    if (officialExportState === null) {
+      return;
+    }
+
+    setTransferErrorMessage(null);
+    try {
+      downloadGameBlueprintCompatibilityIssues({
+        blueprintName: officialExportState.sourceRecord.name,
+        blueprintId: officialExportState.sourceRecord.blueprintId,
+        result: officialExportState.result,
+      });
+    } catch {
+      setTransferErrorMessage(t("workbench.blueprint.officialExportSaveIssuesFailed"));
+    }
+  };
   const handleMoveSubmit = async () => {
     if (!controller.canDelete || isMoveLoading || isMoving || isMoveTargetCurrent) {
       return;
@@ -1167,6 +1296,7 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
   };
   const showDeleteAction = controller.canDelete;
   const showMoveAction = controller.canDelete;
+  const showOfficialExportAction = appHost.bigHandEnabled;
   // AI-REMOVED 2026-10-14:
   // Reason: 自动规划产线（EDA）转为正式功能，不再保留实验性启用开关。
   // Trigger: 用户要求 EDA 默认可用且不再需要开启。
@@ -1178,7 +1308,19 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
   // Original code:
   //   const defaultActionCount = 3 + (showMoveAction ? 1 : 0) + (showDeleteAction ? 1 : 0)
   //     + (appHost.blueprintPlannerDialog.enabled ? 1 : 0);
-  const defaultActionCount = 4 + (showMoveAction ? 1 : 0) + (showDeleteAction ? 1 : 0);
+  // AI-REMOVED 2026-12-07:
+  // Reason: 新增「导出官方蓝图 JSON」按钮入口，需同步增加默认操作数。
+  // Trigger: ST3-RQ-019 蓝图库增加官方蓝图导出。
+  // Evidence: 按钮栏现固定包含放置、导出文件、复制到剪贴板、优化、导出官方蓝图 JSON 共 5 个基础动作。
+  // AI-CORRECTION 2026-12-07: 官方蓝图导出受 big_hand 控制，开启时才显示并计入操作数。
+  // Replacement: defaultActionCount = 5 + ...
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // const defaultActionCount = 4 + (showMoveAction ? 1 : 0) + (showDeleteAction ? 1 : 0);
+  const defaultActionCount = 4 + (showOfficialExportAction ? 1 : 0)
+    + (showMoveAction ? 1 : 0) + (showDeleteAction ? 1 : 0);
   const actionsClassName = isDeleteConfirming
     ? "blueprint-preview-actions is-dual-action"
     : defaultActionCount >= 3
@@ -1369,7 +1511,9 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
           </div>
           <div className={cm(styles, isMoveMode
             ? "blueprint-preview-summary-card is-folder-picker-mode"
-            : "blueprint-preview-summary-card")}
+            : officialExportState !== null
+              ? "blueprint-preview-summary-card is-official-export-mode"
+              : "blueprint-preview-summary-card")}
           >
             {isMoveMode ? (
               <section
@@ -1458,6 +1602,26 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
                   </button>
                 </div>
               </section>
+            ) : officialExportState !== null ? (
+              <BlueprintPreviewOfficialExport
+                activeErrorMessage={activeErrorMessage}
+                entityDefinitions={appHost.workspace.registry.entityDefinitions}
+                isCopyingIssues={isCopyingOfficialIssues}
+                issuesCopied={officialIssuesCopied}
+                onBack={() => {
+                  setOfficialExportState(null);
+                  setOfficialIssuesCopied(false);
+                  setTransferErrorMessage(null);
+                }}
+                onCopyIssues={() => {
+                  void handleCopyOfficialIssues();
+                }}
+                onSaveIssues={handleSaveOfficialIssues}
+                onSaveOfficialJson={handleSaveOfficialJson}
+                result={officialExportState.result}
+                sourceRecord={officialExportState.sourceRecord}
+                translate={t}
+              />
             ) : (
               <>
                 <div className={cm(styles, "blueprint-preview-header")}>
@@ -1545,6 +1709,18 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
                       >
                         {t("workbench.button.copyBlueprintToClipboard")}
                       </button>
+                      {showOfficialExportAction ? (
+                        <button
+                          className={cm(styles, "save-blueprint-secondary-button")}
+                          data-ui-button-id="blueprint-preview-export-official-button"
+                          disabled={isPreparingOfficialExport}
+                          onClick={handleOpenOfficialExport}
+                          title={t("workbench.button.exportOfficialBlueprint")}
+                          type="button"
+                        >
+                          {t("workbench.button.exportOfficialBlueprint")}
+                        </button>
+                      ) : null}
                       {/*
                       AI-REMOVED 2026-10-14:
                       Reason: 自动规划产线（EDA）转为正式功能，不再保留实验性启用开关。

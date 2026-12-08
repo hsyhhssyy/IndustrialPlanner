@@ -18,6 +18,8 @@
     "eda:batch": "node src/scripts/run-eda.mjs",
     "perf": "tsx --tsconfig tsconfig.app.json scripts/perf/perf.ts",
     "test:blueprint": "vitest run --project blueprint",
+    "test:blueprint:case": "node scripts/blueprint-test/run.mjs",
+    "test:blueprint:soak": "node scripts/blueprint-test/run.mjs",
     "test:e2e": "playwright test",
     "test:release": "node scripts/release-test/run.mjs",
     "test:watch": "vitest",

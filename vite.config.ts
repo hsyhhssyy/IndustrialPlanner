@@ -13,6 +13,9 @@ let PWA_DIST_DIRECTORY = fileURLToPath(new URL("./dist/", import.meta.url));
 const APP_VERSION_CACHE_KEY = encodeURIComponent(process.env.VITE_APP_VERSION?.trim() || "dev");
 const PUBLIC_BASE_PATH = process.env.VITE_PUBLIC_BASE_PATH?.trim() || "./";
 const PRIVATE_REGISTRY_DIRECTORY = "private-registry";
+const BLUEPRINT_TEST_ENVIRONMENT = process.env.BLUEPRINT_TEST_NODE === "1"
+  ? { environment: "node" }
+  : {};
 const GAME_BLUEPRINT_MODULE = "game-blueprint.js";
 const GAME_BLUEPRINT_ENTRY = fileURLToPath(new URL("./game-blueprint.ts", import.meta.url));
 const OLD_DAM_FIXTURE_ROUTE = "/fixtures/old-dam/";
@@ -75,6 +78,13 @@ function rewriteOAuthCallbackPath(requestUrl: string | undefined): string | unde
   );
 }
 
+function rewriteLaunchPath(requestUrl: string | undefined): string | undefined {
+  return requestUrl?.replace(
+    /^\/launch(?=\?|$)/u,
+    "/launch/",
+  );
+}
+
 export default defineConfig({
   base: PUBLIC_BASE_PATH,
   define: {
@@ -86,10 +96,12 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
+        blueprintExport: fileURLToPath(new URL("./blueprint-export.html", import.meta.url)),
         yituliuOAuthCallback: fileURLToPath(new URL("./oauth/callback/index.html", import.meta.url)),
         oauthCallback: fileURLToPath(
           new URL("./auth/callback/index.html", import.meta.url),
         ),
+        launch: fileURLToPath(new URL("./launch/index.html", import.meta.url)),
       },
     },
   },
@@ -237,13 +249,13 @@ export default defineConfig({
       name: "oauth-callback-path-rewrite",
       configureServer(server) {
         server.middlewares.use((request, _response, next) => {
-          request.url = rewriteOAuthCallbackPath(request.url);
+          request.url = rewriteLaunchPath(rewriteOAuthCallbackPath(request.url));
           next();
         });
       },
       configurePreviewServer(server) {
         server.middlewares.use((request, _response, next) => {
-          request.url = rewriteOAuthCallbackPath(request.url);
+          request.url = rewriteLaunchPath(rewriteOAuthCallbackPath(request.url));
           next();
         });
       },
@@ -337,6 +349,22 @@ export default defineConfig({
         },
       },
     },
+    {
+      name: "launch-manifest-path",
+      enforce: "post",
+      transformIndexHtml: {
+        order: "post",
+        handler(html) {
+          if (!html.includes('id="launch-bridge-root"')) {
+            return html;
+          }
+          return html.replace(
+            'href="./manifest.webmanifest"',
+            'href="../manifest.webmanifest"',
+          );
+        },
+      },
+    },
   ],
   server: {
     allowedHosts: [".hsyhhssyy.net"],
@@ -403,6 +431,7 @@ export default defineConfig({
             "src/tests/blueprint-planner/batch/**",
             "src/tests/blueprint-planner/training-worker.test.ts",
             "src/tests/scripts/unpack-table-source.test.ts",
+            "src/tests/scripts/browser-test-runtime.test.ts",
           ],
         },
       },
@@ -438,6 +467,7 @@ export default defineConfig({
           include: [
             "src/tests/blueprint-planner/training-worker.test.ts",
             "src/tests/scripts/unpack-table-source.test.ts",
+            "src/tests/scripts/browser-test-runtime.test.ts",
           ],
           fileParallelism: false,
           maxWorkers: 1,
@@ -483,6 +513,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "blueprint",
+          ...BLUEPRINT_TEST_ENVIRONMENT,
           include: ["src/tests/simulation/blueprint/**"],
           // 蓝图仿真测试内存密集，串行执行防止 OOM
           fileParallelism: false,
@@ -495,6 +526,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "blueprint-slow",
+          ...BLUEPRINT_TEST_ENVIRONMENT,
           include: ["src/tests/simulation/blueprint-slow/**"],
           fileParallelism: false,
           maxConcurrency: 1,

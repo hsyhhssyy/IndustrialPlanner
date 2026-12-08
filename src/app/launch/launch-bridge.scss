@@ -1,0 +1,432 @@
+// AI-REMOVED 2026-12-07:
+// Reason: 替换为与主应用一致的 Ayu Light / Ayu Dark 主题色板，并优化横屏手机（764×345）、平板与桌面响应式布局。
+// Trigger: Launch 页面主题与移动端/矮屏适配需求。
+// Evidence: 主应用 src/app/theme/ayu-light.ts 与 ayu-dark.ts 定义；旧绿底单色样式不支持浅深色切换且未适配矮屏纵向滚动。
+// Replacement: 下方基于 [data-app-theme] CSS 变量的 Ayu 双主题样式与矮屏/窄屏媒体查询
+// Risk: Low
+// Human Review: Required
+//
+// Original code:
+// :root {
+//   color: #eaf7f1;
+//   background: #0f1d19;
+//   font-family:
+//     Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+//     sans-serif;
+// }
+//
+// * {
+//   box-sizing: border-box;
+// }
+//
+// body {
+//   min-width: 280px;
+//   min-height: 100vh;
+//   margin: 0;
+// }
+//
+// #launch-bridge-root {
+//   display: grid;
+//   min-height: 100vh;
+//   place-items: center;
+//   padding: 24px;
+// }
+//
+// .launch-bridge-card {
+//   display: grid;
+//   width: min(100%, 440px);
+//   gap: 14px;
+//   justify-items: center;
+//   padding: 32px 28px;
+//   border: 1px solid rgba(137, 207, 178, 0.28);
+//   border-radius: 18px;
+//   background: rgba(25, 47, 40, 0.92);
+//   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.32);
+//   text-align: center;
+// }
+//
+// .launch-bridge-mark {
+//   display: grid;
+//   width: 52px;
+//   height: 52px;
+//   place-items: center;
+//   border-radius: 50%;
+//   background: rgba(83, 190, 143, 0.16);
+//   color: #85deb8;
+//   font-size: 1.65rem;
+//   font-weight: 700;
+// }
+//
+// .launch-bridge-card.is-error .launch-bridge-mark {
+//   background: rgba(239, 92, 92, 0.14);
+//   color: #ff9f9f;
+// }
+//
+// .launch-bridge-card.is-warning .launch-bridge-mark {
+//   background: rgba(245, 184, 72, 0.16);
+//   color: #f8cc74;
+// }
+//
+// .launch-bridge-card h1,
+// .launch-bridge-card p {
+//   margin: 0;
+// }
+//
+// .launch-bridge-card h1 {
+//   font-size: 1.25rem;
+// }
+//
+// .launch-bridge-status {
+//   color: #e2f2eb;
+//   line-height: 1.6;
+//   font-size: 1rem;
+// }
+//
+// .launch-bridge-detail {
+//   color: #b9cec5;
+//   line-height: 1.55;
+//   font-size: 0.9rem;
+// }
+//
+// .launch-bridge-actions {
+//   display: flex;
+//   flex-wrap: wrap;
+//   justify-content: center;
+//   gap: 10px;
+//   margin-top: 4px;
+// }
+//
+// .launch-bridge-button {
+//   min-width: 132px;
+//   padding: 10px 18px;
+//   border: 1px solid #65c89f;
+//   border-radius: 9px;
+//   background: #3ca77b;
+//   color: #fff;
+//   font: inherit;
+//   font-weight: 650;
+//   cursor: pointer;
+// }
+//
+// .launch-bridge-button:hover:not(:disabled) {
+//   background: #49b88a;
+// }
+//
+// .launch-bridge-button:disabled {
+//   opacity: 0.65;
+//   cursor: default;
+// }
+//
+// .launch-bridge-button.is-secondary {
+//   border-color: rgba(137, 207, 178, 0.36);
+//   background: rgba(255, 255, 255, 0.06);
+//   color: #dff1e9;
+// }
+//
+// .launch-bridge-button.is-secondary:hover:not(:disabled) {
+//   background: rgba(255, 255, 255, 0.12);
+// }
+
+:root,
+:root[data-app-theme="ayu-light"] {
+  --launch-bg: #f5f7fa;
+  --launch-card-bg: #ffffff;
+  --launch-surface-2: #f0f3f7;
+  --launch-surface-3: #e7ecf2;
+  --launch-line: #d4dce7;
+  --launch-line-strong: #aebbd0;
+  --launch-text-0: #334155;
+  --launch-text-1: #64748b;
+  --launch-accent: #399ee6;
+  --launch-accent-strong: #1f7fb3;
+  --launch-accent-soft: rgb(57 158 230 / 0.12);
+  --launch-accent-border: rgb(57 158 230 / 0.3);
+  --launch-button-fg: #ffffff;
+  --launch-success: #1c925f;
+  --launch-success-soft: rgb(28 146 95 / 0.12);
+  --launch-warn: #d9822b;
+  --launch-warn-soft: rgb(217 130 43 / 0.12);
+  --launch-warn-border: rgb(217 130 43 / 0.32);
+  --launch-danger: #c23a3a;
+  --launch-danger-soft: rgb(194 58 58 / 0.12);
+  --launch-shadow: 0 18px 48px rgb(15 23 42 / 0.1);
+  color-scheme: light;
+  color: var(--launch-text-0);
+  background: var(--launch-bg);
+  font-family:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+}
+
+:root[data-app-theme="ayu-dark"] {
+  --launch-bg: #0f1419;
+  --launch-card-bg: #151a1f;
+  --launch-surface-2: #1b2129;
+  --launch-surface-3: #202734;
+  --launch-line: #2e3947;
+  --launch-line-strong: #405062;
+  --launch-text-0: #d9e1ee;
+  --launch-text-1: #95a3b8;
+  --launch-accent: #39bae6;
+  --launch-accent-strong: #59c2ff;
+  --launch-accent-soft: rgb(57 186 230 / 0.14);
+  --launch-accent-border: rgb(57 186 230 / 0.34);
+  --launch-button-fg: #0f1419;
+  --launch-success: #2ec486;
+  --launch-success-soft: rgb(46 196 134 / 0.16);
+  --launch-warn: #e6b450;
+  --launch-warn-soft: rgb(230 180 80 / 0.14);
+  --launch-warn-border: rgb(230 180 80 / 0.34);
+  --launch-danger: #ff6666;
+  --launch-danger-soft: rgb(255 102 102 / 0.14);
+  --launch-shadow: 0 20px 60px rgb(0 0 0 / 0.44);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+  margin: 0;
+  background: var(--launch-bg);
+  color: var(--launch-text-0);
+  overflow-x: hidden;
+}
+
+body {
+  min-width: 280px;
+}
+
+#launch-bridge-root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  padding: clamp(12px, 3vw, 24px);
+}
+
+.launch-bridge-card {
+  margin: auto 0;
+  display: grid;
+  width: min(100%, 460px);
+  gap: 12px;
+  justify-items: center;
+  padding: 28px 24px;
+  border: 1px solid var(--launch-line);
+  border-radius: 16px;
+  background: var(--launch-card-bg);
+  box-shadow: var(--launch-shadow);
+  text-align: center;
+}
+
+.launch-bridge-mark {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--launch-accent-soft);
+  color: var(--launch-accent);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.launch-bridge-card.is-success .launch-bridge-mark {
+  background: var(--launch-success-soft);
+  color: var(--launch-success);
+}
+
+.launch-bridge-card.is-error .launch-bridge-mark {
+  background: var(--launch-danger-soft);
+  color: var(--launch-danger);
+}
+
+.launch-bridge-card h1,
+.launch-bridge-card p {
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.launch-bridge-eyebrow {
+  color: var(--launch-text-1);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.launch-bridge-card h1 {
+  color: var(--launch-text-0);
+  font-size: 1.25rem;
+  line-height: 1.35;
+}
+
+.launch-bridge-status {
+  color: var(--launch-text-0);
+  line-height: 1.55;
+  font-size: 0.975rem;
+  font-weight: 500;
+}
+
+.launch-bridge-card.is-success .launch-bridge-status {
+  color: var(--launch-text-0);
+}
+
+.launch-bridge-card.is-error .launch-bridge-status {
+  color: var(--launch-danger);
+}
+
+.launch-bridge-detail {
+  color: var(--launch-text-1);
+  line-height: 1.5;
+  font-size: 0.875rem;
+}
+
+.launch-bridge-target-hint {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--launch-accent-border);
+  border-radius: 10px;
+  background: var(--launch-accent-soft);
+  color: var(--launch-text-0);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.launch-bridge-close-hint {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--launch-warn-border);
+  border-radius: 10px;
+  background: var(--launch-warn-soft);
+  color: var(--launch-warn);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.launch-bridge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.launch-bridge-button {
+  min-width: 128px;
+  min-height: 40px;
+  padding: 9px 18px;
+  border: 1px solid var(--launch-accent);
+  border-radius: 9px;
+  background: var(--launch-accent);
+  color: var(--launch-button-fg);
+  font: inherit;
+  font-size: 0.925rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.launch-bridge-button:hover:not(:disabled) {
+  border-color: var(--launch-accent-strong);
+  background: var(--launch-accent-strong);
+}
+
+.launch-bridge-button:focus-visible {
+  outline: 2px solid var(--launch-accent);
+  outline-offset: 2px;
+}
+
+.launch-bridge-button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.launch-bridge-button.is-secondary {
+  border-color: var(--launch-line-strong);
+  background: var(--launch-surface-2);
+  color: var(--launch-text-0);
+}
+
+.launch-bridge-button.is-secondary:hover:not(:disabled) {
+  background: var(--launch-surface-3);
+}
+
+@media (max-width: 800px) {
+  .launch-bridge-card {
+    width: min(100%, 440px);
+    padding: 22px 18px;
+    gap: 10px;
+  }
+
+  .launch-bridge-button {
+    flex: 1 1 132px;
+    max-width: 240px;
+  }
+}
+
+@media (max-height: 420px) {
+  #launch-bridge-root {
+    padding: 10px 16px;
+  }
+
+  .launch-bridge-card {
+    width: min(100%, 520px);
+    padding: 16px 18px;
+    gap: 8px;
+    border-radius: 13px;
+  }
+
+  .launch-bridge-mark {
+    width: 36px;
+    height: 36px;
+    font-size: 1.15rem;
+  }
+
+  .launch-bridge-card h1 {
+    font-size: 1.05rem;
+  }
+
+  .launch-bridge-status {
+    font-size: 0.9rem;
+    line-height: 1.4;
+  }
+
+  .launch-bridge-detail,
+  .launch-bridge-target-hint,
+  .launch-bridge-close-hint {
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .launch-bridge-target-hint,
+  .launch-bridge-close-hint {
+    padding: 7px 10px;
+  }
+
+  .launch-bridge-actions {
+    margin-top: 2px;
+    gap: 8px;
+  }
+
+  .launch-bridge-button {
+    min-height: 36px;
+    padding: 6px 14px;
+    font-size: 0.875rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launch-bridge-button {
+    transition: none;
+  }
+}

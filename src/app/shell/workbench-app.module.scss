@@ -83,3 +83,76 @@
 .workbench-floating-top-bar-button:hover {
   background: var(--floating-control-bg-hover);
 }
+
+.external-blueprint-import-notice-layer {
+  position: absolute;
+  top: calc(max(var(--top-bar-height, 48px), 48px) + 10px);
+  left: calc(var(--left-toolbar-width, 68px) + var(--left-dock-width, 0px));
+  right: var(--right-dock-width, 0px);
+  z-index: 11;
+  display: flex;
+  justify-content: center;
+  padding: 0 12px;
+  pointer-events: none;
+}
+
+.external-blueprint-import-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: min(460px, 100%);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-1);
+  color: var(--text-0);
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: 0 10px 24px var(--shadow-floating-control);
+  pointer-events: auto;
+}
+
+.external-blueprint-import-notice-error {
+  border-color: var(--danger);
+}
+
+.external-blueprint-import-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.external-blueprint-import-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.external-blueprint-import-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.external-blueprint-import-copy span {
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+.external-blueprint-import-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-0);
+  font: inherit;
+  cursor: pointer;
+}
+
+.external-blueprint-import-action:hover {
+  background: var(--floating-control-bg-hover);
+}

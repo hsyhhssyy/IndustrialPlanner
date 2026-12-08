@@ -52,6 +52,7 @@ import { cleanupDiscardableV2LocalStorageBeforeV3Boot } from "../migration";
 // import { WorkbenchOverlapEntityMenuController } from "../shell/state/overlap-entity-menu-state";
 import { RegionalSettingsController } from "../regional-settings";
 import { DefaultPortPriorityController } from "../port-priority";
+import { isBigHandEnabledForPage } from "./big-hand";
 // AI-REMOVED 2026-09-26:
 // Reason: 音效运行时提取为独立 Audio 模块，App 仅保留 UI 与真实手势入口。
 // Trigger: 用户授权模块重构并逐项确认 AudioAction、AudioContract 和 WorkspaceContract.audio。
@@ -95,6 +96,7 @@ import { DefaultPortPriorityController } from "../port-priority";
 export interface AppHost extends AppContract {
   readonly mainCanvas: CanvasInteractionController;
   readonly sceneFactories: SceneSessionFactories;
+  readonly bigHandEnabled: boolean;
   // AI-REMOVED 2026-09-26:
   // Reason: 音效运行时提取为独立 Audio 模块，App 仅保留 UI 与真实手势入口。
   // Trigger: 用户授权模块重构并逐项确认 AudioAction、AudioContract 和 WorkspaceContract.audio。
@@ -149,6 +151,7 @@ export function createAppHost(
   options: { mode?: "workbench" | "embed"; mainView: EditorViewContract; sceneFactories: SceneSessionFactories },
 ): AppHost {
   const embedded = options.mode === "embed";
+  const bigHandEnabled = !embedded && isBigHandEnabledForPage();
   // AI-REMOVED 2026-12-05:
   // Reason: 区域多基地仿真提升为正式能力。
   // Trigger: 用户要求在支持的地图恒开启并取消选项。
@@ -177,6 +180,9 @@ export function createAppHost(
   const host = {
     workspace,
     internalState,
+    get bigHandEnabled() {
+      return bigHandEnabled;
+    },
     mainCanvas: new CanvasInteractionController({ view: options.mainView, registry: workspace.registry, readEditor: () => workspace.editor, readWorkbench: () => host, workbenchActions: !embedded,
       canHandleSuspendedCommands: owner => owner === "inspector" && !embedded
         && document.visibilityState !== "hidden" && resolveShortcutInputLayer(host) === "inspector-dialog" }),

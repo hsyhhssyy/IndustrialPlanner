@@ -163,7 +163,7 @@ describe("蓝图嵌入输入", () => {
     const url = new URL("https://planner.example/?embed=blueprint");
     url.searchParams.set("blueprintUrl", original);
     expect(parseBlueprintEmbedOptions(url.href)).toEqual({
-      blueprintUrl: new URL(original).href, view: "3d-top", animations: false, autoplay: false, showBase: true, warmupSeconds: 0,
+      blueprintUrl: new URL(original).href, exportOfficial: false, view: "3d-top", animations: false, autoplay: false, showBase: true, warmupSeconds: 0,
     });
     expect(parseBlueprintEmbedOptions("https://planner.example/path/?embed=blueprint&blueprintUrl=assets%2Fa.json").blueprintUrl)
       .toBe("https://planner.example/path/assets/a.json");

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { runInAction } from "mobx"
 
 const { applicationState, createRenderSceneOrchestrator } = vi.hoisted(() => ({
   applicationState: {
@@ -46,6 +47,8 @@ import { createRenderHost } from "@/renderer/renderer-host"
 // Original code:
 // import type { WorkspaceContract } from "@/domain/document/workspace-contract"
 import { createRenderTestScene } from "@/tests/helpers/render-test-scene"
+import { createWorldDocument } from "@/domain/document/world-document"
+import { createSimulationHost } from "@/simulation/simulation-host"
 const cleanups: Array<() => void> = []
 
 describe("createRenderHost", () => {
@@ -102,6 +105,48 @@ describe("createRenderHost", () => {
     expect(frames).toEqual([["second", { nowMs: 19, deltaMs: 0 }], ["first", { nowMs: 5, deltaMs: 0 }]])
     expect(host.queries.getViewStatus(first)?.needsContinuousFrame).toBe(false)
     expect(requestAnimationFrame).not.toHaveBeenCalled()
+  })
+
+  it("空场景使用蓝图外观时，仅在可推进的实时视图播放期间请求连续帧", async () => {
+    const scene = createRenderTestScene({ document: createWorldDocument() })
+    cleanups.push(scene.dispose)
+    runInAction(() => { scene.app.internalState.settings.gameUseBlueprintStyleDeviceImages = true })
+    scene.workspace.editor = scene.editor
+    const simulation = createSimulationHost(scene.workspace, { workerMode: "runtime" })
+    cleanups.push(simulation.dispose)
+    const host = createRenderHost()
+    cleanups.push(() => host.destroy())
+    const viewport = { left: 0, top: 0, width: 640, height: 480 }
+    scene.view.actions.setViewportClientRect(viewport)
+    const time = { kind: "advancing", clockId: "test", initialTimeMs: 0 } as const
+    const handle = await host.actions.mountView({ input: { ...scene.input, simulation }, time })
+
+    expect(scene.input.source.queries.listEntities()).toHaveLength(0)
+    expect(scene.input.presentation.getSnapshot().settings.gameUseBlueprintStyleDeviceImages).toBe(true)
+    expect(host.queries.getViewStatus(handle)?.needsContinuousFrame).toBe(false)
+
+    await simulation.actions.start()
+    expect(host.queries.getViewStatus(handle)?.needsContinuousFrame).toBe(true)
+
+    const resumeView = host.actions.suspendView(handle)
+    expect(host.queries.getViewStatus(handle)?.needsContinuousFrame).toBe(false)
+    resumeView()
+    expect(host.queries.getViewStatus(handle)?.needsContinuousFrame).toBe(true)
+
+    host.actions.setViewTimePolicy(handle, { kind: "fixed", sampleTimeMs: 0 })
+    expect(host.queries.getViewStatus(handle)?.needsContinuousFrame).toBe(false)
+    host.actions.setViewTimePolicy(handle, time)
+    scene.view.actions.setViewportClientRect({ ...viewport, width: 0 })
+    expect(host.queries.getViewStatus(handle)?.needsContinuousFrame).toBe(false)
+    scene.view.actions.setViewportClientRect(viewport)
+    expect(host.queries.getViewStatus(handle)?.needsContinuousFrame).toBe(true)
+
+    simulation.actions.pause()
+    expect(host.queries.getViewStatus(handle)?.needsContinuousFrame).toBe(false)
+    simulation.actions.resume()
+    expect(host.queries.getViewStatus(handle)?.needsContinuousFrame).toBe(true)
+    simulation.actions.stop()
+    expect(host.queries.getViewStatus(handle)?.needsContinuousFrame).toBe(false)
   })
 
   it("一个视图销毁失败仍释放其他视图及它们的资源", async () => {

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import { resolve } from "node:path";
+import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { expect } from "vitest";
 
 import { normalizeVersionResourcePreset } from "@/app/shell/module-balancing/version-resource-library";
@@ -11,7 +12,7 @@ import type { WarehouseItemStatsReadModel } from "@/domain/simulation/types/simu
 import { createRegistryContract } from "@/registry";
 import { getRegionalWarehouseItemCapacity } from "@/shared/regional-warehouse-capacity";
 import type { RegionalResourceSupplySetting } from "@/simulation/contracts/types";
-import { createSimulationHost, type SimulationEngineKind } from "@/simulation/simulation-host";
+import { createSimulationHost, type SimulationEngineKind, type SimulationHost } from "@/simulation/simulation-host";
 import { readSimulationSnapshot } from "@/simulation/testkit";
 import { createHeadlessWorkspace, resolveConfiguredSimulationEngineKind } from "./blueprint-runner";
 import { resolveFirstTickNumberAtSimulationMilliseconds } from "./blueprint-test-helpers";
@@ -44,6 +45,24 @@ export interface RegionalMeasurementWindow {
   readonly sampleIntervalMinutes?: number;
 }
 
+interface RegionalBlueprintSoak {
+  readonly clock: "simulation" | "wall";
+  readonly minutes: number;
+}
+
+export function readRegionalBlueprintSoak(): RegionalBlueprintSoak | undefined {
+  const input = process.env.REGIONAL_BLUEPRINT_SOAK;
+  if (input === undefined) return undefined;
+  const [clock, rawMinutes, trailing] = input.split(":");
+  const minutes = Number(rawMinutes);
+  if (trailing !== undefined || (clock !== "simulation" && clock !== "wall")
+    || !Number.isFinite(minutes) || minutes <= 0 || minutes > Number.MAX_SAFE_INTEGER / 60_000
+    || (clock === "simulation" && !Number.isSafeInteger(minutes))) {
+    throw new Error("REGIONAL_BLUEPRINT_SOAK must be simulation:<integer minutes> or wall:<minutes>.");
+  }
+  return { clock, minutes };
+}
+
 export interface RunStagedRegionalBlueprintSimulationOptions {
   readonly name: string;
   readonly regionTag: string;
@@ -55,6 +74,8 @@ export interface RunStagedRegionalBlueprintSimulationOptions {
   readonly stockActions?: readonly RegionalStockAction[];
   readonly measurement: RegionalMeasurementWindow;
   readonly timeoutMs: number;
+  readonly soak?: RegionalBlueprintSoak;
+  readonly afterMinute?: (host: SimulationHost, minute: number, tickNumber: number) => void | Promise<void>;
   readonly registry?: RegistryContract;
   readonly engineKind?: SimulationEngineKind;
 }
@@ -180,6 +201,12 @@ export async function runStagedRegionalBlueprintSimulation(
   const engineKind = options.engineKind ?? resolveConfiguredSimulationEngineKind();
   const { startMinute, durationMinutes, sampleIntervalMinutes = 1 } = validateMeasurementWindow(options.measurement);
   const endMinute = startMinute + durationMinutes;
+  const soak = options.soak;
+  const finalSimulationMinute = soak?.clock === "simulation" ? soak.minutes : endMinute;
+  if (finalSimulationMinute < endMinute) {
+    throw new Error(`Soak must reach at least the original ${endMinute}-minute measurement endpoint.`);
+  }
+  const runForMs = soak?.clock === "wall" ? soak.minutes * 60_000 : 0;
   const actionsByMinute = groupStockActionsByMinute(
     options.stockActions ?? [],
     endMinute,
@@ -239,7 +266,10 @@ export async function runStagedRegionalBlueprintSimulation(
     ? getRegionalWarehouseItemCapacity(options.regionTag)
     : null;
 
-  const applyStockActionsAtMinute = async (minute: number): Promise<void> => {
+  const applyStockActionsAtMinute = async (
+    minute: number,
+    actionDeadline = deadline,
+  ): Promise<void> => {
     const actions = actionsByMinute.get(minute);
     if (actions === undefined || actions.length === 0) {
       return;
@@ -254,7 +284,7 @@ export async function runStagedRegionalBlueprintSimulation(
       for (const itemId of action.itemIds) {
         await waitForDeadline(
           host.actions.setWarehouseItemStock(itemId, target),
-          deadline,
+          actionDeadline,
           timeoutMessage,
         );
         const itemStats = host.queries.getWarehouseStats()?.items[itemId];
@@ -273,6 +303,32 @@ export async function runStagedRegionalBlueprintSimulation(
     }
   };
 
+  let runStartedAt = startedAt;
+  let lastProgressAt = startedAt;
+  let simulatedMinute = 0;
+  let lastTickNumber: number | null = null;
+  const logSoak = (event: "started" | "progress" | "completed" | "failed", error?: unknown): void => {
+    lastProgressAt = performance.now();
+    const { rss, heapUsed, external } = process.memoryUsage();
+    console.log(`[blueprint-soak] ${JSON.stringify({
+      event,
+      at: new Date().toISOString(),
+      scenario: options.name,
+      engineKind,
+      goal: soak,
+      baseIds: documents.map((document) => document.baseId),
+      simulatedMinute,
+      tickNumber: lastTickNumber,
+      elapsedWallMs: Math.round(lastProgressAt - runStartedAt),
+      rss,
+      heapUsed,
+      external,
+      ...(event === "failed"
+        ? { error: error instanceof Error ? error.message : String(error) }
+        : { warehouse: host.queries.getWarehouseStats() }),
+    })}`);
+  };
+
   try {
     await waitForDeadline(host.actions.start(), deadline, timeoutMessage);
     const status = host.queries.getDocumentRuntimeStatus();
@@ -283,6 +339,9 @@ export async function runStagedRegionalBlueprintSimulation(
     const samples: RegionalWarehouseMinuteSample[] = [];
 
     await applyStockActionsAtMinute(0);
+    runStartedAt = performance.now();
+    lastTickNumber = status.tickNumber;
+    if (soak !== undefined) logSoak("started");
 
     const recordSampleIfNeeded = (minute: number): void => {
       if (minute < startMinute || (minute - startMinute) % sampleIntervalMinutes !== 0) {
@@ -313,25 +372,44 @@ export async function runStagedRegionalBlueprintSimulation(
       recordSampleIfNeeded(0);
     }
 
-    for (let minute = 1; minute <= endMinute; minute += 1) {
+    while (simulatedMinute < finalSimulationMinute || performance.now() - runStartedAt < runForMs) {
+      const minute = simulatedMinute + 1;
+      const withinOriginalRun = minute <= endMinute;
       const requestedTickNumber = resolveFirstTickNumberAtSimulationMilliseconds(
         standardTickRate,
         minute * 60_000,
       );
+      const tickDeadline = soak === undefined ? deadline : performance.now() + options.timeoutMs;
       const tickResult = await waitForDeadline(
         host.internalActions.syncToTick(requestedTickNumber),
-        deadline,
-        timeoutMessage,
+        tickDeadline,
+        soak === undefined ? timeoutMessage : `Soak did not reach minute ${minute} within ${options.timeoutMs}ms.`,
       );
-      const snapshot = readSimulationSnapshot(host);
-      if (tickResult.status !== "ready" || snapshot?.tickNumber !== requestedTickNumber) {
+      const tickNumber = withinOriginalRun
+        ? readSimulationSnapshot(host)?.tickNumber
+        : host.queries.getDocumentRuntimeStatus()?.tickNumber;
+      if (tickResult.status !== "ready" || tickNumber !== requestedTickNumber) {
         throw new Error(
           `Staged regional simulation ${options.name} did not reach tick ${requestedTickNumber} at minute ${minute}.`,
         );
       }
-      await applyStockActionsAtMinute(minute);
-      recordSampleIfNeeded(minute);
+      if (withinOriginalRun) {
+        await applyStockActionsAtMinute(minute, tickDeadline);
+      }
+      if (options.afterMinute !== undefined) {
+        await options.afterMinute(host, minute, tickNumber);
+      }
+      if (withinOriginalRun) {
+        recordSampleIfNeeded(minute);
+      }
+      simulatedMinute = minute;
+      lastTickNumber = tickNumber;
+      if (soak !== undefined) {
+        if (performance.now() - lastProgressAt >= 60_000) logSoak("progress");
+        await yieldToEventLoop();
+      }
     }
+    if (soak !== undefined) logSoak("completed");
 
     return {
       scenarioName: options.name,
@@ -343,6 +421,9 @@ export async function runStagedRegionalBlueprintSimulation(
       samples,
       elapsedMs: performance.now() - startedAt,
     };
+  } catch (error) {
+    if (soak !== undefined) logSoak("failed", error);
+    throw error;
   } finally {
     host.dispose();
   }

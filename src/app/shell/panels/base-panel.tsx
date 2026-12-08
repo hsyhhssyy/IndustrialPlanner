@@ -54,11 +54,20 @@ import { EntityCollectionType } from "@/domain/editor/types/editor-types";
 //
 // Original code:
 // import { SIMULATION_MODE } from "@/domain/shared/simulation-mode";
-import {
-  isCustomPortPriorityGroupsEnabled,
-  DEFAULT_PORT_PRIORITY_PROBLEM_TITLE,
-  DEFAULT_PORT_PRIORITY_PROBLEM_DESCRIPTION,
-} from "@/shared/port-priority-groups";
+// AI-REMOVED 2026-12-07:
+// Reason: 端口优先级与基地上限判定统一交由 base-configuration-problems.ts 中的 collectMergedBaseProblems 负责并执行兼容性去重。
+// Trigger: ST3-RQ-019 基地问题面板接入官方蓝图兼容性告警与去重。
+// Evidence: collectMergedBaseProblems 内部直接复用 isCustomPortPriorityGroupsEnabled、DEFAULT_PORT_PRIORITY_PROBLEM_* 与 resolveBaseMaxPipeLogistics（由 BasePanel 传上限）。
+// Replacement: ./base-configuration-problems.ts collectMergedBaseProblems
+// Risk: Low
+// Human Review: Required
+//
+// Original code:
+// import {
+//   isCustomPortPriorityGroupsEnabled,
+//   DEFAULT_PORT_PRIORITY_PROBLEM_TITLE,
+//   DEFAULT_PORT_PRIORITY_PROBLEM_DESCRIPTION,
+// } from "@/shared/port-priority-groups";
 import { resolveBaseMaxPipeLogistics } from "@/shared/base-tags";
 import {
   collectUnknownWorldEntityDefinitionIssues,
@@ -74,10 +83,24 @@ import {
 // Original code:
 // import { regionalSimulationUiState } from "@/app/state/regional-simulation-ui-state";
 import { createPublicAssetUrl } from "@/shared/browser/public-asset-url";
+// AI-REMOVED 2026-12-07:
+// Reason: BasePanel 改由 collectMergedBaseProblems 统一计算配置与官方蓝图兼容性问题。
+// Trigger: ST3-RQ-019 基地问题面板接入兼容性告警与去重。
+// Evidence: collectBaseConfigurationProblems 仍由 collectMergedBaseProblems 内部调用并保留既有测试契约。
+// Replacement: collectMergedBaseProblems, type BasePanelDiagnosticProblem
+// Risk: Low
+// Human Review: Required
+//
+// Original code:
+// import {
+//   collectBaseConfigurationProblems,
+//   collectRuntimeInfiniteStorageEntityIds,
+// } from "@/app/shell/panels/base-configuration-problems";
 import {
-  collectBaseConfigurationProblems,
+  collectMergedBaseProblems,
   collectRuntimeInfiniteStorageEntityIds,
-} from "@/app/shell/panels/base-configuration-problems";
+  type BasePanelDiagnosticProblem,
+} from "./base-configuration-problems";
 import styles from "@/app/shell/app-shell.module.scss";
 import { cm } from "@/app/shell/shared/css-module-class";
 import panelStyles from "@/app/shell/panels/panels.module.scss";
@@ -202,17 +225,26 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
   // 基地问题收集
   // -------------------------------------------------------------------------
 
-  interface BaseProblem {
-    readonly message: string;
-    readonly severity: "error" | "warning" | "info";
-    readonly tooltip: string;
-    /** 关联的设备 ID，用于点击聚焦 */
-    readonly entityId?: string;
-    readonly unknownEntity?: {
-      readonly baseId: string;
-      readonly entityId: string;
-    };
-  }
+  // AI-REMOVED 2026-12-07:
+  // Reason: 问题模型统一导出为 BasePanelDiagnosticProblem，避免重复定义。
+  // Trigger: ST3-RQ-019 基地问题面板接入兼容性告警与去重。
+  // Evidence: base-configuration-problems.ts 导出 BasePanelDiagnosticProblem。
+  // Replacement: BasePanelDiagnosticProblem
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // interface BaseProblem {
+  //   readonly message: string;
+  //   readonly severity: "error" | "warning" | "info";
+  //   readonly tooltip: string;
+  //   /** 关联的设备 ID，用于点击聚焦 */
+  //   readonly entityId?: string;
+  //   readonly unknownEntity?: {
+  //     readonly baseId: string;
+  //     readonly entityId: string;
+  //   };
+  // }
 
   /** 根据 definitionId 解析设备中文名 */
   const resolveDeviceName = useCallback(
@@ -361,17 +393,14 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
       .filter((id) => currentDocument?.entities[id] !== undefined) ?? [],
   );
   const defaultPortPriorities = appHost.portPriorityDefaults.getAll();
-  const baseProblems = useMemo<BaseProblem[]>(() => {
-    const problems: BaseProblem[] = [];
-    if (currentDocument === null || editor === null) return problems;
+  const baseProblems = useMemo<BasePanelDiagnosticProblem[]>(() => {
+    if (currentDocument === null || editor === null) return [];
 
-    const entities = Object.values(currentDocument.entities);
     const invalidIds: string[] = JSON.parse(invalidDocumentEntityIds);
-
-    for (const problem of [
+    const unknownProblems: BasePanelDiagnosticProblem[] = [
       ...currentUnknownEntityProblems,
       ...siblingUnknownEntityProblems,
-    ]) {
+    ].map((problem) => {
       const prefix = problem.baseId === currentDocument.baseId
         ? ""
         : `${problem.baseName}：`;
@@ -382,7 +411,7 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
       const handlingText = problem.baseId === currentDocument.baseId
         ? "可在此处确认删除这条失效数据。"
         : `请先切换至「${problem.baseName}」处理。`;
-      problems.push({
+      return {
         message,
         severity: "error",
         tooltip: `设备定义「${problem.issue.definitionId}」不存在；位置 (${problem.issue.position.x}, ${problem.issue.position.y})；${relatedLinkText}。${handlingText}`,
@@ -390,61 +419,115 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
           baseId: problem.baseId,
           entityId: problem.issue.entityId,
         },
-      });
-    }
+      };
+    });
 
-    // ① 无效放置
-    for (const entityId of invalidIds) {
-      const entity = entities.find((e) => e.id === entityId);
-      if (entity === undefined) continue;
-      const deviceName = resolveDeviceName(entity.definitionId);
-      const msg = `设备「${deviceName}」放置无效`;
-      problems.push({ message: msg, severity: "error", tooltip: msg, entityId: entity.id });
-    }
-
-    // ② 管道物流数超限
-    // AI-CORRECTION 2026-07-27: 此处统计管道物流设备，不包括管道节。
     const maxPipe = currentBase !== null
       ? resolveBaseMaxPipeLogistics(currentBase.tags)
       : null;
-    if (maxPipe !== null && deviceStats.pipeLogisticsDevices > maxPipe) {
-      const msg = `管道物流设备数 (${deviceStats.pipeLogisticsDevices}) 超过基地上限 (${maxPipe})`;
-      problems.push({ message: msg, severity: "error", tooltip: msg });
-    }
 
-    // ③ 端口优先级组
-    for (const entity of entities) {
-      if (defaultPortPriorities.has(entity.id)) {
-        problems.push({
-          message: DEFAULT_PORT_PRIORITY_PROBLEM_TITLE,
-          severity: "info",
-          tooltip: DEFAULT_PORT_PRIORITY_PROBLEM_DESCRIPTION,
-          entityId: entity.id,
-        });
-      }
-      if (isCustomPortPriorityGroupsEnabled(entity.config)) {
-        const deviceName = resolveDeviceName(entity.definitionId);
-        const msg = `设备「${deviceName}」配置了端口优先级组`;
-        problems.push({ message: msg, severity: "warning", tooltip: msg });
-      }
-    }
-
-    // ④ 作弊设备、无效无限资源与普通槽位无限配置
-    problems.push(...collectBaseConfigurationProblems({
-      entities,
-      entityDefinitions: appHost.workspace.registry.entityDefinitions,
-      itemDefinitions: appHost.workspace.registry.itemDefinitions,
-      slotLinks: currentDocument.slotLinks,
+    return collectMergedBaseProblems({
+      document: currentDocument,
+      registry: appHost.workspace.registry,
       multiBaseEnabled,
       runtimeInfiniteStorageEntityIds,
-      registryQueries: appHost.workspace.registry.queries,
-    }));
-
-    return problems;
+      unknownEntityProblems: unknownProblems,
+      invalidPlacementEntityIds: invalidIds,
+      defaultPortPriorities,
+      pipeLogisticsDeviceCount: deviceStats.pipeLogisticsDevices,
+      maxPipeLogisticsDevices: maxPipe,
+      resolveDeviceName,
+    });
+    // AI-REMOVED 2026-12-07:
+    // Reason: 原内联组装未接入官方蓝图兼容性分析，且端口优先级缺失 entityId。
+    // Trigger: ST3-RQ-019 基地问题面板接入兼容性告警与去重。
+    // Evidence: collectMergedBaseProblems 统一合并已知配置问题、端口优先级（带 entityId）与兼容性问题并去重。
+    // Replacement: 上方 collectMergedBaseProblems 调用
+    // Risk: Low
+    // Human Review: Required
+    //
+    // Original code:
+    // const problems: BaseProblem[] = [];
+    // if (currentDocument === null || editor === null) return problems;
+    //
+    // const entities = Object.values(currentDocument.entities);
+    // const invalidIds: string[] = JSON.parse(invalidDocumentEntityIds);
+    //
+    // for (const problem of [
+    //   ...currentUnknownEntityProblems,
+    //   ...siblingUnknownEntityProblems,
+    // ]) {
+    //   const prefix = problem.baseId === currentDocument.baseId
+    //     ? ""
+    //     : `${problem.baseName}：`;
+    //   const message = `${prefix}存在无法识别的设备「${problem.issue.entityId}」，仿真时将忽略`;
+    //   const relatedLinkText = problem.issue.relatedSlotLinkCount === 0
+    //     ? "没有关联链接"
+    //     : `关联的 ${problem.issue.relatedSlotLinkCount} 条链接也会在仿真时忽略`;
+    //   const handlingText = problem.baseId === currentDocument.baseId
+    //     ? "可在此处确认删除这条失效数据。"
+    //     : `请先切换至「${problem.baseName}」处理。`;
+    //   problems.push({
+    //     message,
+    //     severity: "error",
+    //     tooltip: `设备定义「${problem.issue.definitionId}」不存在；位置 (${problem.issue.position.x}, ${problem.issue.position.y})；${relatedLinkText}。${handlingText}`,
+    //     unknownEntity: {
+    //       baseId: problem.baseId,
+    //       entityId: problem.issue.entityId,
+    //     },
+    //   });
+    // }
+    //
+    // // ① 无效放置
+    // for (const entityId of invalidIds) {
+    //   const entity = entities.find((e) => e.id === entityId);
+    //   if (entity === undefined) continue;
+    //   const deviceName = resolveDeviceName(entity.definitionId);
+    //   const msg = `设备「${deviceName}」放置无效`;
+    //   problems.push({ message: msg, severity: "error", tooltip: msg, entityId: entity.id });
+    // }
+    //
+    // // ② 管道物流数超限
+    // // AI-CORRECTION 2026-07-27: 此处统计管道物流设备，不包括管道节。
+    // const maxPipe = currentBase !== null
+    //   ? resolveBaseMaxPipeLogistics(currentBase.tags)
+    //   : null;
+    // if (maxPipe !== null && deviceStats.pipeLogisticsDevices > maxPipe) {
+    //   const msg = `管道物流设备数 (${deviceStats.pipeLogisticsDevices}) 超过基地上限 (${maxPipe})`;
+    //   problems.push({ message: msg, severity: "error", tooltip: msg });
+    // }
+    //
+    // // ③ 端口优先级组
+    // for (const entity of entities) {
+    //   if (defaultPortPriorities.has(entity.id)) {
+    //     problems.push({
+    //       message: DEFAULT_PORT_PRIORITY_PROBLEM_TITLE,
+    //       severity: "info",
+    //       tooltip: DEFAULT_PORT_PRIORITY_PROBLEM_DESCRIPTION,
+    //       entityId: entity.id,
+    //     });
+    //   }
+    //   if (isCustomPortPriorityGroupsEnabled(entity.config)) {
+    //     const deviceName = resolveDeviceName(entity.definitionId);
+    //     const msg = `设备「${deviceName}」配置了端口优先级组`;
+    //     problems.push({ message: msg, severity: "warning", tooltip: msg });
+    //   }
+    // }
+    //
+    // // ④ 作弊设备、无效无限资源与普通槽位无限配置
+    // problems.push(...collectBaseConfigurationProblems({
+    //   entities,
+    //   entityDefinitions: appHost.workspace.registry.entityDefinitions,
+    //   itemDefinitions: appHost.workspace.registry.itemDefinitions,
+    //   slotLinks: currentDocument.slotLinks,
+    //   multiBaseEnabled,
+    //   runtimeInfiniteStorageEntityIds,
+    //   registryQueries: appHost.workspace.registry.queries,
+    // }));
+    //
+    // return problems;
   }, [
-    appHost.workspace.registry.entityDefinitions,
-    appHost.workspace.registry.itemDefinitions,
-    appHost.workspace.registry.queries,
+    appHost.workspace.registry,
     currentDocument,
     currentBase,
     currentUnknownEntityProblems,
@@ -465,6 +548,14 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
   >(null);
   const problemRowRefs = useRef<Map<number, HTMLElement>>(new Map());
   const problemPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (activeProblemTooltip !== null && baseProblems[activeProblemTooltip] === undefined) {
+      setActiveProblemTooltip(null);
+      setPopoverRect(null);
+      setPendingUnknownEntityDeleteId(null);
+    }
+  }, [activeProblemTooltip, baseProblems]);
 
   const deleteUnknownEntity = useCallback((entityId: string) => {
     if (editor === null) return;
@@ -874,6 +965,8 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
             baseProblems.map((problem, index) => (
               <div
                 className={cm(panelStyles, "base-problem-row")}
+                data-problem-code={problem.code}
+                data-problem-entity-id={problem.entityId}
                 data-problem-severity={problem.severity}
                 key={index}
                 ref={(el) => {
@@ -901,9 +994,20 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
                       setPopoverRect(null);
                     } else {
                       const rect = e.currentTarget.getBoundingClientRect();
+                      const margin = 8;
+                      const estimatedWidth = 300;
+                      const estimatedMaxHeight = 180;
+                      const left = Math.max(
+                        margin,
+                        Math.min(rect.right + 6, window.innerWidth - estimatedWidth - margin),
+                      );
+                      const top = Math.max(
+                        margin,
+                        Math.min(rect.top, window.innerHeight - estimatedMaxHeight - margin),
+                      );
                       setPopoverRect({
-                        top: rect.top,
-                        left: rect.right + 6,
+                        top,
+                        left,
                       });
                       setActiveProblemTooltip(index);
                     }

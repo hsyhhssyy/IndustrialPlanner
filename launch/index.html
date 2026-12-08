@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN" data-app-theme="ayu-light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <!--
+      AI-REMOVED 2026-12-07:
+      Reason: 支持 Ayu Light / Ayu Dark 双主题与双语首屏无闪烁同步，并更新初始阶段文案。
+      Trigger: Launch 页面主题与双语国际化、分阶段交互需求。
+      Evidence: 同步预设 dataset.appTheme 与 lang，避免脚本加载前出现主题闪烁。
+      Replacement: 下方 color-scheme="light dark"、主题预设内联脚本与「正在查找仿真器……」初始状态
+      Risk: Low
+      Human Review: Required
+
+      Original code:
+      <html lang="zh-CN">
+      <meta name="color-scheme" content="dark" />
+      <p id="launch-status" class="launch-bridge-status" role="status">正在连接应用窗口…</p>
+    -->
+    <title>终末地工业系统仿真器</title>
+    <script>
+      (() => {
+        try {
+          const raw = localStorage.getItem("v3-app-settings");
+          const parsed = raw ? JSON.parse(raw) : null;
+          const themeId = parsed && parsed.themeId === "ayu-dark" ? "ayu-dark" : "ayu-light";
+          const locale = parsed && (parsed.locale === "zh-CN" || parsed.locale === "en-US")
+            ? parsed.locale
+            : (typeof navigator.language === "string" && navigator.language.toLowerCase().startsWith("en")
+              ? "en-US"
+              : "zh-CN");
+          document.documentElement.dataset.appTheme = themeId;
+          document.documentElement.style.colorScheme = themeId === "ayu-dark" ? "dark" : "light";
+          document.documentElement.lang = locale;
+          if (locale === "en-US") {
+            document.title = "Endfield Industrial System Simulator";
+          }
+        } catch {
+          document.documentElement.dataset.appTheme = "ayu-light";
+          document.documentElement.style.colorScheme = "light";
+        }
+      })();
+    </script>
+    <style>
+      html, body { margin: 0; background: #f5f7fa; color: #334155; }
+      html[data-app-theme="ayu-dark"], html[data-app-theme="ayu-dark"] body { background: #0f1419; color: #d9e1ee; }
+    </style>
+  </head>
+  <body>
+    <main id="launch-bridge-root">
+      <section class="launch-bridge-card is-working" data-launch-state="INITIALIZING">
+        <span class="launch-bridge-mark" aria-hidden="true">…</span>
+        <h1>终末地工业系统仿真器</h1>
+        <p id="launch-status" class="launch-bridge-status" role="status">正在查找仿真器……</p>
+      </section>
+    </main>
+    <script type="module" src="/src/app/launch/launch-bridge-main.ts"></script>
+  </body>
+</html>

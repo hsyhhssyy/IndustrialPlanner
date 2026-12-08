@@ -1,7 +1,9 @@
 import type {
   SlotLinkDefinition,
+  WorldDocument,
   WorldEntity,
 } from "@/domain/document/world-document";
+import type { RegistryContract } from "@/domain/registry/registry-contract";
 import type { EntityDefinition } from "@/domain/registry/types/entity-definition";
 import {
   INSPECTOR_TYPE,
@@ -11,10 +13,25 @@ import {
 } from "@/domain/registry/types/entity-inspector";
 import type { ItemDefinition } from "@/domain/registry/types/item-definition";
 import type { RegistryQuery } from "@/domain/registry/registry-query";
+import type { GridPoint } from "@/domain/shared/grid";
 import type {
   SimulationDeviceRuntimeSlotItemReadModel,
 } from "@/domain/simulation/types/simulation-types";
+import {
+  analyzeGameBlueprintCompatibility,
+  type GameBlueprintCompatibilityIssue,
+} from "@/shared/game-blueprint-export";
+import {
+  DEFAULT_PORT_PRIORITY_PROBLEM_DESCRIPTION,
+  DEFAULT_PORT_PRIORITY_PROBLEM_TITLE,
+  isCustomPortPriorityGroupsEnabled,
+} from "@/shared/port-priority-groups";
+import {
+  allowsFreeProtocolCorePlacement,
+  isProtocolCoreDefinitionId,
+} from "@/shared/protocol-core";
 import { readAdmissionRule } from "@/shared/registry/admission-rule";
+import { isLocalSlotLinkEndpoint } from "@/shared/slot-link";
 
 const CHEAT_ITEM_PROBLEM = "使用了作弊物品";
 const MISSING_INFINITE_RESOURCE_PROBLEM = "设置了不存在的无限资源";
@@ -425,4 +442,374 @@ function createWarehouseSourceSlotKey(
   slotId: string,
 ): string {
   return `${entityId}\u0000${createStorageSlotKey({ storageGroupId, slotId })}`;
+}
+
+export interface BasePanelDiagnosticProblem {
+  readonly message: string;
+  readonly severity: "error" | "warning" | "info";
+  readonly tooltip: string;
+  /** 关联的设备 ID，用于点击聚焦 */
+  readonly entityId?: string;
+  readonly code?: string;
+  readonly position?: GridPoint;
+  readonly path?: string;
+  readonly linkId?: string;
+  readonly unknownEntity?: {
+    readonly baseId: string;
+    readonly entityId: string;
+  };
+}
+
+export interface CollectMergedBaseProblemsOptions {
+  readonly document: WorldDocument;
+  readonly registry: RegistryContract;
+  readonly multiBaseEnabled: boolean;
+  readonly runtimeInfiniteStorageEntityIds?: ReadonlySet<string>;
+  readonly unknownEntityProblems?: readonly BasePanelDiagnosticProblem[];
+  readonly invalidPlacementEntityIds?: readonly string[];
+  readonly defaultPortPriorities?: ReadonlyMap<string, unknown>;
+  readonly pipeLogisticsDeviceCount?: number;
+  readonly maxPipeLogisticsDevices?: number | null;
+  readonly resolveDeviceName?: (definitionId: string) => string;
+}
+
+type ProblemDedupeReason =
+  | "custom-port-priority"
+  | "cheat-entity"
+  | "slot-ignore-stock"
+  | "pipe-admission-rate"
+  | "unknown-entity-definition";
+
+interface MutableMergedProblem {
+  readonly message: string;
+  readonly severity: "error" | "warning" | "info";
+  tooltip: string;
+  readonly entityId?: string;
+  readonly code?: string;
+  readonly position?: GridPoint;
+  readonly path?: string;
+  readonly linkId?: string;
+  readonly unknownEntity?: {
+    readonly baseId: string;
+    readonly entityId: string;
+  };
+}
+
+/**
+ * 收集基地「问题」面板所需的全部诊断条目：
+ * 合并既有基地配置/放置/端口优先级告警与官方蓝图兼容性分析，并按「同一实体 + 同一原因」去重。
+ */
+export function collectMergedBaseProblems(
+  options: CollectMergedBaseProblemsOptions,
+): BasePanelDiagnosticProblem[] {
+  const {
+    document,
+    registry,
+    multiBaseEnabled,
+    runtimeInfiniteStorageEntityIds,
+    unknownEntityProblems = [],
+    invalidPlacementEntityIds = [],
+    defaultPortPriorities,
+    pipeLogisticsDeviceCount = 0,
+    maxPipeLogisticsDevices = null,
+  } = options;
+  const resolveDeviceName = options.resolveDeviceName
+    ?? ((definitionId: string) => definitionId);
+  const entities = Object.values(document.entities);
+  const problems: MutableMergedProblem[] = [];
+  const dedupeMap = new Map<string, MutableMergedProblem>();
+  const currentUnknownEntityIds = new Set<string>();
+
+  const registerDedupeTarget = (
+    entityId: string | undefined,
+    reason: ProblemDedupeReason,
+    problem: MutableMergedProblem,
+  ) => {
+    if (entityId === undefined) return;
+    const key = createEntityReasonKey(entityId, reason);
+    if (!dedupeMap.has(key)) {
+      dedupeMap.set(key, problem);
+    }
+  };
+
+  for (const problem of unknownEntityProblems) {
+    const entry: MutableMergedProblem = { ...problem };
+    problems.push(entry);
+    if (
+      problem.unknownEntity !== undefined
+      && problem.unknownEntity.baseId === document.baseId
+    ) {
+      currentUnknownEntityIds.add(problem.unknownEntity.entityId);
+      registerDedupeTarget(problem.unknownEntity.entityId, "unknown-entity-definition", entry);
+    }
+  }
+
+  for (const entityId of invalidPlacementEntityIds) {
+    const entity = document.entities[entityId];
+    if (entity === undefined) continue;
+    const deviceName = resolveDeviceName(entity.definitionId);
+    const msg = `设备「${deviceName}」放置无效`;
+    problems.push({
+      message: msg,
+      severity: "error",
+      tooltip: msg,
+      entityId: entity.id,
+    });
+  }
+
+  if (maxPipeLogisticsDevices !== null && pipeLogisticsDeviceCount > maxPipeLogisticsDevices) {
+    const msg = `管道物流设备数 (${pipeLogisticsDeviceCount}) 超过基地上限 (${maxPipeLogisticsDevices})`;
+    problems.push({
+      message: msg,
+      severity: "error",
+      tooltip: msg,
+    });
+  }
+
+  for (const entity of entities) {
+    if (defaultPortPriorities?.has(entity.id) === true) {
+      problems.push({
+        message: DEFAULT_PORT_PRIORITY_PROBLEM_TITLE,
+        severity: "info",
+        tooltip: DEFAULT_PORT_PRIORITY_PROBLEM_DESCRIPTION,
+        entityId: entity.id,
+      });
+    }
+    if (isCustomPortPriorityGroupsEnabled(entity.config)) {
+      const deviceName = resolveDeviceName(entity.definitionId);
+      const msg = `设备「${deviceName}」配置了端口优先级组`;
+      const entry: MutableMergedProblem = {
+        message: msg,
+        severity: "warning",
+        tooltip: msg,
+        entityId: entity.id,
+      };
+      problems.push(entry);
+      registerDedupeTarget(entity.id, "custom-port-priority", entry);
+    }
+  }
+
+  const configurationProblems = collectBaseConfigurationProblems({
+    entities,
+    entityDefinitions: registry.entityDefinitions,
+    itemDefinitions: registry.itemDefinitions,
+    slotLinks: document.slotLinks,
+    multiBaseEnabled,
+    runtimeInfiniteStorageEntityIds,
+    registryQueries: registry.queries,
+  });
+
+  for (const configProblem of configurationProblems) {
+    const entry: MutableMergedProblem = {
+      message: configProblem.message,
+      severity: configProblem.severity,
+      tooltip: configProblem.tooltip,
+      entityId: configProblem.entityId,
+    };
+    problems.push(entry);
+    const reason = resolveConfigurationProblemReason(configProblem.message);
+    if (reason !== null) {
+      registerDedupeTarget(configProblem.entityId, reason, entry);
+    }
+  }
+
+  const compatibilityIssues = collectBaseCompatibilityIssues(document, registry);
+  for (const issue of compatibilityIssues) {
+    if (issue.code === "NO_EXPORTABLE_ENTITIES") {
+      continue;
+    }
+    if (
+      issue.code === "UNKNOWN_ENTITY_DEFINITION"
+      && issue.entityId !== undefined
+      && currentUnknownEntityIds.has(issue.entityId)
+    ) {
+      continue;
+    }
+
+    const dedupeReason = resolveCompatibilityIssueDedupeReason(issue, document.entities);
+    if (dedupeReason !== null && issue.entityId !== undefined) {
+      const existing = dedupeMap.get(createEntityReasonKey(issue.entityId, dedupeReason));
+      if (existing !== undefined) {
+        const compatibilityHint = dedupeReason === "custom-port-priority"
+          ? "游戏蓝图不支持自定义端口优先级，导出后将恢复默认优先级。"
+          : issue.message;
+        existing.tooltip = appendCompatibilityTooltip(existing.tooltip, compatibilityHint);
+        continue;
+      }
+    }
+
+    const tooltip = formatCompatibilityIssueTooltip({
+      issue,
+      entities: document.entities,
+      resolveDeviceName,
+    });
+    problems.push({
+      message: issue.message,
+      severity: issue.severity,
+      tooltip,
+      ...(issue.entityId !== undefined ? { entityId: issue.entityId } : {}),
+      code: issue.code,
+      ...(issue.position !== undefined ? { position: issue.position } : {}),
+      ...(issue.path !== undefined ? { path: issue.path } : {}),
+      ...(issue.linkId !== undefined ? { linkId: issue.linkId } : {}),
+    });
+  }
+
+  return problems;
+}
+
+function collectBaseCompatibilityIssues(
+  document: WorldDocument,
+  registry: RegistryContract,
+): readonly GameBlueprintCompatibilityIssue[] {
+  const baseDefinition = registry.baseDefinitions.find((base) => base.id === document.baseId);
+  const baseExists = baseDefinition !== undefined;
+  const protectProtocolCore = baseExists
+    && !allowsFreeProtocolCorePlacement(document.baseId, registry.baseDefinitions);
+  const builtinEntityIds = new Set(baseDefinition?.builtinEntities?.map((item) => item.id) ?? []);
+
+  const excludedEntityIds = new Set<string>();
+  for (const entity of Object.values(document.entities)) {
+    if (builtinEntityIds.has(entity.id)) {
+      excludedEntityIds.add(entity.id);
+      continue;
+    }
+    if (protectProtocolCore && isProtocolCoreDefinitionId(entity.definitionId)) {
+      excludedEntityIds.add(entity.id);
+    }
+  }
+
+  const entities = excludedEntityIds.size === 0
+    ? document.entities
+    : Object.fromEntries(
+      Object.entries(document.entities).filter(([entityId]) => !excludedEntityIds.has(entityId)),
+    );
+  const entityOrder = excludedEntityIds.size === 0
+    ? document.entityOrder
+    : document.entityOrder.filter((entityId) => !excludedEntityIds.has(entityId));
+  const slotLinks = excludedEntityIds.size === 0
+    ? document.slotLinks
+    : document.slotLinks.filter((link) =>
+      !(isLocalSlotLinkEndpoint(link.source, document.baseId) && excludedEntityIds.has(link.source.entityId))
+      && !(isLocalSlotLinkEndpoint(link.target, document.baseId) && excludedEntityIds.has(link.target.entityId)),
+    );
+
+  if (
+    Object.keys(entities).length === 0
+    && entityOrder.length === 0
+    && slotLinks.length === 0
+    && document.regions.length === 0
+  ) {
+    return [];
+  }
+
+  const createdAt = document.meta.createdAt.trim().length > 0
+    ? document.meta.createdAt
+    : new Date(0).toISOString();
+  const updatedAt = document.meta.updatedAt.trim().length > 0
+    ? document.meta.updatedAt
+    : createdAt;
+  const name = document.meta.name.trim().length > 0
+    ? document.meta.name
+    : document.baseId;
+  const blueprintId = document.meta.id.trim().length > 0
+    ? document.meta.id
+    : (document.documentKey.trim().length > 0 ? document.documentKey : document.baseId);
+
+  return analyzeGameBlueprintCompatibility({
+    schemaVersion: document.schemaVersion,
+    blueprintId,
+    version: "",
+    name,
+    description: "",
+    baseId: document.baseId,
+    initialGridPoint: { x: 0, y: 0 },
+    entities,
+    entityOrder,
+    slotLinks,
+    regions: document.regions,
+    createdAt,
+    updatedAt,
+  }, registry);
+}
+
+function resolveConfigurationProblemReason(message: string): ProblemDedupeReason | null {
+  if (message === CHEAT_ITEM_PROBLEM) {
+    return "cheat-entity";
+  }
+  if (message === MISSING_INFINITE_RESOURCE_PROBLEM || message === IMPOSSIBLE_INFINITE_RESOURCE_PROBLEM) {
+    return "slot-ignore-stock";
+  }
+  if (message.startsWith("管道准入口限速 ") && message.includes("超过")) {
+    return "pipe-admission-rate";
+  }
+  return null;
+}
+
+function resolveCompatibilityIssueDedupeReason(
+  issue: GameBlueprintCompatibilityIssue,
+  _entities: Readonly<Record<string, WorldEntity>>,
+): ProblemDedupeReason | null {
+  if (issue.code === "CUSTOM_PORT_PRIORITY_UNSUPPORTED") {
+    return "custom-port-priority";
+  }
+  // AI-REMOVED 2026-12-07:
+  // Reason: 共享导出器 src/shared/game-blueprint-export.ts 已原生识别 customPortPriorityGroups/portPriorityGroups 并统一输出 CUSTOM_PORT_PRIORITY_UNSUPPORTED，无需侧边栏折叠补丁。
+  // Trigger: 独立代码审查指出共享导出器与基地面板结果不一致。
+  // Evidence: src/shared/game-blueprint-export.ts 已直接消费 CUSTOM_PORT_PRIORITY_GROUPS_CONFIG_KEY 与 PORT_PRIORITY_GROUP_OVERRIDES_CONFIG_KEY。
+  // Replacement: 上方 CUSTOM_PORT_PRIORITY_UNSUPPORTED 分支统一去重。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // if (
+  //   issue.code === "UNVERIFIED_ENTITY_CONFIG"
+  //   && (issue.path === "customPortPriorityGroups" || issue.path === "portPriorityGroups")
+  //   && issue.entityId !== undefined
+  //   && isCustomPortPriorityGroupsEnabled(entities[issue.entityId]?.config ?? {})
+  // ) {
+  //   return "custom-port-priority";
+  // }
+  if (issue.code === "CHEAT_ENTITY_UNSUPPORTED") {
+    return "cheat-entity";
+  }
+  if (issue.code === "SLOT_IGNORE_STOCK_UNSUPPORTED") {
+    return "slot-ignore-stock";
+  }
+  if (issue.code === "PIPE_ADMISSION_RATE_EXCEEDS_GAME_LIMIT") {
+    return "pipe-admission-rate";
+  }
+  return null;
+}
+
+function appendCompatibilityTooltip(baseTooltip: string, compatibilityMessage: string): string {
+  if (baseTooltip === compatibilityMessage || baseTooltip.includes(compatibilityMessage)) {
+    return baseTooltip;
+  }
+  return `${baseTooltip}\n${compatibilityMessage}`;
+}
+
+function formatCompatibilityIssueTooltip(options: {
+  readonly issue: GameBlueprintCompatibilityIssue;
+  readonly entities: Readonly<Record<string, WorldEntity>>;
+  readonly resolveDeviceName: (definitionId: string) => string;
+}): string {
+  const { issue, entities, resolveDeviceName } = options;
+  if (issue.entityId === undefined) {
+    return issue.message;
+  }
+
+  const entity = entities[issue.entityId];
+  const deviceLabel = entity === undefined
+    ? issue.entityId
+    : resolveDeviceName(entity.definitionId);
+  const coordText = issue.position === undefined
+    ? ""
+    : ` (${issue.position.x}, ${issue.position.y})`;
+
+  return `设备「${deviceLabel}」${coordText}：${issue.message}`;
+}
+
+function createEntityReasonKey(entityId: string, reason: ProblemDedupeReason): string {
+  return `${entityId}\u0000${reason}`;
 }

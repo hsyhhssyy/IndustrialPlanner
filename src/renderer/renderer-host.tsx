@@ -137,6 +137,7 @@ export function createRenderHost(): RenderHost {
     if (entry.phase !== "ready" || entry.time.kind === "fixed") return false;
     const { camera, source, presentation } = entry.input;
     if (camera.state.clientRect.width <= 0 || camera.state.clientRect.height <= 0) return false;
+    if (entry.input.simulation?.state.runningState === "start") return true;
     if (camera.queries.hasPendingMotion()) return true;
     if (entry.surface?.needsContinuousFrame()) return true;
     if (getRenderDiagnosticChannel(camera).getSnapshot().progress !== null) return true;

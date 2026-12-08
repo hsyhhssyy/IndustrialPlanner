@@ -117,6 +117,43 @@ npm run test         # 运行常规 Vitest 测试
 npm run test:blueprint  # 运行蓝图仿真测试
 ```
 
+### Node 单项蓝图测试
+
+按文件执行单项蓝图测试，支持 `blueprint` 和 `blueprint-slow`。同一文件有多条用例时，用 `--line` 指定对应的 `it` 行号。启动入口先收集用例，确认唯一匹配后才执行。
+
+~~~bash
+npm run test:blueprint:case -- --file src/tests/simulation/blueprint/regional-multi-base-throughput.test.ts
+~~~
+
+在 Windows 上可以用任务计划程序启动同一条用例。
+
+~~~powershell
+$run = .\scripts\blueprint-test\start-windows.ps1 -TestFile 'src/tests/simulation/blueprint/regional-multi-base-throughput.test.ts'
+$run
+~~~
+
+Windows 后台入口接受 `-TestLine` 选择用例行号。任务在 SSH 断开后继续运行。
+
+全天长跑复用 `blueprint-slow` 的 Bio-Hazard 武陵 1.7 用例。六个武陵基地共用一个仿真会话，其中四个放置原用例的蓝图。可用 `--case wuling-1.7-ultimate-multi-base` 选择另一套武陵蓝图。
+
+~~~powershell
+npm run test:blueprint:soak -- --simulation-minutes 1440
+npm run test:blueprint:soak -- --wall-minutes 1440
+~~~
+
+两种模式都连续全速推进。前者在第 1,440 个模拟分钟结束，后者从开局补仓完成后计算真实耗时，满 24 小时后推进到当前批次末尾再结束。默认用例保留补仓动作和第 70 至 130 分钟产耗断言。长跑约每分钟记录已完成的模拟分钟、tick、内存和仓库统计。
+
+在远程 Windows 的本地磁盘检出项目并完成 `npm ci` 后，可用任务计划程序启动。将 `-SimulationMinutes 1440` 改为 `-WallMinutes 1440` 可按真实耗时运行。
+
+~~~powershell
+$run = .\scripts\blueprint-test\start-windows.ps1 -SimulationMinutes 1440
+$run
+~~~
+
+用 `-Case bio-wuling-rebuilding-depot-soak -SimulationMinutes 1560` 可复现武陵重建仓库存测试。该用例载入五张 Bio 套图，在第 120 模拟分钟将辉铜能量块设为 2,000，之后每模拟小时记录三项库存。新的区域长跑用例可复用 `runStagedRegionalBlueprintSimulation`，通过 `afterMinute` 在指定模拟分钟执行调试操作或采样。
+
+任务启动后在 `$run.RunDirectory` 查看 `vitest.log`，完成时保存 `vitest.json` 和 `exit-code.txt`。使用 `schtasks.exe /Query /TN $run.TaskName` 查看任务状态，或用 `schtasks.exe /End /TN $run.TaskName` 停止并保留已有日志。运行期间请保持 Windows 唤醒。
+
 源码入口：
 
 - `src/app`：应用外壳、面板、对话框、PWA、输入手势和工作台状态。

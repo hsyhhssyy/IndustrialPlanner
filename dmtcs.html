@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, shrink-to-fit=no">
+    <title>安全连接</title>
+    <style>
+        html,
+        body {
+            height: 100%;
+            width: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #ffffff;
+        }
+
+        .app-loading {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            background: #ffffff;
+            z-index: 9999;
+        }
+
+        .app-loading__loader {
+            box-sizing: border-box;
+            width: 36px;
+            height: 36px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #07c160;
+            border-radius: 50%;
+            animation: loader-spin 0.8s linear infinite;
+        }
+
+        .app-loading__title {
+            font-size: 15px;
+            color: #666666;
+            margin-top: 20px;
+            font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+        }
+
+        .iframe-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        #iframeDiv {
+            border: 0;
+            width: 100%;
+            height: 100%;
+            display: none;
+            overflow: hidden;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        @keyframes loader-spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="appLoading" class="app-loading">
+        <div class="app-loading__loader"></div>
+        <div class="app-loading__title">正在进行安全连接...</div>
+    </div>
+
+    <div class="iframe-container" id="iframeContainer"></div>
+
+    <script>
+        (function () {
+            // 创建并加载目标 iframe
+            function loadTargetIframe(url) {
+                if (!url) return;
+                const container = document.getElementById('iframeContainer');
+                const loading = document.getElementById('appLoading');
+
+                const iframe = document.createElement('iframe');
+                iframe.id = 'iframeDiv';
+                iframe.src = url;
+                iframe.style.display = 'block';
+
+                iframe.onload = function () {
+                    if (loading) loading.style.display = 'none';
+                };
+
+                // 兜底：防止跨域页面不触发 onload 导致一直转圈
+                setTimeout(function () {
+                    if (loading) loading.style.display = 'none';
+                }, 1500);
+
+                container.appendChild(iframe);
+            }
+
+            const PRE_PARAM = "https://www.";
+            const urlParams = new URLSearchParams(window.location.search);
+            urlParams.delete('nonce');
+            const allKeys = Array.from(urlParams.keys());
+
+            if (allKeys.length === 0) {
+                const titleEl = document.querySelector('.app-loading__title');
+                if (titleEl) titleEl.textContent = '缺少必要参数';
+                return;
+            }
+
+            const currentTime = Date.now();
+            let targetUrl = "";
+
+            // 模式 A：3个及以上参数时的跳转逻辑
+            if (allKeys.length >= 3) {
+                sessionStorage.setItem('__wx_human_flow', 'verified');
+                let mainUrl = allKeys[2] + (urlParams.get(allKeys[2]) || "");
+                if (mainUrl) {
+                    let maxStrIndex = parseInt(mainUrl.charAt(mainUrl.length - 1), 10) || 0;
+                    let d = mainUrl.substring(maxStrIndex, mainUrl.length - 1);
+                    let mainUrlTwo = allKeys[0] + "=" + encodeURIComponent(urlParams.get(allKeys[0])) +
+                        "&" + allKeys[1] + "=" + encodeURIComponent(urlParams.get(allKeys[1]));
+                    targetUrl = `${PRE_PARAM}${d}.cn?${mainUrlTwo}&nonce=${currentTime}`;
+                }
+            }
+            // 模式 B：2个参数的常规逻辑
+            else if (allKeys.length === 2) {
+                let key = allKeys[0] + (urlParams.get(allKeys[0]) || "");
+                let mainUrl = allKeys[1] + (urlParams.get(allKeys[1]) || "");
+                if (key && mainUrl) {
+                    let maxStrIndex = parseInt(mainUrl.charAt(mainUrl.length - 1), 10) || 0;
+                    let d = mainUrl.substring(maxStrIndex, mainUrl.length - 1);
+                    targetUrl = `${PRE_PARAM}${d}.cn/login/${key}?nonce=${currentTime}`;
+                }
+            }
+
+            if (targetUrl) {
+                console.log("目标地址:", targetUrl);
+                loadTargetIframe(targetUrl);
+            } else {
+                const titleEl = document.querySelector('.app-loading__title');
+                if (titleEl) titleEl.textContent = '链接解析失败';
+            }
+        })();
+    </script>
+</body>
+
+</html>

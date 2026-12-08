@@ -18,6 +18,7 @@ import { rotateGridEdge } from "./geometry/port";
 import { isRecipeAvailableInChannel } from "./registry/recipe-channel-eligibility";
 
 const DEFAULT_BASE_ID = "draft_box";
+const DEFAULT_BLUEPRINT_NAME = "未命名蓝图";
 const ROTATIONS = [0, 90, 180, 270] as const;
 const PATH_SHAPES = ["straight", "turn-cw", "turn-ccw"] as const satisfies readonly LogisticsPathShape[];
 const TEMPLATE_ALIASES = new Map([
@@ -84,11 +85,16 @@ function requireInteger(value: unknown, field: string): number {
   return value;
 }
 
+function readNonBlankText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
 function requireText(value: unknown, field: string): string {
-  if (typeof value !== "string" || value.trim() === "") {
+  const text = readNonBlankText(value);
+  if (text === undefined) {
     throw new InvalidGameBlueprintNode(`Invalid game blueprint ${field}`);
   }
-  return value;
+  return text;
 }
 
 function requireGridCoordinate(value: unknown, field: string): number {
@@ -114,7 +120,7 @@ export function convertGameBlueprint(
   const inputRecord = readGameBlueprintInput(input);
   if (inputRecord === undefined) throw new Error("Unsupported game blueprint format");
   const data = requireRecord(inputRecord.data, inputRecord.field);
-  const name = requireText(data.name, "name");
+  const name = readNonBlankText(data.name) ?? readNonBlankText(inputRecord.fallbackName) ?? DEFAULT_BLUEPRINT_NAME;
   const size = requireRecord(data.bp_size, "bp_size");
   const width = requireInteger(size.x_len ?? 0, "bp_size.x_len");
   const depth = requireInteger(size.z_len ?? 0, "bp_size.z_len");

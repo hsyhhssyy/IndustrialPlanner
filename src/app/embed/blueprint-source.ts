@@ -2,7 +2,7 @@ import { BLUEPRINT_SCHEMA_VERSION, type BlueprintDocument } from "@/domain/docum
 import type { ScenePresentation } from "@/domain/document/scene-view-input";
 import { createWorldDocument, type CacheLinkEndpointDefinition, type WorldDocument, type WorldEntity } from "@/domain/document/world-document";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
-import { BASE_BUILTIN_ENTITY_ID_PREFIX, buildBaseBuiltinEntityId, isBaseBuiltinEntityId, resolveBaseBuiltinEntities } from "@/domain/registry/types/base-definition";
+import { BASE_BUILTIN_ENTITY_ID_PREFIX, buildBaseBuiltinEntityId, isBaseBuiltinEntityId } from "@/domain/registry/types/base-definition";
 import type { GridPoint, GridRect } from "@/domain/shared/grid";
 import { convertGameBlueprint, isGameBlueprint } from "@/shared/game-blueprint";
 import { normalizeBlueprintDocument } from "@/shared/blueprints/blueprint-document-codec";
@@ -12,6 +12,15 @@ import { resolveEntityGridGeometry, type ResolvedEntityGridGeometry } from "@/sh
 import { getGridBoundingBox } from "@/shared/geometry/grid";
 import { translateRegionRects } from "@/shared/geometry/region-rects";
 import { toJS } from "mobx";
+import {
+  checkRemoteBlueprintJsonSafety,
+  decodeRemoteNativeBlueprint,
+  fetchRemoteBlueprintJson,
+  REMOTE_BLUEPRINT_MAX_BYTES,
+  REMOTE_BLUEPRINT_TIMEOUT_MS,
+  resolveRemoteBlueprintUrl,
+  validateRemoteBlueprintRegistryReferences,
+} from "../blueprint";
 
 interface EmbedLayoutEntry {
   url: string;
@@ -19,11 +28,12 @@ interface EmbedLayoutEntry {
 }
 
 type EmbedBlueprintSource =
-  | { blueprintUrl: string; layout?: never; allowMove?: never; showRegion?: never }
-  | { blueprintUrl?: never; layout: readonly EmbedLayoutEntry[]; allowMove: boolean; showRegion: boolean };
+  | { blueprintUrl: string; exportOfficial: boolean; layout?: never; allowMove?: never; showRegion?: never }
+  | { blueprintUrl?: never; exportOfficial?: never; layout: readonly EmbedLayoutEntry[]; allowMove: boolean; showRegion: boolean };
 
 type RemoteEmbedLayoutSource = {
   blueprintUrl?: never;
+  exportOfficial?: never;
   layout?: never;
   layoutUrl: string;
   allowMove: boolean;
@@ -75,16 +85,37 @@ const EMBED_LAYOUT_REGION_COLORS = [
 ];
 
 // 公共样本最大约 182 KiB；限制解压后的响应，避免外部输入无限占用内存。
-export const EMBED_BLUEPRINT_MAX_BYTES = 4 * 1024 * 1024;
+// AI-REMOVED 2026-12-07:
+// Reason: 远程蓝图拉取字节上限与超时常量抽取至 src/app/blueprint/remote-blueprint-loader.ts 供 Embed 与 Standalone 共用。
+// Trigger: 集成外部蓝图 URL 导入功能。
+// Evidence: ../blueprint 导出 REMOTE_BLUEPRINT_MAX_BYTES 与 REMOTE_BLUEPRINT_TIMEOUT_MS。
+// Replacement: REMOTE_BLUEPRINT_MAX_BYTES / REMOTE_BLUEPRINT_TIMEOUT_MS
+// Risk: Low
+// Human Review: Required
+//
+// Original code:
+// export const EMBED_BLUEPRINT_MAX_BYTES = 4 * 1024 * 1024;
+// export const EMBED_BLUEPRINT_TIMEOUT_MS = 30_000;
+export const EMBED_BLUEPRINT_MAX_BYTES = REMOTE_BLUEPRINT_MAX_BYTES;
+export const EMBED_BLUEPRINT_TIMEOUT_MS = REMOTE_BLUEPRINT_TIMEOUT_MS;
 
 export function embedError(code: string, message: string): Error & { code: string } {
   return Object.assign(new Error(message), { code });
 }
 
+export function parseBlueprintExportUrl(href: string): string {
+  const page = new URL(href);
+  const params = page.searchParams;
+  if (params.getAll("blueprintUrl").length > 1) {
+    throw embedError("INVALID_PARAMETER", "参数 blueprintUrl 不可重复。");
+  }
+  return resolveEmbedFileUrl(params.get("blueprintUrl"), page);
+}
+
 export function parseBlueprintEmbedOptions(href: string): BlueprintEmbedRequestOptions {
   const page = new URL(href);
   const params = page.searchParams;
-  for (const key of ["embed", "blueprintUrl", "layoutUrl", "baseId", "view", "animations", "autoplay", "showBase", "allowMove", "showRegion", "warmupSeconds"]) {
+  for (const key of ["embed", "blueprintUrl", "layoutUrl", "baseId", "view", "animations", "autoplay", "showBase", "allowMove", "showRegion", "exportOfficial", "warmupSeconds"]) {
     if (params.getAll(key).length > 1) throw embedError("INVALID_PARAMETER", `参数 ${key} 不可重复。`);
   }
   const embed = params.get("embed");
@@ -102,8 +133,9 @@ export function parseBlueprintEmbedOptions(href: string): BlueprintEmbedRequestO
   };
   const allowMove = flag("allowMove");
   const showRegion = flag("showRegion");
+  const exportOfficial = flag("exportOfficial");
   const source = embed === "blueprint"
-    ? { blueprintUrl: resolveEmbedFileUrl(params.get("blueprintUrl"), page) }
+    ? { blueprintUrl: resolveEmbedFileUrl(params.get("blueprintUrl"), page), exportOfficial }
     : embed === "layout" ? { layoutUrl: resolveEmbedFileUrl(layoutUrl, page, "蓝图清单"), allowMove, showRegion }
       : { layout: parseInlineEmbedLayout(embed, page), allowMove, showRegion };
   const baseId = params.get("baseId");
@@ -146,19 +178,33 @@ function parseEmbedLayout(layout: unknown, base: URL): EmbedLayoutEntry[] {
 }
 
 function resolveEmbedFileUrl(source: unknown, base: URL, file = "蓝图"): string {
-  if (typeof source !== "string" || !source.trim()) {
-    throw embedError("INVALID_PARAMETER", `请提供${file}文件地址。`);
-  }
-  let url: URL;
-  try { url = new URL(source, base); }
-  catch { throw embedError("INVALID_PARAMETER", `${file}文件地址无效。`); }
-  const loopback = (value: string) => ["localhost", "127.0.0.1", "[::1]"].includes(value);
-  const localDevelopment = base.protocol === "http:" && loopback(base.hostname)
-    && url.protocol === "http:" && loopback(url.hostname);
-  if ((url.protocol !== "https:" && !localDevelopment) || url.username || url.password || url.href.includes("#")) {
-    throw embedError("INVALID_PARAMETER", `${file}地址须为不含凭据或片段的 HTTPS 文件地址。`);
-  }
-  return url.href;
+  // AI-REMOVED 2026-12-07:
+  // Reason: 远程 URL 安全校验抽取至 src/app/blueprint/remote-blueprint-loader.ts。
+  // Trigger: 集成外部蓝图 URL 导入功能。
+  // Evidence: ../blueprint 导出 resolveRemoteBlueprintUrl。
+  // Replacement: resolveRemoteBlueprintUrl
+  // Risk: Low；通过 requireLoopbackBaseForHttp: true 保持 Embed 对本地开发 loopback 的原有校验语义。
+  // Human Review: Required
+  //
+  // Original code:
+  // if (typeof source !== "string" || !source.trim()) {
+  //   throw embedError("INVALID_PARAMETER", `请提供${file}文件地址。`);
+  // }
+  // let url: URL;
+  // try { url = new URL(source, base); }
+  // catch { throw embedError("INVALID_PARAMETER", `${file}文件地址无效。`); }
+  // const loopback = (value: string) => ["localhost", "127.0.0.1", "[::1]"].includes(value);
+  // const localDevelopment = base.protocol === "http:" && loopback(base.hostname)
+  //   && url.protocol === "http:" && loopback(url.hostname);
+  // if ((url.protocol !== "https:" && !localDevelopment) || url.username || url.password || url.href.includes("#")) {
+  //   throw embedError("INVALID_PARAMETER", `${file}地址须为不含凭据或片段的 HTTPS 文件地址。`);
+  // }
+  // return url.href;
+  return resolveRemoteBlueprintUrl(source, {
+    baseHref: base.href,
+    fileLabel: file,
+    requireLoopbackBaseForHttp: true,
+  });
 }
 
 export async function loadEmbedBlueprint(url: string, signal: AbortSignal): Promise<BlueprintDocument> {
@@ -184,7 +230,90 @@ export async function resolveBlueprintEmbedOptions(
   return { ...settings, layout: parseEmbedLayout(json, base) };
 }
 
-async function readEmbedBlueprintFiles(
+export async function fetchEmbedNativeBlueprintInput(
+  url: string,
+  signal: AbortSignal,
+  timeoutMs: number = EMBED_BLUEPRINT_TIMEOUT_MS,
+): Promise<unknown> {
+  // AI-REMOVED 2026-12-07:
+  // Reason: 超时取消与流式 JSON 读取逻辑抽取至 fetchRemoteBlueprintJson 统一维护。
+  // Trigger: 集成外部蓝图 URL 导入功能。
+  // Evidence: fetchRemoteBlueprintJson 内置 AbortSignal 透传与超时控制并抛出同款 TIMEOUT 错误码。
+  // Replacement: fetchRemoteBlueprintJson
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // signal.throwIfAborted();
+  // const requestAbort = new AbortController();
+  // let timedOut = false;
+  // const onCallerAbort = () => requestAbort.abort(signal.reason);
+  // signal.addEventListener("abort", onCallerAbort, { once: true });
+  // const timer = setTimeout(() => {
+  //   timedOut = true;
+  //   requestAbort.abort(embedError("TIMEOUT", "蓝图读取超时，请重试。"));
+  // }, timeoutMs);
+  // try {
+  //   const { json } = await fetchEmbedBlueprintJson(url, requestAbort.signal);
+  //   if (timedOut) throw embedError("TIMEOUT", "蓝图读取超时，请重试。");
+  //   signal.throwIfAborted();
+  //   return preflightNativeBlueprintExportInput(json);
+  // } catch (error) {
+  //   if (timedOut) throw embedError("TIMEOUT", "蓝图读取超时，请重试。");
+  //   signal.throwIfAborted();
+  //   throw error;
+  // } finally {
+  //   clearTimeout(timer);
+  //   signal.removeEventListener("abort", onCallerAbort);
+  // }
+  const { json } = await fetchRemoteBlueprintJson(url, signal, {
+    maxBytes: EMBED_BLUEPRINT_MAX_BYTES,
+    timeoutMs,
+  });
+  return preflightNativeBlueprintExportInput(json);
+}
+
+export function preflightNativeBlueprintExportInput(value: unknown): unknown {
+  checkEmbedJson(value);
+  if (isGameBlueprint(value)) {
+    throw embedError("INVALID_BLUEPRINT", "该文件为游戏蓝图，仅支持导出规划器原生蓝图。");
+  }
+  const invalid = () => embedError("INVALID_BLUEPRINT", "蓝图内容无效或超出支持范围。");
+  if (!record(value) || !Number.isInteger(value.schemaVersion) || Number(value.schemaVersion) < 1) {
+    throw invalid();
+  }
+  if (Number(value.schemaVersion) > BLUEPRINT_SCHEMA_VERSION) {
+    throw embedError("UNSUPPORTED_VERSION", "蓝图版本高于当前查看器支持的版本。");
+  }
+  if (!record(value.entities)) throw invalid();
+  if (Object.keys(value.entities).length > MAX_BLUEPRINT_ENTITIES) {
+    throw embedError("BLUEPRINT_TOO_LARGE", `蓝图最多可导出 ${MAX_BLUEPRINT_ENTITIES} 个实体。`);
+  }
+  for (const [id, entity] of Object.entries(value.entities)) {
+    if (!record(entity) || entity.id !== id || typeof entity.definitionId !== "string"
+      || !record(entity.config)
+      || !Array.isArray(entity.tags) || !entity.tags.every(tag => typeof tag === "string")) {
+      throw invalid();
+    }
+  }
+  if (!Array.isArray(value.slotLinks)) throw invalid();
+  for (const link of value.slotLinks) {
+    if (!record(link) || typeof link.id !== "string" || typeof link.linkType !== "string"
+      || !record(link.source) || typeof link.source.entityId !== "string"
+      || typeof link.source.storageSlotGroupId !== "string" || typeof link.source.slotId !== "string"
+      || !record(link.target) || typeof link.target.entityId !== "string"
+      || typeof link.target.storageSlotGroupId !== "string" || typeof link.target.slotId !== "string") {
+      throw invalid();
+    }
+  }
+  let blueprint: BlueprintDocument | null;
+  try { blueprint = normalizeBlueprintDocument(value); }
+  catch { throw invalid(); }
+  if (blueprint === null || !point(blueprint.initialGridPoint)) throw invalid();
+  return value;
+}
+
+export async function readEmbedBlueprintFiles(
   request: BlueprintEmbedRequestOptions,
   signal: AbortSignal,
   onProgress?: (progress: EmbedBlueprintLoadProgress) => void | Promise<void>,
@@ -198,6 +327,8 @@ async function readEmbedBlueprintFiles(
   const entries = options.layout ?? [{ url: options.blueprintUrl }];
   const decoded = new Map<string, { kind: "game"; value: unknown } | { kind: "native"; blueprint: BlueprintDocument }>();
   const total = new Set(entries.map(entry => entry.url)).size;
+  const preserveRawNativeInput = options.layout === undefined && options.exportOfficial === true;
+  let rawNativeBlueprintInput: unknown;
   signal.throwIfAborted();
   await onProgress?.({ stage: "files", completed: 0, total });
   for (const [index, entry] of entries.entries()) {
@@ -211,6 +342,9 @@ async function readEmbedBlueprintFiles(
         const blueprint = decodeEmbedBlueprint(value);
         nativeBaseIds.add(blueprint.baseId);
         decoded.set(entry.url, { kind: "native", blueprint });
+        if (preserveRawNativeInput && index === 0) {
+          rawNativeBlueprintInput = structuredClone(value);
+        }
       }
     } catch (error) {
       signal.throwIfAborted();
@@ -220,7 +354,13 @@ async function readEmbedBlueprintFiles(
     await onProgress?.({ stage: "files", completed: decoded.size, total });
   }
 
-  return { options, entries, decoded, nativeBaseIds };
+  return {
+    options,
+    entries,
+    decoded,
+    nativeBaseIds,
+    ...(rawNativeBlueprintInput === undefined ? {} : { rawNativeBlueprintInput }),
+  };
 }
 
 export async function loadEmbedBlueprintScene(
@@ -228,10 +368,10 @@ export async function loadEmbedBlueprintScene(
   registrySource: RegistryContract | Promise<RegistryContract>,
   signal: AbortSignal,
   onProgress?: (progress: EmbedBlueprintLoadProgress) => void | Promise<void>,
-): Promise<EmbedLayoutScene & { options: BlueprintEmbedOptions; layout?: EmbedLayout }> {
+): Promise<EmbedLayoutScene & { options: BlueprintEmbedOptions; layout?: EmbedLayout; rawNativeBlueprintInput?: unknown }> {
   let reportFiles = true;
   let registryReady = false;
-  const [registry, { options, entries, decoded, nativeBaseIds }] = await Promise.all([
+  const [registry, { options, entries, decoded, nativeBaseIds, rawNativeBlueprintInput }] = await Promise.all([
     Promise.resolve(registrySource).then(registry => {
       if (request.baseId !== undefined && !registry.baseDefinitions.some(base => base.id === request.baseId)) {
         throw embedError("INVALID_PARAMETER", `未知的基地 ID：${request.baseId}。`);
@@ -281,7 +421,14 @@ export async function loadEmbedBlueprintScene(
   });
   const [first] = blueprints;
   if (first === undefined) throw embedError("INVALID_PARAMETER", "蓝图清单必须为非空数组。");
-  if (!options.layout) return { blueprint: first, options, regionAnnotations: [] };
+  if (!options.layout) {
+    return {
+      blueprint: first,
+      options,
+      regionAnnotations: [],
+      ...(rawNativeBlueprintInput === undefined ? {} : { rawNativeBlueprintInput }),
+    };
+  }
 
   return { ...createEmbedLayoutScene(first, blueprints, options.layout, options.allowMove, registry, signal), options };
 }
@@ -537,99 +684,144 @@ async function fetchEmbedBlueprintJson(url: string, signal: AbortSignal, file = 
   json: unknown;
   responseUrl: string;
 }> {
-  signal.throwIfAborted();
-  let response: Response;
-  try {
-    response = await fetch(url, { signal, credentials: "omit", mode: "cors" });
-  } catch (error) {
-    signal.throwIfAborted();
-    throw embedError("LOAD_FAILED", error instanceof Error ? `无法读取${file}文件：${error.message}` : `无法读取${file}文件。`);
-  }
-  if (!response.ok) throw embedError("HTTP_ERROR", `${file}加载失败（HTTP ${response.status}）。`);
-  const reader = response.body?.getReader();
-  if (!reader) throw embedError("INVALID_BLUEPRINT", `${file}响应为空。`);
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let text = "";
-  try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > EMBED_BLUEPRINT_MAX_BYTES) throw embedError("BLUEPRINT_TOO_LARGE", `${file}文件不能超过 4 MiB。`);
-      text += decoder.decode(chunk.value, { stream: true });
-    }
-    text += decoder.decode();
-  } finally {
-    await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
-  }
-  signal.throwIfAborted();
-  try { return { json: JSON.parse(text) as unknown, responseUrl: response.url || url }; }
-  catch { throw embedError("INVALID_JSON", `${file}文件不是有效的 JSON。`); }
+  // AI-REMOVED 2026-12-07:
+  // Reason: 流式拉取与字节上限检查抽取至 src/app/blueprint/remote-blueprint-loader.ts。
+  // Trigger: 集成外部蓝图 URL 导入功能。
+  // Evidence: ../blueprint 导出 fetchRemoteBlueprintJson。
+  // Replacement: fetchRemoteBlueprintJson
+  // Risk: Low；传入 timeoutMs: null 由调用方 signal 控制超时，保持原有单文件/清单读取语义。
+  // Human Review: Required
+  //
+  // Original code:
+  // signal.throwIfAborted();
+  // let response: Response;
+  // try {
+  //   response = await fetch(url, { signal, credentials: "omit", mode: "cors" });
+  // } catch (error) {
+  //   signal.throwIfAborted();
+  //   throw embedError("LOAD_FAILED", error instanceof Error ? `无法读取${file}文件：${error.message}` : `无法读取${file}文件。`);
+  // }
+  // if (!response.ok) throw embedError("HTTP_ERROR", `${file}加载失败（HTTP ${response.status}）。`);
+  // const reader = response.body?.getReader();
+  // if (!reader) throw embedError("INVALID_BLUEPRINT", `${file}响应为空。`);
+  // const decoder = new TextDecoder();
+  // let bytes = 0;
+  // let text = "";
+  // try {
+  //   while (true) {
+  //     const chunk = await reader.read();
+  //     if (chunk.done) break;
+  //     bytes += chunk.value.byteLength;
+  //     if (bytes > EMBED_BLUEPRINT_MAX_BYTES) throw embedError("BLUEPRINT_TOO_LARGE", `${file}文件不能超过 4 MiB。`);
+  //     text += decoder.decode(chunk.value, { stream: true });
+  //   }
+  //   text += decoder.decode();
+  // } finally {
+  //   await reader.cancel().catch(() => undefined);
+  //   reader.releaseLock();
+  // }
+  // signal.throwIfAborted();
+  // try { return { json: JSON.parse(text) as unknown, responseUrl: response.url || url }; }
+  // catch { throw embedError("INVALID_JSON", `${file}文件不是有效的 JSON。`); }
+  const { json, responseUrl } = await fetchRemoteBlueprintJson(url, signal, {
+    maxBytes: EMBED_BLUEPRINT_MAX_BYTES,
+    timeoutMs: null,
+    fileLabel: file,
+  });
+  return { json, responseUrl };
 }
 
 export function decodeEmbedBlueprint(value: unknown): BlueprintDocument {
-  const invalid = () => embedError("INVALID_BLUEPRINT", "蓝图内容无效或超出支持范围。");
-  if (!record(value) || !Number.isInteger(value.schemaVersion)) throw invalid();
-  if (Number(value.schemaVersion) > BLUEPRINT_SCHEMA_VERSION) {
-    throw embedError("UNSUPPORTED_VERSION", "蓝图版本高于当前查看器支持的版本。");
-  }
-  // 迁移前检查有限数值、嵌套深度与危险对象键，迁移后再核对实体和链接结构。
-  checkEmbedJson(value);
-  if (!record(value.entities) || Object.keys(value.entities).length > MAX_BLUEPRINT_ENTITIES) throw invalid();
-  for (const [id, entity] of Object.entries(value.entities)) {
-    if (!record(entity) || entity.id !== id || typeof entity.definitionId !== "string"
-      || !point(entity.position) || ![0, 90, 180, 270].includes(Number(entity.rotation))
-      || typeof entity.rotation !== "number" || !record(entity.config)
-      || !Array.isArray(entity.tags) || !entity.tags.every(tag => typeof tag === "string")) throw invalid();
-  }
-  let blueprint: BlueprintDocument | null;
-  try { blueprint = normalizeBlueprintDocument(value); }
-  catch { throw invalid(); }
-  if (blueprint === null || !point(blueprint.initialGridPoint)
-    || new Set(blueprint.entityOrder).size !== blueprint.entityOrder.length
-    || blueprint.entityOrder.length !== Object.keys(blueprint.entities).length) throw invalid();
-  for (const link of blueprint.slotLinks) {
-    if (!link || typeof link.id !== "string" || !["share-all", "share-cap"].includes(link.linkType)) throw invalid();
-    for (const endpoint of [link.source, link.target]) {
-      if (!endpoint || typeof endpoint.entityId !== "string" || typeof endpoint.storageSlotGroupId !== "string"
-        || typeof endpoint.slotId !== "string"
-        || !(Object.hasOwn(blueprint.entities, endpoint.entityId) || isWarehouseEndpoint(endpoint.entityId)
-          || isBaseBuiltinEntityId(endpoint.entityId))) throw invalid();
-    }
-  }
-  return blueprint;
+  // AI-REMOVED 2026-12-07:
+  // Reason: 原生蓝图安全解码抽取至 src/app/blueprint/remote-blueprint-loader.ts。
+  // Trigger: 集成外部蓝图 URL 导入功能。
+  // Evidence: ../blueprint 导出 decodeRemoteNativeBlueprint。
+  // Replacement: decodeRemoteNativeBlueprint
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // const invalid = () => embedError("INVALID_BLUEPRINT", "蓝图内容无效或超出支持范围。");
+  // if (!record(value) || !Number.isInteger(value.schemaVersion)) throw invalid();
+  // if (Number(value.schemaVersion) > BLUEPRINT_SCHEMA_VERSION) {
+  //   throw embedError("UNSUPPORTED_VERSION", "蓝图版本高于当前查看器支持的版本。");
+  // }
+  // // 迁移前检查有限数值、嵌套深度与危险对象键，迁移后再核对实体和链接结构。
+  // checkEmbedJson(value);
+  // if (!record(value.entities) || Object.keys(value.entities).length > MAX_BLUEPRINT_ENTITIES) throw invalid();
+  // for (const [id, entity] of Object.entries(value.entities)) {
+  //   if (!record(entity) || entity.id !== id || typeof entity.definitionId !== "string"
+  //     || !point(entity.position) || ![0, 90, 180, 270].includes(Number(entity.rotation))
+  //     || typeof entity.rotation !== "number" || !record(entity.config)
+  //     || !Array.isArray(entity.tags) || !entity.tags.every(tag => typeof tag === "string")) throw invalid();
+  // }
+  // let blueprint: BlueprintDocument | null;
+  // try { blueprint = normalizeBlueprintDocument(value); }
+  // catch { throw invalid(); }
+  // if (blueprint === null || !point(blueprint.initialGridPoint)
+  //   || new Set(blueprint.entityOrder).size !== blueprint.entityOrder.length
+  //   || blueprint.entityOrder.length !== Object.keys(blueprint.entities).length) throw invalid();
+  // for (const link of blueprint.slotLinks) {
+  //   if (!link || typeof link.id !== "string" || !["share-all", "share-cap"].includes(link.linkType)) throw invalid();
+  //   for (const endpoint of [link.source, link.target]) {
+  //     if (!endpoint || typeof endpoint.entityId !== "string" || typeof endpoint.storageSlotGroupId !== "string"
+  //       || typeof endpoint.slotId !== "string"
+  //       || !(Object.hasOwn(blueprint.entities, endpoint.entityId) || isWarehouseEndpoint(endpoint.entityId)
+  //         || isBaseBuiltinEntityId(endpoint.entityId))) throw invalid();
+  //   }
+  // }
+  // return blueprint;
+  return decodeRemoteNativeBlueprint(value);
 }
 
-function checkEmbedJson(item: unknown, depth = 0): void {
-  const invalid = () => embedError("INVALID_BLUEPRINT", "蓝图内容无效或超出支持范围。");
-  if (depth > 64 || typeof item === "number" && !Number.isFinite(item)) throw invalid();
-  if (item === null || typeof item !== "object") return;
-  for (const [key, child] of Object.entries(item)) {
-    if (["__proto__", "constructor", "prototype"].includes(key)) throw invalid();
-    checkEmbedJson(child, depth + 1);
-  }
+function checkEmbedJson(item: unknown): void {
+  // AI-REMOVED 2026-12-07:
+  // Reason: JSON 嵌套深度与危险键检查抽取至 src/app/blueprint/remote-blueprint-loader.ts。
+  // Trigger: 集成外部蓝图 URL 导入功能。
+  // Evidence: ../blueprint 导出 checkRemoteBlueprintJsonSafety。
+  // Replacement: checkRemoteBlueprintJsonSafety
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // const invalid = () => embedError("INVALID_BLUEPRINT", "蓝图内容无效或超出支持范围。");
+  // if (depth > 64 || typeof item === "number" && !Number.isFinite(item)) throw invalid();
+  // if (item === null || typeof item !== "object") return;
+  // for (const [key, child] of Object.entries(item)) {
+  //   if (["__proto__", "constructor", "prototype"].includes(key)) throw invalid();
+  //   checkEmbedJson(child, depth + 1);
+  // }
+  checkRemoteBlueprintJsonSafety(item);
 }
 
 function validateEmbedRegistryReferences(blueprint: BlueprintDocument, registry: RegistryContract): void {
-  if (!registry.baseDefinitions.some(base => base.id === blueprint.baseId)) {
-    throw embedError("INVALID_BLUEPRINT", "蓝图引用了未知基地。");
-  }
-  for (const entity of Object.values(blueprint.entities)) {
-    if (!registry.queries.findEntityDefinition(entity.definitionId)) {
-      throw embedError("INVALID_BLUEPRINT", `蓝图引用了未知设备：${entity.definitionId}`);
-    }
-  }
-  const builtinIds = new Set(resolveBaseBuiltinEntities({ baseDefinitions: registry.baseDefinitions, baseId: blueprint.baseId })
-    .map(entity => entity.id));
-  for (const link of blueprint.slotLinks) {
-    for (const { entityId } of [link.source, link.target]) {
-      if (isBaseBuiltinEntityId(entityId) && !builtinIds.has(entityId)) {
-        throw embedError("INVALID_BLUEPRINT", `蓝图引用了目标基地中不存在的内建设备：${entityId}`);
-      }
-    }
-  }
+  // AI-REMOVED 2026-12-07:
+  // Reason: 蓝图注册表引用校验抽取至 src/app/blueprint/remote-blueprint-loader.ts。
+  // Trigger: 集成外部蓝图 URL 导入功能。
+  // Evidence: ../blueprint 导出 validateRemoteBlueprintRegistryReferences。
+  // Replacement: validateRemoteBlueprintRegistryReferences
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // if (!registry.baseDefinitions.some(base => base.id === blueprint.baseId)) {
+  //   throw embedError("INVALID_BLUEPRINT", "蓝图引用了未知基地。");
+  // }
+  // for (const entity of Object.values(blueprint.entities)) {
+  //   if (!registry.queries.findEntityDefinition(entity.definitionId)) {
+  //     throw embedError("INVALID_BLUEPRINT", `蓝图引用了未知设备：${entity.definitionId}`);
+  //   }
+  // }
+  // const builtinIds = new Set(resolveBaseBuiltinEntities({ baseDefinitions: registry.baseDefinitions, baseId: blueprint.baseId })
+  //   .map(entity => entity.id));
+  // for (const link of blueprint.slotLinks) {
+  //   for (const { entityId } of [link.source, link.target]) {
+  //     if (isBaseBuiltinEntityId(entityId) && !builtinIds.has(entityId)) {
+  //       throw embedError("INVALID_BLUEPRINT", `蓝图引用了目标基地中不存在的内建设备：${entityId}`);
+  //     }
+  //   }
+  // }
+  validateRemoteBlueprintRegistryReferences(blueprint, registry);
 }
 
 export function createEmbedWorldDocument(

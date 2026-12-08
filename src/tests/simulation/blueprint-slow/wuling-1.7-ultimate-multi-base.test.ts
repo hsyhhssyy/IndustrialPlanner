@@ -10,6 +10,7 @@ import {
   assertProbabilisticItemStability,
   assertSteadyProductionAndConsumption,
   loadRegionalVersionResources,
+  readRegionalBlueprintSoak,
   resolveRegionalNaturalResourceOreIds,
   runStagedRegionalBlueprintSimulation,
   summarizeWarehouseItemSeries,
@@ -28,6 +29,7 @@ const MEASUREMENT_DURATION_MINUTES = 60;
 const EXPECTED_SAMPLE_COUNT = MEASUREMENT_DURATION_MINUTES + 1;
 const TEST_TIMEOUT_MS = 1_800_000;
 const SIMULATION_DEADLINE_MS = 1_700_000;
+const SOAK = readRegionalBlueprintSoak();
 
 const FINITE_GAS_LIMITS = [
   { itemId: "item_gas_inert", label: "惰气", maxProducedPerMinute: 200 },
@@ -70,7 +72,7 @@ describe.each(BLUEPRINT_SIMULATION_ENGINE_KINDS)(
   (engineKind) => {
     it(
       "主基地 + 应龙关 + 旧水坝 130 分钟分阶段仿真产耗与概率波动稳定达标",
-      { timeout: TEST_TIMEOUT_MS },
+      { timeout: SOAK === undefined ? TEST_TIMEOUT_MS : 0 },
       async () => {
         const registry = createRegistryContract();
         const versionResources = loadRegionalVersionResources("wuling-1.7");
@@ -106,6 +108,7 @@ describe.each(BLUEPRINT_SIMULATION_ENGINE_KINDS)(
             sampleIntervalMinutes: 1,
           },
           timeoutMs: SIMULATION_DEADLINE_MS,
+          soak: SOAK,
           registry,
           engineKind,
         });

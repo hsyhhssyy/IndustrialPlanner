@@ -283,7 +283,14 @@ export class BrowserRound {
       await delay(100);
     }
     if (remaining.length) errors.push(new Error(`本轮进程未释放：${remaining.map(item => item.pid).join(",")}`));
-    for (const port of this.ports) if (await portIsOpen(port)) errors.push(new Error(`本轮端口未释放：${port}`));
+    for (const port of this.ports) {
+      let open = await portIsOpen(port);
+      for (let attempt = 0; open && attempt < 20; attempt++) {
+        await delay(50);
+        open = await portIsOpen(port);
+      }
+      if (open) errors.push(new Error(`本轮端口未释放：${port}`));
+    }
     process.removeListener("SIGINT", this.signal);
     process.removeListener("SIGTERM", this.signal);
     await mkdir(this.directory, { recursive: true });

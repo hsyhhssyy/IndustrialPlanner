@@ -2,7 +2,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { formatPwaBytes, PwaController } from "@/app/pwa/pwa-controller";
+import { formatPwaBytes, isRouterOnlyServiceWorker, PwaController } from "@/app/pwa/pwa-controller";
 
 const originalServiceWorkerDescriptor = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
 const originalUserAgentDescriptor = Object.getOwnPropertyDescriptor(navigator, "userAgent");
@@ -406,6 +406,73 @@ describe("PwaController", () => {
 
     expect(registration.update).toHaveBeenCalledTimes(1);
     expect(controller.offlineStatus).toBe("enabled");
+  });
+
+  it("identifies router-only service workers and ignores them in initialize() and dev cleanup", async () => {
+    vi.stubEnv("BASE_URL", "/");
+    vi.stubEnv("DEV", false);
+
+    const routerWorker = {
+      ...createServiceWorkerMock(),
+      scriptURL: "https://planner.example.com/sw.js?mode=router",
+    } as ServiceWorker;
+    const offlineWorker = {
+      ...createServiceWorkerMock(),
+      scriptURL: "https://planner.example.com/sw.js",
+    } as ServiceWorker;
+
+    expect(isRouterOnlyServiceWorker(routerWorker)).toBe(true);
+    expect(isRouterOnlyServiceWorker(offlineWorker)).toBe(false);
+    expect(isRouterOnlyServiceWorker(null)).toBe(false);
+
+    const routerRegistration = createServiceWorkerRegistrationMock({
+      active: routerWorker,
+      installing: null,
+      waiting: null,
+    });
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: createServiceWorkerContainerMock({
+        controller: routerWorker,
+        registration: routerRegistration,
+      }),
+    });
+
+    const prodController = new PwaController();
+    prodController.initialize();
+    expect(prodController.offlinePreference).toBe("unknown");
+    expect(prodController.offlineStatus).toBe("ready-to-enable");
+    prodController.dispose();
+
+    // DEV 模式清理应保留 ?mode=router 注册，只注销离线 PWA 注册。
+    vi.stubEnv("DEV", true);
+    const routerUnregister = vi.fn(async () => true);
+    const offlineUnregister = vi.fn(async () => true);
+    const devRouterReg = {
+      ...routerRegistration,
+      unregister: routerUnregister,
+    } as unknown as ServiceWorkerRegistration;
+    const devOfflineReg = {
+      ...createServiceWorkerRegistrationMock({ active: offlineWorker, installing: null, waiting: null }),
+      unregister: offlineUnregister,
+    } as unknown as ServiceWorkerRegistration;
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: {
+        addEventListener: vi.fn(),
+        controller: routerWorker,
+        getRegistrations: vi.fn(async () => [devRouterReg, devOfflineReg]),
+        register: vi.fn(),
+        removeEventListener: vi.fn(),
+      } as unknown as ServiceWorkerContainer,
+    });
+
+    const devController = new PwaController();
+    devController.initialize();
+    await vi.waitFor(() => {
+      expect(offlineUnregister).toHaveBeenCalledTimes(1);
+    });
+    expect(routerUnregister).not.toHaveBeenCalled();
   });
 });
 

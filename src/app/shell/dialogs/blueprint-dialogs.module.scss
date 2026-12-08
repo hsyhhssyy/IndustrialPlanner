@@ -26,13 +26,27 @@
   display: grid;
   min-height: 0;
   height: 100%;
+  overflow: hidden;
 }
 
 .blueprint-preview-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(280px, 306px);
+  grid-template-rows: minmax(0, 1fr);
   gap: 14px;
-  min-height: 100%;
+  /* AI-REMOVED 2026-12-07:
+   * Reason: min-height: 100% 未限制行高上限，导致 summary-card 内容增多时会撑高父容器并被 dialog-shell-body 裁切而无法滚动。
+   * Trigger: ST3-RQ-019 官方蓝图导出面板可能列出多条兼容性问题，需要在有限弹窗高度内正常滚动。
+   * Evidence: dialog-shell-body 为 overflow: hidden，只有 grid 容器固定 height: 100% 并设 grid-template-rows: minmax(0, 1fr) 才能激活右侧卡片滚动条。
+   * Replacement: height: 100%; min-height: 0;
+   * Risk: Low
+   * Human Review: Required
+   *
+   * Original code:
+   * min-height: 100%;
+   */
+  height: 100%;
+  min-height: 0;
 }
 
 .blueprint-preview-stage,
@@ -118,6 +132,8 @@
 .blueprint-preview-summary-card {
   align-content: start;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   overflow-x: hidden;
   overflow-y: auto;
   padding: 14px;
@@ -132,6 +148,10 @@
   min-height: 0;
   height: 100%;
   overflow: hidden;
+}
+
+.blueprint-preview-summary-card.is-official-export-mode {
+  align-content: start;
 }
 
 .blueprint-preview-header {
@@ -193,8 +213,23 @@
 .blueprint-preview-actions .blueprint-preview-danger-button {
   width: 100%;
   min-width: 0;
-  padding: 0 10px;
+  /* AI-REMOVED 2026-12-07:
+   * Reason: 新增较长文案按钮「导出官方蓝图 JSON」后需要允许在窄列内安全换行，避免文本溢出。
+   * Trigger: ST3-RQ-019 增加蓝图库导出按钮入口。
+   * Evidence: 2 列网格按钮在 306px/310px 卡片中宽度约 130px，单行长文案需要上下内边距与换行支持。
+   * Replacement: padding: 6px 10px; white-space: normal; text-align: center; line-height: 1.25; overflow-wrap: anywhere;
+   * Risk: Low
+   * Human Review: Required
+   *
+   * Original code:
+   * padding: 0 10px;
+   */
+  padding: 6px 10px;
   font-size: 0.8125rem;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .blueprint-preview-folder-picker-card {
@@ -348,6 +383,256 @@
 
 .blueprint-preview-footnote {
   padding-top: 2px;
+}
+
+.blueprint-preview-official-export-card {
+  --official-export-warning-color: #9a6a18;
+  --official-export-clean-color: #1e8e5a;
+
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  align-content: start;
+}
+
+.blueprint-preview-official-export-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.blueprint-preview-official-export-title-group {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.blueprint-preview-official-export-title-group h4 {
+  margin: 0;
+  color: var(--text-0);
+  font-size: 0.94rem;
+  line-height: 1.25;
+}
+
+.blueprint-preview-official-export-blueprint-name {
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 0.78rem;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.blueprint-preview-official-export-status {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  border-radius: 10px;
+  background: var(--surface-1);
+}
+
+.blueprint-preview-official-export-status.is-clean {
+  border-left-color: var(--official-export-clean-color);
+  background: var(--surface-1);
+  @supports (background: color-mix(in srgb, red 50%, blue)) {
+    border-color: color-mix(in srgb, var(--official-export-clean-color) 32%, var(--line));
+    border-left-color: var(--official-export-clean-color);
+    background: color-mix(in srgb, var(--official-export-clean-color) 8%, var(--surface-1));
+  }
+}
+
+.blueprint-preview-official-export-status.is-warning {
+  border-left-color: var(--official-export-warning-color);
+  background: var(--surface-1);
+  @supports (background: color-mix(in srgb, red 50%, blue)) {
+    border-color: color-mix(in srgb, var(--official-export-warning-color) 38%, var(--line));
+    border-left-color: var(--official-export-warning-color);
+    background: color-mix(in srgb, var(--official-export-warning-color) 8%, var(--surface-1));
+  }
+}
+
+.blueprint-preview-official-export-status.is-blocked {
+  border-left-color: var(--danger);
+  background: var(--surface-1);
+  @supports (background: color-mix(in srgb, red 50%, blue)) {
+    border-color: color-mix(in srgb, var(--danger) 40%, var(--line));
+    border-left-color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 8%, var(--surface-1));
+  }
+}
+
+.blueprint-preview-official-export-status-text {
+  color: var(--text-0);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.blueprint-preview-official-export-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.blueprint-preview-official-export-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+  border: 1px solid var(--line);
+}
+
+.blueprint-preview-official-export-count-pill.is-warning {
+  color: var(--official-export-warning-color);
+  border-color: var(--official-export-warning-color);
+  @supports (background: color-mix(in srgb, red 50%, blue)) {
+    border-color: color-mix(in srgb, var(--official-export-warning-color) 42%, var(--line));
+    background: color-mix(in srgb, var(--official-export-warning-color) 10%, var(--surface-1));
+  }
+}
+
+.blueprint-preview-official-export-count-pill.is-error {
+  color: var(--danger);
+  border-color: var(--danger);
+  @supports (background: color-mix(in srgb, red 50%, blue)) {
+    border-color: color-mix(in srgb, var(--danger) 42%, var(--line));
+    background: color-mix(in srgb, var(--danger) 10%, var(--surface-1));
+  }
+}
+
+.blueprint-preview-official-export-empty {
+  padding: 12px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-1);
+  color: var(--text-1);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.blueprint-preview-official-export-issue-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.blueprint-preview-official-export-issue {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  border-radius: 10px;
+  background: var(--surface-1);
+}
+
+.blueprint-preview-official-export-issue.is-warning {
+  border-left-color: var(--official-export-warning-color);
+}
+
+.blueprint-preview-official-export-issue.is-error {
+  border-left-color: var(--danger);
+}
+
+.blueprint-preview-official-export-issue-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.blueprint-preview-official-export-severity {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.blueprint-preview-official-export-severity.is-warning {
+  color: var(--official-export-warning-color);
+  background: var(--surface-2);
+  @supports (background: color-mix(in srgb, red 50%, blue)) {
+    background: color-mix(in srgb, var(--official-export-warning-color) 14%, var(--surface-1));
+  }
+}
+
+.blueprint-preview-official-export-severity.is-error {
+  color: var(--danger);
+  background: var(--surface-2);
+  @supports (background: color-mix(in srgb, red 50%, blue)) {
+    background: color-mix(in srgb, var(--danger) 14%, var(--surface-1));
+  }
+}
+
+.blueprint-preview-official-export-issue-code {
+  min-width: 0;
+  color: var(--text-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.68rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.blueprint-preview-official-export-issue-message {
+  margin: 0;
+  color: var(--text-0);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.blueprint-preview-official-export-issue-meta {
+  display: grid;
+  gap: 2px;
+  color: var(--text-2);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.blueprint-preview-official-export-actions {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 4px;
+}
+
+.blueprint-preview-official-export-actions .save-blueprint-primary-button,
+.blueprint-preview-official-export-actions .save-blueprint-secondary-button {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 10px;
+  font-size: 0.8125rem;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.blueprint-preview-official-export-secondary-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
 }
 
 .save-blueprint-dialog-body {
@@ -664,6 +949,13 @@
 
   .blueprint-preview-dialog-body {
     padding: 12px;
+    overflow-y: auto;
+  }
+
+  .blueprint-preview-dialog-content {
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
   }
 
   .blueprint-preview-actions.is-dual-action {
@@ -672,6 +964,18 @@
 
   .blueprint-preview-layout {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    height: auto;
+  }
+
+  .blueprint-preview-summary-card,
+  .blueprint-preview-summary-card.is-folder-picker-mode {
+    height: auto;
+    overflow-y: visible;
+  }
+
+  .blueprint-preview-folder-picker-list {
+    max-height: 220px;
   }
 
   .blueprint-preview-canvas {
@@ -735,11 +1039,32 @@
 
   .blueprint-preview-dialog-body {
     padding: 10px;
+    overflow: hidden;
+  }
+
+  .blueprint-preview-dialog-content {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
   }
 
   .blueprint-preview-layout {
     grid-template-columns: minmax(0, 1fr) minmax(260px, 0.88fr);
+    grid-template-rows: minmax(0, 1fr);
     gap: 10px;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .blueprint-preview-summary-card {
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .blueprint-preview-summary-card.is-folder-picker-mode {
+    height: 100%;
+    overflow: hidden;
   }
 
   .blueprint-preview-canvas {

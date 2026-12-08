@@ -60,6 +60,13 @@ import {
 import { WorkbenchIcon } from "@/app/shell/shared/workbench-icons";
 import { PwaController } from "@/app/pwa/pwa-controller";
 import { PwaGateway } from "@/app/pwa/pwa-gateway";
+import {
+  createAppStandaloneLaunchReceiver,
+  createExternalBlueprintImporter,
+  registerExternalUrlHandler,
+  type ExternalBlueprintImporter,
+  type ExternalBlueprintImportStatus,
+} from "../launch";
 import { createAppTelemetryController } from "@/app/telemetry";
 import LeftDock from "@/app/shell/layout/left-dock";
 import { LeftToolbar } from "@/app/shell/layout/left-toolbar";
@@ -946,6 +953,10 @@ export const WorkbenchApp = observer(function WorkbenchApp({
   // const previousScreenProfileRef = useRef(screenProfile);
   const prevUseInspectorPanelRef = useRef(useInspectorPanel);
   const [topLayerId, setTopLayerId] = useState<string | null>(null);
+  const [externalImportStatus, setExternalImportStatus] = useState<ExternalBlueprintImportStatus>({
+    state: "idle",
+  });
+  const externalImporterRef = useRef<ExternalBlueprintImporter | null>(null);
   const hasVisibleDialogShell =
     isAnyDialogShellVisible(appHost, { showTimelineBottomDock, showToolboxBottomDock })
     || migrationController.dialogState.visible;
@@ -982,6 +993,48 @@ export const WorkbenchApp = observer(function WorkbenchApp({
       // 回调窗口关闭后，由发起窗口展示登录失败，避免记录授权码或令牌。
     });
   }, []);
+
+  useEffect(() => {
+    // AI-REMOVED 2026-12-07:
+    // Reason: Standalone 需装配外部蓝图 URL 导入器并管理业务处理与状态反馈生命周期。
+    // Trigger: 集成外部蓝图 URL 导入功能。
+    // Evidence: 合并外部 URL 导入处理器注册与接收器生命周期，确保 StrictMode 与卸载清理一致。
+    // Replacement: 下方 externalImporter + registerExternalUrlHandler + createAppStandaloneLaunchReceiver
+    // Risk: Low
+    // Human Review: Required
+    //
+    // Original code:
+    // const launchReceiver = createAppStandaloneLaunchReceiver();
+    // return () => {
+    //   launchReceiver.dispose();
+    // };
+    const importer = createExternalBlueprintImporter({
+      appHost,
+      registry: appHost.workspace.registry,
+      onStatusChange: setExternalImportStatus,
+      getBaseTitle: () => appHost.actions.translate("app.title"),
+      getPendingTitlePrefix: () => appHost.actions.translate("app.pendingBlueprintTitlePrefix"),
+    });
+    externalImporterRef.current = importer;
+    const disposeLocaleTitleReaction = reaction(
+      () => appHost.state.settings.locale,
+      () => {
+        importer.syncDocumentTitle();
+      },
+    );
+    const unregisterExternalUrlHandler = registerExternalUrlHandler(importer.handleUrl);
+    const launchReceiver = createAppStandaloneLaunchReceiver();
+    return () => {
+      disposeLocaleTitleReaction();
+      launchReceiver.dispose();
+      unregisterExternalUrlHandler();
+      importer.dispose();
+      if (externalImporterRef.current === importer) {
+        externalImporterRef.current = null;
+      }
+      setExternalImportStatus({ state: "idle" });
+    };
+  }, [appHost]);
 
   useEffect(() => pwaController.bindDeviceAudio(() => appHost.internalState.settings.gamePlayDeviceAudio), [appHost, pwaController]);
 
@@ -1417,6 +1470,54 @@ export const WorkbenchApp = observer(function WorkbenchApp({
           translate={appHost.actions.translate}
           screenProfile={appHost.state.screenProfile}
         />
+        {externalImportStatus.state === "idle" ? null : (
+          <div className={cm(styles, "external-blueprint-import-notice-layer")}>
+            {externalImportStatus.state === "loading" ? (
+              <section
+                aria-live="polite"
+                className={cm(styles, "external-blueprint-import-notice")}
+                role="status"
+              >
+                <span className={cm(styles, "external-blueprint-import-message")}>
+                  {appHost.state.settings.locale === "zh-CN"
+                    ? "正在导入外部蓝图…"
+                    : "Importing external blueprint..."}
+                </span>
+                <button
+                  className={cm(styles, "external-blueprint-import-action")}
+                  onClick={() => externalImporterRef.current?.cancelCurrent()}
+                  type="button"
+                >
+                  {appHost.state.settings.locale === "zh-CN" ? "取消" : "Cancel"}
+                </button>
+              </section>
+            ) : (
+              <section
+                className={cm(
+                  styles,
+                  "external-blueprint-import-notice external-blueprint-import-notice-error",
+                )}
+                role="alert"
+              >
+                <div className={cm(styles, "external-blueprint-import-copy")}>
+                  <strong>
+                    {appHost.state.settings.locale === "zh-CN"
+                      ? "外部蓝图导入失败"
+                      : "External blueprint import failed"}
+                  </strong>
+                  <span>{externalImportStatus.message}</span>
+                </div>
+                <button
+                  className={cm(styles, "external-blueprint-import-action")}
+                  onClick={() => externalImporterRef.current?.dismissError()}
+                  type="button"
+                >
+                  {appHost.state.settings.locale === "zh-CN" ? "关闭" : "Dismiss"}
+                </button>
+              </section>
+            )}
+          </div>
+        )}
         {/* AI-CORRECTION 2026-08-05: 折叠顶栏控件改为 CanvasPanel 的 sibling overlay，保持画布定位但隔离画布手势。 */}
         {showFloatingTopBarControls ? (
           <div className={cm(styles, "workbench-floating-top-bar-controls")}>

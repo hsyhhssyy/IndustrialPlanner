@@ -74,7 +74,8 @@ import { reaction } from "mobx";
 import { WorkbenchApp } from "@/app/shell/workbench-app";
 import { BlueprintEmbed, BlueprintEmbedStatus, type BlueprintEmbedProgress } from "./app/shell/blueprint-embed";
 import { createBlueprintEmbedBridge, applyBlueprintEmbedSettings, createBlueprintEmbedSupplySession,
-  applyEmbedLayoutDocument, createBlueprintEmbedLayoutDrag, createEmbedWorldDocument, loadEmbedBlueprintScene,
+  applyEmbedLayoutDocument, createBlueprintEmbedLayoutDrag, createEmbedWorldDocument,
+  createSingleBlueprintOfficialExportController, loadEmbedBlueprintScene,
   parseBlueprintEmbedOptions, resolveEmbedBlueprintBounds, type BlueprintEmbedRegionControl } from "./app/embed";
 import { createAppHost, type AppHost } from "@/app/host/app-host";
 import { createModuleBalancingSyncSources } from "@/app/module-balancing-sync-sources";
@@ -584,6 +585,10 @@ async function startBlueprintEmbed(): Promise<void> {
   const root = ReactDOM.createRoot(document.getElementById("root")!);
   const abort = new AbortController();
   const bridge = createBlueprintEmbedBridge();
+  const officialExport = createSingleBlueprintOfficialExportController({
+    href: window.location.href,
+    bridge,
+  });
   const releases: Array<() => void> = [];
   let disposed = false;
   let loading = true;
@@ -600,6 +605,7 @@ async function startBlueprintEmbed(): Promise<void> {
     disposed = true;
     clearTimeout(timeout);
     abort.abort();
+    officialExport.dispose();
     bridge.dispose();
     window.removeEventListener("pagehide", pageHide);
     root.unmount();
@@ -674,11 +680,12 @@ async function startBlueprintEmbed(): Promise<void> {
     //     }, abort.signal)
     //     : builtinRegistry,
     // ]);
-    const { blueprint, options, regionAnnotations, layout } =
+    const { blueprint, options, regionAnnotations, layout, rawNativeBlueprintInput } =
       await loadEmbedBlueprintScene(request, registrySource, abort.signal, showProgress);
     const registry = await registrySource;
     clearTimeout(timeout);
     abort.signal.throwIfAborted();
+    officialExport.startIfEligible({ rawNativeBlueprintInput, registry });
     await showProgress({ stage: "scene" });
     abort.signal.throwIfAborted();
     const workspace: WorkspaceContract = {
@@ -850,7 +857,17 @@ async function startBlueprintEmbed(): Promise<void> {
     if (disposed) return;
     const failure = abort.signal.aborted && abort.signal.reason instanceof Error ? abort.signal.reason : error;
     abort.abort(failure);
-    bridge.reportError(failure);
+    // AI-REMOVED 2026-12-07:
+    // Reason: 已请求转换的单图预览发生启动错误时需附带 exportStarted，且画布/预热失败后不中止已在途的导出。
+    // Trigger: ST3-RQ-019 单图预览异步导出与启动错误处理约定
+    // Evidence: .docs/stages/stage3/requirements/REQ-019-official-blueprint-export.md#单图预览时导出
+    // Replacement: officialExport.reportStartupError(failure)
+    // Risk: Low；未请求导出时与直接调用 bridge.reportError 等价。
+    // Human Review: Required
+    //
+    // Original code:
+    // bridge.reportError(failure);
+    officialExport.reportStartupError(failure);
     root.render(<BlueprintEmbedStatus error={failure instanceof Error ? failure.message : "蓝图加载失败。"} />);
   }
 }
