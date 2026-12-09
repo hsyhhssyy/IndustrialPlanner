@@ -1969,6 +1969,7 @@ function mouseDragStartEvent(options: {
     buttons: 1,
     position: options.position,
     startPosition: options.startPosition ?? options.position,
+    startGridCell: null,
     longPress: false,
     pointerEntity: options.pointerEntity,
     modifiers: emptyModifiers(),

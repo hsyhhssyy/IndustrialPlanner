@@ -1,5 +1,6 @@
 import type { WorldEntity } from "@/domain/document/world-document";
 import type { ActiveTool } from "@/domain/app/types/app-types";
+import type { GridPoint } from "@/domain/shared/grid";
 
 export interface GesturePosition {
   readonly x: number;
@@ -107,6 +108,8 @@ export interface MouseDragStartGestureEvent extends GestureDragEventBase {
   readonly buttons: number;
   readonly position: GesturePosition;
   readonly startPosition: GesturePosition;
+  /** 鼠标按下时按当时视口换算的网格位置。 */
+  readonly startGridCell: GridPoint | null;
   readonly longPress: boolean;
   readonly pointerEntity: WorldEntity | null;
 }

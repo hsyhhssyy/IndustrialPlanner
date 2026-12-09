@@ -516,6 +516,7 @@ describe("createHypergryphMarqueeGestureModule", () => {
           originButton: 0,
           pointerEntity: null,
           position: { x: 0, y: 0 },
+          startGridCell: { x: 0, y: 0 },
         }),
         context,
       ),
@@ -575,6 +576,7 @@ describe("createHypergryphMarqueeGestureModule", () => {
         originButton: 0,
         pointerEntity: null,
         position: { x: 3.2, y: 4.8 },
+        startGridCell: { x: 3, y: 4 },
       }),
       context,
     );
@@ -664,6 +666,7 @@ describe("createHypergryphMarqueeGestureModule", () => {
           originButton: 2,
           pointerEntity: null,
           position: { x: 5.1, y: 5.1 },
+          startGridCell: { x: 5, y: 5 },
         }),
         context,
       ),
@@ -701,6 +704,7 @@ describe("createHypergryphMarqueeGestureModule", () => {
       mouseDragStartEvent({
         originButton: 1,
         pointerEntity: null,
+        startGridCell: { x: 2, y: 2 },
       }),
       context,
     );
@@ -732,6 +736,7 @@ describe("createHypergryphMarqueeGestureModule", () => {
         originButton: 1,
         pointerEntity: null,
         position: { x: 5, y: 5 },
+        startGridCell: { x: 5, y: 5 },
       }),
       context,
     );
@@ -1151,6 +1156,7 @@ function mouseDragStartEvent(options: {
   originButton: number;
   pointerEntity: WorldEntity | null;
   position?: GridPoint;
+  startGridCell: GridPoint;
 }) {
   return {
     type: "mouse dragstart" as const,
@@ -1160,6 +1166,7 @@ function mouseDragStartEvent(options: {
     buttons: 1,
     position: options.position ?? { x: 2, y: 2 },
     startPosition: options.position ?? { x: 2, y: 2 },
+    startGridCell: options.startGridCell,
     longPress: false,
     pointerEntity: options.pointerEntity,
     modifiers: emptyModifiers(),

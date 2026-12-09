@@ -330,36 +330,49 @@
     "file": "incremental/1.7.0/1.7.0.4.md",
     "title": "增量更新-v1.7.0.4",
     "version": "1.7.0.4",
-    "kind": "incremental"
+    "kind": "incremental",
+    "date": "2026-11-27"
   },
   {
     "file": "incremental/1.7.0/1.7.0.5.md",
     "title": "增量更新-v1.7.0.5",
     "version": "1.7.0.5",
-    "kind": "incremental"
+    "kind": "incremental",
+    "date": "2026-11-29"
   },
   {
     "file": "incremental/1.7.0/1.7.0.6.md",
     "title": "增量更新-v1.7.0.6",
     "version": "1.7.0.6",
-    "kind": "incremental"
+    "kind": "incremental",
+    "date": "2026-11-30"
   },
   {
     "file": "1.7.1.md",
     "title": "【浏览器里的集成工业】功能更新 v1.7.1",
     "version": "1.7.1",
-    "kind": "main"
+    "kind": "main",
+    "date": "2026-12-06"
   },
   {
     "file": "incremental/1.7.1/1.7.1.1.md",
     "title": "增量更新-v1.7.1.1",
     "version": "1.7.1.1",
-    "kind": "incremental"
+    "kind": "incremental",
+    "date": "2026-12-07"
   },
   {
     "file": "incremental/1.7.1/1.7.1.2.md",
     "title": "增量更新-v1.7.1.2",
     "version": "1.7.1.2",
-    "kind": "incremental"
+    "kind": "incremental",
+    "date": "2026-12-08"
+  },
+  {
+    "file": "incremental/1.7.1/1.7.1.3.md",
+    "title": "增量更新-v1.7.1.3",
+    "version": "1.7.1.3",
+    "kind": "incremental",
+    "date": "2026-12-08"
   }
 ]

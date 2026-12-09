@@ -1,16 +1,24 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { runInAction } from "mobx";
-import { CanvasInteractionController } from "@/app/canvas";
+import { CanvasInteractionController, mountCanvasSceneView } from "@/app/canvas";
 import { createEditableCanvasScene } from "@/app/canvas/editable-canvas-scene";
 import { attachCanvasInput } from "@/app/input";
 import { createWorldDocument } from "@/domain/document/world-document";
 import { EntityCollectionType } from "@/domain/editor/types/editor-types";
+import type { RenderContract } from "@/domain/renderer";
 import type { CanvasOperationId } from "@/domain/shared/canvas-operation";
+import type { GridPoint } from "@/domain/shared/grid";
 import { createAppTestWorkspace } from "@/tests/helpers/app-test-workspace";
 
 const releases: Array<() => void> = [];
-afterEach(() => { for (const release of releases.splice(0).reverse()) release(); });
+afterEach(() => {
+  try {
+    for (const release of releases.splice(0).reverse()) release();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 function setup() {
   const { app } = createAppTestWorkspace();
@@ -41,7 +49,105 @@ function setup() {
   return { app, session, disabled, createCanvas };
 }
 
+async function setupMarqueeFrames() {
+  const { app, session } = setup();
+  const { canvas, scene, dispose } = createEditableCanvasScene({
+    appHost: app,
+    session,
+    readPalette: () => [],
+    readOverlay: () => null,
+  });
+  releases.push(dispose);
+  canvas.view.actions.setViewportClientRect({ left: 0, top: 0, width: 800, height: 600 });
+
+  const frames = new Map<number, FrameRequestCallback>();
+  let nextFrameId = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    frames.set(++nextFrameId, callback);
+    return nextFrameId;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+  const advanceFrame = (timeMs: number) => {
+    for (const id of [...frames.keys()]) {
+      const callback = frames.get(id);
+      frames.delete(id);
+      callback?.(timeMs);
+    }
+  };
+
+  const readRange = () => scene.input.source.snapshot.getSnapshot().interaction?.marqueeGridRect ?? null;
+  const renderedRanges: Array<ReturnType<typeof readRange>> = [];
+  const renderer: RenderContract = {
+    actions: {
+      mountView: async () => scene.input.id,
+      updateViews: () => { renderedRanges.push(readRange()); },
+      invalidateView: vi.fn(),
+      setViewTimePolicy: vi.fn(),
+      suspendView: () => vi.fn(),
+      disposeView: vi.fn(),
+    },
+    queries: {
+      getViewContainer: () => null,
+      getViewCanvas: () => null,
+      getViewStatus: () => ({ phase: "ready", sampleTimeMs: 0, dirty: false, needsContinuousFrame: true }),
+      subscribeFrameDemand: () => vi.fn(),
+    },
+    destroy: vi.fn(),
+  };
+  const binding = await mountCanvasSceneView({ renderer, ...scene });
+  canvas.renderBinding = binding;
+  canvas.actions.setActiveTool("marquee");
+
+  const pointerAt = (cell: GridPoint) => {
+    const rect = canvas.view.queries.findClientRectForGridCell(cell);
+    if (rect === null) throw new Error("测试画布尚未就绪");
+    return {
+      pointerId: 1, pointerType: "mouse", buttons: 1,
+      clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2,
+      altKey: false, ctrlKey: false, metaKey: false, shiftKey: false,
+    };
+  };
+  const moveTo = (cell: GridPoint) => canvas.gestureAdapter.handlePointerMove({ ...pointerAt(cell), button: -1 });
+  canvas.gestureAdapter.handlePointerDown({ ...pointerAt({ x: 15, y: 10 }), button: 0 });
+  moveTo({ x: 18, y: 12 });
+
+  return { canvas, binding, frames, advanceFrame, readRange, renderedRanges, moveTo };
+}
+
 describe("canvas input ownership", () => {
+  it("同一帧先处理连续鼠标拖动，再绘制静止视口中的最新选框", async () => {
+    const { frames, advanceFrame, readRange, renderedRanges, moveTo } = await setupMarqueeFrames();
+    const firstRange = { x: 15, y: 10, width: 4, height: 3 };
+    expect(readRange()).toEqual(firstRange);
+    advanceFrame(16);
+    expect(renderedRanges).toEqual([firstRange]);
+
+    moveTo({ x: 21, y: 15 });
+    expect(readRange()).toEqual(firstRange);
+    const queuedFrames = frames.size;
+    advanceFrame(32);
+
+    expect(renderedRanges).toEqual([firstRange, { x: 15, y: 10, width: 7, height: 6 }]);
+    expect(queuedFrames).toBe(1);
+  });
+
+  it("解绑渲染时把排队中的框选移动交回独立输入帧", async () => {
+    const { canvas, binding, frames, advanceFrame, readRange, renderedRanges, moveTo } = await setupMarqueeFrames();
+    const firstRange = { x: 15, y: 10, width: 4, height: 3 };
+    advanceFrame(16);
+    moveTo({ x: 21, y: 15 });
+    expect(readRange()).toEqual(firstRange);
+
+    binding.dispose();
+    canvas.renderBinding = null;
+    expect(frames.size).toBe(1);
+    advanceFrame(32);
+
+    expect(readRange()).toEqual({ x: 15, y: 10, width: 7, height: 6 });
+    expect(renderedRanges).toEqual([firstRange]);
+    expect(frames.size).toBe(0);
+  });
+
   it("蓝图样式编辑画布实时继承名称并固定网格、图标和草地，不修改工作台风格且不启动仿真", () => {
     const { app, session } = setup();
     runInAction(() => {

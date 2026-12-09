@@ -326,10 +326,11 @@ export function createHypergryphMarqueeGestureModule(): GestureMappingModule<App
             canvas: context.canvas,
             editor,
             originButton: event.originButton,
+            startGridCell: event.startGridCell,
             position: event.position,
           });
 
-        case "touch dragstart":
+        case "touch dragstart": {
           if (
             editor === null
             || !event.longPress
@@ -353,12 +354,15 @@ export function createHypergryphMarqueeGestureModule(): GestureMappingModule<App
             return { status: "ignored" };
           }
 
+          const anchor = context.canvas.view.queries.findGridCellForClientPixelPoint(event.position);
           return startMarqueeDrag({
             canvas: context.canvas,
             editor,
-            position: event.position,
+            anchor,
+            currentPoint: anchor,
             marqueeType: context.canvas.state.toolInfo.marqueeType,
           });
+        }
 
         case "mouse dragmove":
         case "touch dragmove":
@@ -507,6 +511,7 @@ function startMouseMarqueeDrag(options: {
   canvas: CanvasInteractionController;
   editor: EditorContract;
   originButton: number;
+  startGridCell: GridPoint | null;
   position: GesturePosition;
 }): GestureHandleResult {
   if (options.originButton === 1) {
@@ -520,7 +525,8 @@ function startMouseMarqueeDrag(options: {
   return startMarqueeDrag({
     canvas: options.canvas,
     editor: options.editor,
-    position: options.position,
+    anchor: options.startGridCell,
+    currentPoint: options.canvas.view.queries.findGridCellForClientPixelPoint(options.position),
     marqueeType: options.originButton === 2
       ? EntityCollectionType.reverseMarquee
       : EntityCollectionType.marquee,
@@ -530,11 +536,12 @@ function startMouseMarqueeDrag(options: {
 function startMarqueeDrag(options: {
   canvas: CanvasInteractionController;
   editor: EditorContract;
-  position: GesturePosition;
+  anchor: GridPoint | null;
+  currentPoint: GridPoint | null;
   marqueeType: MarqueeCollectionType;
 }): GestureHandleResult {
-  const anchor = options.canvas.view.queries.findGridCellForClientPixelPoint(options.position);
-  if (anchor === null) {
+  const { anchor, currentPoint } = options;
+  if (anchor === null || currentPoint === null) {
     return { status: "ignored" };
   }
 
@@ -543,7 +550,7 @@ function startMarqueeDrag(options: {
   options.canvas.state.toolInfo.marqueeType = options.marqueeType;
   options.editor.actions.setMarqueeRange(
     options.marqueeType,
-    resolveGridRectFromPoints(anchor, anchor),
+    resolveGridRectFromPoints(anchor, currentPoint),
   );
   return { status: "handled" };
 }

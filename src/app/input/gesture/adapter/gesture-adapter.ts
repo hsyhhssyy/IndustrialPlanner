@@ -26,6 +26,7 @@ import type { WorldEntity } from "@/domain/document/world-document";
 import type { ActiveTool } from "@/domain/app/types/app-types";
 import type { EditorViewContract } from "@/domain/editor/editor-view-contract";
 import type { EditorViewState } from "@/domain/editor/editor-view-state";
+import type { GridPoint } from "@/domain/shared/grid";
 import { DEBUG_PERFORMANCE_STATISTICS_PERIOD_MS } from "@/shared/debug-performance-statistics";
 
 const TOUCH_LONG_PRESS_MS = 500;
@@ -193,6 +194,7 @@ interface MouseSession {
   readonly pressModifiers: GestureModifiers;
   readonly pressStartedAt: number;
   readonly startPosition: GesturePosition;
+  readonly startGridCell: GridPoint | null;
   lastPosition: GesturePosition;
   longPressIndicatorTimer: TimerHandle | null;
   longPressTimer: TimerHandle | null;
@@ -760,6 +762,7 @@ export class GestureAdapter {
       pressModifiers: getModifiers(event),
       pressStartedAt,
       startPosition: position,
+      startGridCell: this.canvas.view.queries.findGridCellForClientPixelPoint(position),
       lastPosition: position,
       longPressIndicatorTimer: null,
       longPressTimer: null,
@@ -825,6 +828,7 @@ export class GestureAdapter {
         buttons: event.buttons,
         position,
         startPosition: session.startPosition,
+        startGridCell: session.startGridCell,
         longPress: session.longPress,
         pointerEntity: this.resolvePointerEntityAt(position),
         modifiers: getModifiers(event),

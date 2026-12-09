@@ -142,6 +142,7 @@ function mouseDragStartEvent(gestureId = "drag-1"): GestureEvent {
     buttons: 1,
     position: { x: 4, y: 4 },
     startPosition: { x: 0, y: 0 },
+    startGridCell: null,
     longPress: false,
     pointerEntity: null,
     modifiers: emptyModifiers(),

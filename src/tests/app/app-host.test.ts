@@ -1438,6 +1438,104 @@ describe("createAppTestHost", () => {
     // expect(appHost.internalState.activeTool).toBe("select");
   });
 
+  it("previews and applies the full mouse marquee on the first drag movement", () => {
+    const workspace = createWorkspace();
+    const editorHost = createEditorTestHost(workspace);
+    editorHost.internalDocument.setSnapshot(createDummyWorldDocument());
+    getTestView(workspace).actions.setViewportClientRect({
+      left: 120,
+      top: 80,
+      width: 400,
+      height: 400,
+    });
+    const appHost = createAppTestHost(workspace);
+
+    try {
+      appHost.internalActions.setActiveTool("marquee");
+      const start = resolveClientPixelPointForGridCell(editorHost, { x: 1, y: 1 });
+      const end = resolveClientPixelPointForGridCell(editorHost, { x: 8, y: 7 });
+
+      appHost.gestureAdapter.handlePointerDown(pointerEvent({
+        clientX: start.x,
+        clientY: start.y,
+        buttons: 1,
+      }));
+      appHost.gestureAdapter.handlePointerMove(pointerEvent({
+        clientX: end.x,
+        clientY: end.y,
+        button: -1,
+        buttons: 1,
+      }));
+
+      expect(editorHost.state.marqueeGridRect).toEqual({ x: 1, y: 1, width: 8, height: 7 });
+      expect(editorHost.state.collections.marquee).toEqual(["dummy-entity-2"]);
+
+      appHost.gestureAdapter.handlePointerUp(pointerEvent({
+        clientX: end.x,
+        clientY: end.y,
+      }));
+
+      expect(editorHost.state.marqueeGridRect).toBeNull();
+      expect(editorHost.state.collections.selection).toEqual(["dummy-entity-2"]);
+    } finally {
+      appHost.dispose();
+      editorHost.dispose();
+    }
+  });
+
+  it("keeps the pressed world cell when the viewport moves during a mouse marquee hold", () => {
+    vi.useFakeTimers();
+
+    const workspace = createWorkspace();
+    const editorHost = createEditorTestHost(workspace);
+    editorHost.internalDocument.setSnapshot(createDummyWorldDocument());
+    const view = getTestView(workspace);
+    view.actions.setViewportClientRect({ left: 120, top: 80, width: 400, height: 400 });
+    view.actions.focusOnBounds({ x: 0, y: 0, width: 2, height: 2 }, { durationMs: 0, gridSize: 1 });
+    const appHost = createAppTestHost(workspace);
+
+    try {
+      appHost.internalActions.setActiveTool("marquee");
+      const pressedCell = { x: 1, y: 1 };
+      const start = resolveClientPixelPointForGridCell(editorHost, pressedCell);
+      expect(view.queries.findGridCellForClientPixelPoint(start)).toEqual(pressedCell);
+      view.actions.focusOnBounds({ x: 5, y: 3, width: 2, height: 2 }, { durationMs: 750, gridSize: 1 });
+
+      appHost.gestureAdapter.handlePointerDown(pointerEvent({
+        clientX: start.x,
+        clientY: start.y,
+        buttons: 1,
+      }));
+      view.actions.advance(750);
+      vi.advanceTimersByTime(750);
+
+      expect(appHost.gestureAdapter.getLongPressState()).toMatchObject({ visible: true, progress: 1 });
+      const cellUnderStart = view.queries.findGridCellForClientPixelPoint(start);
+      expect(cellUnderStart).not.toBeNull();
+      expect(cellUnderStart).not.toEqual(pressedCell);
+      const end = resolveClientPixelPointForGridCell(editorHost, { x: 8, y: 7 });
+
+      appHost.gestureAdapter.handlePointerMove(pointerEvent({
+        clientX: end.x,
+        clientY: end.y,
+        button: -1,
+        buttons: 1,
+      }));
+
+      expect(appHost.mainCanvas.state.runtime.marqueeAnchor).toEqual(pressedCell);
+      expect(editorHost.state.marqueeGridRect).toEqual({ x: 1, y: 1, width: 8, height: 7 });
+
+      appHost.gestureAdapter.handlePointerUp(pointerEvent({ clientX: end.x, clientY: end.y }));
+
+      expect(appHost.mainCanvas.state.runtime.marqueeAnchor).toBeNull();
+      expect(editorHost.state.marqueeGridRect).toBeNull();
+      expect(editorHost.state.collections.selection).toEqual(["dummy-entity-2"]);
+    } finally {
+      appHost.dispose();
+      editorHost.dispose();
+    }
+  });
+
   it("attaches pointerEntity from editor queries to pointer tap and dragstart events", () => {
     const workspace = createWorkspace();
     const editorHost = createEditorTestHost(workspace);

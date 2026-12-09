@@ -41,6 +41,14 @@ export class CanvasInteractionController {
   private inputAdapter: GestureAdapter | null = null;
   private inputRouter: GestureActionRouter<AppHost> | null = null;
   private inputDriver: ReturnType<typeof createDemandFrameDriver> | null = null;
+  private readonly inputFrame = {
+    needsFrame: () => !this.isInputSuspended
+      && (this.inputAdapter?.needsFrame() === true || this.inputRouter?.needsFrame() === true),
+    advanceFrame: (timeMs: number) => {
+      this.inputAdapter?.advanceFrame(timeMs);
+      this.inputRouter?.advanceFrame(timeMs);
+    },
+  };
   private readonly suspensions = new Map<symbol, string | null>();
   private binding: Awaited<ReturnType<typeof mountCanvasSceneView>> | null = null;
   private releaseRenderSuspension: (() => void) | null = null;
@@ -49,9 +57,17 @@ export class CanvasInteractionController {
   public set renderBinding(value: Awaited<ReturnType<typeof mountCanvasSceneView>> | null) {
     if (this.disposed && value !== null) { value.dispose(); return; }
     if (value === this.binding) return;
+    this.binding?.setInputFrame(null);
     this.releaseRenderSuspension?.();
     this.binding = value;
     this.releaseRenderSuspension = this.isInputSuspended ? value?.suspend() ?? null : null;
+    if (value === null) {
+      this.startStandaloneInputFrames();
+    } else {
+      this.inputDriver?.dispose();
+      this.inputDriver = null;
+      value.setInputFrame(this.inputFrame);
+    }
   }
   public get isInputSuspended(): boolean { return this.disposed || this.suspensions.size > 0; }
   /** 底图手势和窗口命令是两个输入通道；窗口仍由装配层及路由声明资格。 */
@@ -76,6 +92,7 @@ export class CanvasInteractionController {
       if (!this.suspensions.delete(token) || this.suspensions.size > 0) return;
       this.releaseRenderSuspension?.();
       this.releaseRenderSuspension = null;
+      this.wakeInput();
     };
   };
   public constructor(private readonly options: {
@@ -183,17 +200,25 @@ export class CanvasInteractionController {
   public attachGestureRouter(router: GestureActionRouter<AppHost>): void {
     if (this.inputRouter !== null) throw new Error("Canvas router is already attached.");
     this.inputRouter = router;
+    if (this.binding === null) this.startStandaloneInputFrames();
+    else this.binding.wakeInput();
+  }
+
+  private startStandaloneInputFrames(): void {
+    if (this.disposed || this.inputRouter === null) return;
     this.inputDriver = createDemandFrameDriver({
       request: (frame) => requestAnimationFrame(frame),
       cancel: (handle) => cancelAnimationFrame(handle),
-      needsFrame: () => !this.isInputSuspended && (this.inputAdapter?.needsFrame() === true || router.needsFrame()),
-      onFrame: (timeMs) => {
-        this.inputAdapter?.advanceFrame(timeMs);
-        router.advanceFrame(timeMs);
-      },
+      needsFrame: this.inputFrame.needsFrame,
+      onFrame: this.inputFrame.advanceFrame,
     });
+    this.inputDriver.wake();
   }
-  public wakeInput(): void { this.inputDriver?.wake(); }
+
+  public wakeInput(): void {
+    if (this.binding === null) this.inputDriver?.wake();
+    else this.binding.wakeInput();
+  }
   public cancelInput(): void {
     this.inputRouter?.cancel();
     this.view.actions.cancelMotion();
