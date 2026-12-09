@@ -167,6 +167,9 @@ describe("createHypergryphMarqueeGestureModule", () => {
       ],
     );
     expect(context.canvas.state.runtime.canvasRightDockToolbar.items[0]?.presentation).toBe("shortcut");
+    expect(module.handle(uiButtonMouseTapEvent("canvas-top-left-corner-toolbar-button-toggle-reverse-marquee-on"), context))
+      .toEqual({ status: "handled" });
+    expect(context.canvas.state.runtime.marqueeMode).toBe(EntityCollectionType.reverseMarquee);
 
     expect(handleKeyboardShortcutThroughRouter({
       module,
@@ -176,7 +179,8 @@ describe("createHypergryphMarqueeGestureModule", () => {
     expect(editor.actions.cancelMarquee).toHaveBeenCalledTimes(1);
     expect(editor.actions.clearCollection).toHaveBeenCalledWith(EntityCollectionType.selection);
     expect(context.canvas.state.activeTool).toBe("select");
-    expect(context.canvas.state.runtime.marqueeAnchor).toBeNull();
+    expect(context.canvas.state.runtime.marqueeDrag).toBeNull();
+    expect(context.canvas.state.runtime.marqueeMode).toBe(EntityCollectionType.marquee);
     expect(context.canvas.state.toolInfo.marqueeType).toBe(EntityCollectionType.marquee);
   });
 
@@ -521,7 +525,7 @@ describe("createHypergryphMarqueeGestureModule", () => {
         context,
       ),
     ).toEqual({ status: "handled" });
-    expect(module.handle(mouseDragEndEvent(), context).status).toBe("handled");
+    expect(module.handle(mouseDragEndEvent(0), context).status).toBe("handled");
 
     expect(editor.actions.applyMarquee).toHaveBeenCalledTimes(1);
     expect(editor.actions.addToCollection).not.toHaveBeenCalled();
@@ -583,7 +587,7 @@ describe("createHypergryphMarqueeGestureModule", () => {
 
     expect(result).toEqual({ status: "handled" });
     expect(context.canvas.state.activeTool).toBe("marquee");
-    expect(context.canvas.state.runtime.marqueeAnchor).toEqual({ x: 3, y: 4 });
+    expect(context.canvas.state.runtime.marqueeDrag?.anchor).toEqual({ x: 3, y: 4 });
     expect(context.canvas.state.toolInfo.marqueeType).toBe(EntityCollectionType.marquee);
     expect(editor.actions.setMarqueeRange).toHaveBeenCalledWith(
       EntityCollectionType.marquee,
@@ -620,7 +624,7 @@ describe("createHypergryphMarqueeGestureModule", () => {
       "canvas-top-left-corner-toolbar-button-toggle-reverse-marquee",
     ]);
     expect(appHost.internalState.workbench.rightDockOpen).toBe(false);
-    expect(context.canvas.state.runtime.marqueeAnchor).toEqual({ x: 6, y: 7 });
+    expect(context.canvas.state.runtime.marqueeDrag?.anchor).toEqual({ x: 6, y: 7 });
     expect(context.canvas.state.toolInfo.marqueeType).toBe(EntityCollectionType.marquee);
     expect(editor.actions.setMarqueeRange).toHaveBeenCalledWith(
       EntityCollectionType.marquee,
@@ -647,7 +651,7 @@ describe("createHypergryphMarqueeGestureModule", () => {
 
     expect(result).toEqual({ status: "ignored" });
     expect(context.canvas.state.activeTool).toBe("select");
-    expect(context.canvas.state.runtime.marqueeAnchor).toBeNull();
+    expect(context.canvas.state.runtime.marqueeDrag).toBeNull();
     expect(editor.actions.setMarqueeRange).not.toHaveBeenCalled();
   });
 
@@ -688,7 +692,59 @@ describe("createHypergryphMarqueeGestureModule", () => {
 
     expect(module.handle(mouseDragEndEvent(), context)).toEqual({ status: "handled" });
     expect(editor.actions.applyMarquee).toHaveBeenCalledTimes(1);
-    expect(context.canvas.state.runtime.marqueeAnchor).toBeNull();
+    expect(context.canvas.state.runtime.marqueeDrag).toBeNull();
+  });
+
+  it("swaps mouse drag actions until the toolbar returns to normal marquee", () => {
+    const { context, editor } = createContext({
+      activeTool: "marquee",
+      selectedEntityIds: ["entity-b"],
+    });
+    const module = createHypergryphMarqueeGestureModule();
+    const { runtime, toolInfo } = context.canvas.state;
+
+    function drag(originButton: 0 | 2, expectedType: typeof toolInfo.marqueeType): void {
+      const mode = runtime.marqueeMode;
+      const end = { x: 19.2, y: 0.2 };
+      expect(module.handle(mouseDragStartEvent({
+        originButton,
+        pointerEntity: null,
+        position: { x: 22.2, y: 2.2 },
+        startGridCell: { x: 22, y: 2 },
+      }), context)).toEqual({ status: "handled" });
+      expect(toolInfo.marqueeType).toBe(expectedType);
+
+      expect(module.handle(mouseDragMoveEvent({ originButton, position: end }), context))
+        .toEqual({ status: "handled" });
+      expect(editor.actions.setMarqueeRange).toHaveBeenLastCalledWith(
+        expectedType,
+        { x: 19, y: 0, width: 4, height: 3 },
+      );
+      expect(module.handle(mouseDragEndEvent(originButton, end), context)).toEqual({ status: "handled" });
+      expect([...editor.state.collections.selection]).toEqual(
+        expectedType === EntityCollectionType.marquee ? ["entity-b", "entity-a"] : ["entity-b"],
+      );
+      expect(runtime.marqueeDrag).toBeNull();
+      expect(runtime.marqueeMode).toBe(mode);
+      expect(toolInfo.marqueeType).toBe(mode);
+    }
+
+    drag(0, EntityCollectionType.marquee);
+    drag(2, EntityCollectionType.reverseMarquee);
+    drag(0, EntityCollectionType.marquee);
+
+    expect(module.handle(uiButtonMouseTapEvent("canvas-top-left-corner-toolbar-button-toggle-reverse-marquee-on"), context))
+      .toEqual({ status: "handled" });
+    expect(runtime.marqueeMode).toBe(EntityCollectionType.reverseMarquee);
+    drag(0, EntityCollectionType.reverseMarquee);
+    drag(2, EntityCollectionType.marquee);
+    drag(0, EntityCollectionType.reverseMarquee);
+
+    expect(module.handle(uiButtonMouseTapEvent("canvas-top-left-corner-toolbar-button-toggle-reverse-marquee-off"), context))
+      .toEqual({ status: "handled" });
+    expect(runtime.marqueeMode).toBe(EntityCollectionType.marquee);
+    drag(0, EntityCollectionType.marquee);
+    drag(2, EntityCollectionType.reverseMarquee);
   });
 
   it("ignores middle mouse drag and non-long-press touch drag", () => {
@@ -718,7 +774,7 @@ describe("createHypergryphMarqueeGestureModule", () => {
     expect(middleMouseResult).toEqual({ status: "ignored" });
     expect(touchResult).toEqual({ status: "ignored" });
     expect(editor.actions.setMarqueeRange).not.toHaveBeenCalled();
-    expect(context.canvas.state.runtime.marqueeAnchor).toBeNull();
+    expect(context.canvas.state.runtime.marqueeDrag).toBeNull();
   });
 
   it("does not enter marquee on middle mouse drag even when immediate marquee is enabled", () => {
@@ -743,7 +799,7 @@ describe("createHypergryphMarqueeGestureModule", () => {
 
     expect(result).toEqual({ status: "ignored" });
     expect(context.canvas.state.activeTool).toBe("select");
-    expect(context.canvas.state.runtime.marqueeAnchor).toBeNull();
+    expect(context.canvas.state.runtime.marqueeDrag).toBeNull();
     expect(editor.actions.setMarqueeRange).not.toHaveBeenCalled();
   });
 
@@ -780,6 +836,8 @@ describe("createHypergryphMarqueeGestureModule", () => {
         context,
       ),
     ).toEqual({ status: "handled" });
+    expect(context.canvas.state.runtime.marqueeMode).toBe(EntityCollectionType.marquee);
+    expect(context.canvas.state.toolInfo.marqueeType).toBe(EntityCollectionType.reverseMarquee);
   });
 
   it("resets logistics suppression when exiting marquee", () => {
@@ -836,6 +894,7 @@ describe("createHypergryphMarqueeGestureModule", () => {
     expect(exitContext.editor.actions.cancelMarquee).toHaveBeenCalledTimes(1);
     expect(exitContext.editor.actions.clearCollection).toHaveBeenCalledWith(EntityCollectionType.selection);
     expect(exitContext.context.canvas.state.activeTool).toBe("select");
+    expect(exitContext.context.canvas.state.runtime.marqueeDrag).toBeNull();
     expect(exitContext.appHost.internalState.workbench.rightDockOpen).toBe(false);
   });
 });
@@ -1023,7 +1082,9 @@ function createContext(options: { activeTool?: "select" | "move" | "marquee" | "
   test.app.internalState.settings.hypergryphImmediateMarquee = options.hypergryphImmediateMarquee ?? false;
   test.app.internalState.workbench.leftDockOpen = options.leftDockOpen ?? true;
   test.app.internalState.workbench.rightDockOpen = options.rightDockOpen ?? true;
-  test.canvas.state.runtime.marqueeAnchor = options.marqueeAnchor ?? null;
+  test.canvas.state.runtime.marqueeDrag = options.marqueeAnchor
+    ? { anchor: options.marqueeAnchor, type: EntityCollectionType.marquee }
+    : null;
   for (const entityId of options.selectedEntityIds ?? []) test.editor.actions.addToCollection({ collectionType: EntityCollectionType.selection, entityId });
   for (const key of ["setMarqueeRange", "applyMarquee", "cancelMarquee", "clearCollection", "addToCollection", "removeFromCollection", "setLogisticsSuppression", "setHoverPoint", "clearHoverPoint"] as const) vi.spyOn(test.editor.actions, key);
   for (const key of ["setActiveTool", "showCanvasRightDockToolbar", "hideCanvasRightDockToolbar", "showCanvasTopLeftCornerToolbar", "hideCanvasTopLeftCornerToolbar"] as const) vi.spyOn(test.canvas.actions, key);
@@ -1163,7 +1224,7 @@ function mouseDragStartEvent(options: {
     gestureId: "mouse-drag-1",
     originButton: options.originButton,
     button: options.originButton,
-    buttons: 1,
+    buttons: [1, 4, 2][options.originButton] ?? 0,
     position: options.position ?? { x: 2, y: 2 },
     startPosition: options.position ?? { x: 2, y: 2 },
     startGridCell: options.startGridCell,
@@ -1175,13 +1236,15 @@ function mouseDragStartEvent(options: {
 }
 
 function mouseDragMoveEvent(options: {
+  originButton?: 0 | 2;
   position: GridPoint;
 }) {
+  const originButton = options.originButton ?? 2;
   return {
     type: "mouse dragmove" as const,
     gestureId: "mouse-drag-1",
-    originButton: 2,
-    buttons: 2,
+    originButton,
+    buttons: originButton === 0 ? 1 : 2,
     position: options.position,
     delta: { x: 1, y: 1 },
     longPress: false,
@@ -1190,15 +1253,15 @@ function mouseDragMoveEvent(options: {
   };
 }
 
-function mouseDragEndEvent() {
+function mouseDragEndEvent(originButton: 0 | 2 = 2, position: GridPoint = { x: 2, y: 3 }) {
   return {
     type: "mouse dragend" as const,
     gestureId: "mouse-drag-1",
-    originButton: 2,
-    releaseButton: 2,
-    button: 2,
+    originButton,
+    releaseButton: originButton,
+    button: originButton,
     buttons: 0,
-    position: { x: 2, y: 3 },
+    position,
     reason: "release" as const,
     longPress: false,
     modifiers: emptyModifiers(),

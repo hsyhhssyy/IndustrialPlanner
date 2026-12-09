@@ -1522,12 +1522,12 @@ describe("createAppTestHost", () => {
         buttons: 1,
       }));
 
-      expect(appHost.mainCanvas.state.runtime.marqueeAnchor).toEqual(pressedCell);
+      expect(appHost.mainCanvas.state.runtime.marqueeDrag?.anchor).toEqual(pressedCell);
       expect(editorHost.state.marqueeGridRect).toEqual({ x: 1, y: 1, width: 8, height: 7 });
 
       appHost.gestureAdapter.handlePointerUp(pointerEvent({ clientX: end.x, clientY: end.y }));
 
-      expect(appHost.mainCanvas.state.runtime.marqueeAnchor).toBeNull();
+      expect(appHost.mainCanvas.state.runtime.marqueeDrag).toBeNull();
       expect(editorHost.state.marqueeGridRect).toBeNull();
       expect(editorHost.state.collections.selection).toEqual(["dummy-entity-2"]);
     } finally {

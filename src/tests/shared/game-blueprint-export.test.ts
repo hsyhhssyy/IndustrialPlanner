@@ -322,6 +322,10 @@ describe("game-blueprint-export", () => {
     const pipeNodes = result.blueprint!.blue_print_data.nodes.filter((n) => n.template_id === "log_pipe_01");
     expect(beltNodes).toHaveLength(2);
     expect(pipeNodes).toHaveLength(1);
+    expect(beltNodes.map(({ transform }) => (transform as GameBlueprintLogisticsTransform).points)).toEqual([
+      [{ x: 0, z: 2 }, { x: 0, z: 2 }],
+      [{ x: 2, z: 2 }, { x: 4, z: 2 }, { x: 4, z: 0 }],
+    ]);
 
     // 传送带 points 无 y，管道 points 全部带 y: 3
     for (const node of beltNodes) {

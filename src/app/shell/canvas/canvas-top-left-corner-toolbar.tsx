@@ -121,6 +121,7 @@ export const CanvasTopLeftCornerToolbar = observer(function CanvasTopLeftCornerT
     event: ReactPointerEvent<HTMLButtonElement>,
     buttonId: CanvasTopLeftCornerToolbarButtonId,
   ) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
     const availability = canvas.getTopLeftButtonAvailability(buttonId);
     if (!availability.supported || !availability.enabled) return;
     const currentOffButtonIds = showingOffButtonIdsRef.current.filter((currentButtonId) =>

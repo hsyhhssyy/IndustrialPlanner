@@ -1,6 +1,7 @@
 import type { CanvasInteractionController } from "@/app/canvas";
 import type { AppHost } from "@/app/host/app-host";
 import type { GesturePosition } from "@/app/input/gesture/adapter";
+import { action } from "mobx";
 import { SHORTCUT_KEY } from "@/app/actions/keyboard-shortcut-manager";
 import { hasPlaceableEntityDefinitionInCurrentBase } from "@/app/placement-zone-availability";
 import type { WorldEntity } from "@/domain/document/world-document";
@@ -128,7 +129,7 @@ export function createHypergryphMarqueeGestureModule(): GestureMappingModule<App
 
       return false;
     },
-    handle(event, context) {
+    handle: action<GestureMappingModule<AppHost>["handle"]>((event, context) => {
       const editor = context.canvas.editor;
 
       switch (event.type) {
@@ -360,7 +361,7 @@ export function createHypergryphMarqueeGestureModule(): GestureMappingModule<App
             editor,
             anchor,
             currentPoint: anchor,
-            marqueeType: context.canvas.state.toolInfo.marqueeType,
+            marqueeType: context.canvas.state.runtime.marqueeMode,
           });
         }
 
@@ -369,7 +370,6 @@ export function createHypergryphMarqueeGestureModule(): GestureMappingModule<App
           if (
             editor === null
             || context.canvas.state.activeTool !== "marquee"
-            || context.canvas.state.runtime.marqueeAnchor === null
           ) {
             return { status: "ignored" };
           }
@@ -385,13 +385,13 @@ export function createHypergryphMarqueeGestureModule(): GestureMappingModule<App
           if (
             editor === null
             || context.canvas.state.activeTool !== "marquee"
-            || context.canvas.state.runtime.marqueeAnchor === null
+            || context.canvas.state.runtime.marqueeDrag === null
           ) {
             return { status: "ignored" };
           }
 
           editor.actions.applyMarquee();
-          context.canvas.state.runtime.marqueeAnchor = null;
+          context.canvas.state.runtime.marqueeDrag = null;
           editor.actions.setHoverPoint(event.position, context.canvas.view.state);
           showMarqueeRightDockToolbar(context.canvas, editor);
           return { status: "handled" };
@@ -399,7 +399,7 @@ export function createHypergryphMarqueeGestureModule(): GestureMappingModule<App
         default:
           return { status: "ignored" };
       }
-    },
+    }),
   };
 }
 
@@ -431,7 +431,7 @@ function handleUiButtonTap(options: {
         return { status: "ignored" };
       }
 
-      options.canvas.state.toolInfo.marqueeType = EntityCollectionType.reverseMarquee;
+      options.canvas.state.runtime.marqueeMode = EntityCollectionType.reverseMarquee;
       return { status: "handled" };
 
     case TOGGLE_REVERSE_MARQUEE_OFF:
@@ -439,7 +439,7 @@ function handleUiButtonTap(options: {
         return { status: "ignored" };
       }
 
-      options.canvas.state.toolInfo.marqueeType = EntityCollectionType.marquee;
+      options.canvas.state.runtime.marqueeMode = EntityCollectionType.marquee;
       return { status: "handled" };
 
     case TOGGLE_PIPE_ON:
@@ -522,12 +522,15 @@ function startMouseMarqueeDrag(options: {
     return { status: "ignored" };
   }
 
+  const isReverseMode = options.canvas.state.runtime.marqueeMode === EntityCollectionType.reverseMarquee;
+  const isRightButton = options.originButton === 2;
+  const isReverseDrag = isReverseMode !== isRightButton;
   return startMarqueeDrag({
     canvas: options.canvas,
     editor: options.editor,
     anchor: options.startGridCell,
     currentPoint: options.canvas.view.queries.findGridCellForClientPixelPoint(options.position),
-    marqueeType: options.originButton === 2
+    marqueeType: isReverseDrag
       ? EntityCollectionType.reverseMarquee
       : EntityCollectionType.marquee,
   });
@@ -546,8 +549,7 @@ function startMarqueeDrag(options: {
   }
 
   options.canvas.workbench.internalActions.setAttachmentFocus(null);
-  options.canvas.state.runtime.marqueeAnchor = anchor;
-  options.canvas.state.toolInfo.marqueeType = options.marqueeType;
+  options.canvas.state.runtime.marqueeDrag = { anchor, type: options.marqueeType };
   options.editor.actions.setMarqueeRange(
     options.marqueeType,
     resolveGridRectFromPoints(anchor, currentPoint),
@@ -560,15 +562,19 @@ function updateMarqueeRange(options: {
   editor: EditorContract;
   position: GesturePosition;
 }): GestureHandleResult {
-  const anchor = options.canvas.state.runtime.marqueeAnchor;
+  const drag = options.canvas.state.runtime.marqueeDrag;
+  if (drag === null) {
+    return { status: "ignored" };
+  }
+
   const currentPoint = options.canvas.view.queries.findGridCellForClientPixelPoint(options.position);
-  if (anchor === null || currentPoint === null) {
+  if (currentPoint === null) {
     return { status: "ignored" };
   }
 
   options.editor.actions.setMarqueeRange(
-    options.canvas.state.toolInfo.marqueeType,
-    resolveGridRectFromPoints(anchor, currentPoint),
+    drag.type,
+    resolveGridRectFromPoints(drag.anchor, currentPoint),
   );
   return { status: "handled" };
 }
@@ -593,8 +599,8 @@ export function cleanupMarquee(canvas: CanvasInteractionController, editor: Edit
     editor?.actions.clearCollection(EntityCollectionType.selection);
   }
   resetMarqueeLogisticsSuppression(editor);
-  canvas.state.runtime.marqueeAnchor = null;
-  canvas.state.toolInfo.marqueeType = EntityCollectionType.marquee;
+  canvas.state.runtime.marqueeDrag = null;
+  canvas.state.runtime.marqueeMode = EntityCollectionType.marquee;
   canvas.actions.hideCanvasRightDockToolbar();
 }
 

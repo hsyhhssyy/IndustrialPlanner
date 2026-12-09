@@ -19,16 +19,21 @@ export function createScenePresentation(options: {
   readonly regionAnnotations?: ScenePresentation["regionAnnotations"];
 }) {
   const regionAnnotations = observable.box(options.regionAnnotations, { deep: false });
-  const read = (): ScenePresentation => ({
-    settings: { ...Object.fromEntries(PRESENTATION_KEYS.map((key) => [key, options.app.state.settings[key]])),
-      ...options.settings } as ScenePresentationSettings,
-    theme: options.app.state.theme,
-    screenProfile: { ...options.app.state.screenProfile },
-    ...options.readTools(),
-    showBaseBoundary: options.showBaseBoundary,
-    regionAnnotations: regionAnnotations.get(),
-    attachmentFocus: options.app.internalState.runtime.attachmentFocus,
-  });
+  const read = (): ScenePresentation => {
+    const { activeTool, moveKind, toolInfo } = options.readTools();
+    return {
+      settings: { ...Object.fromEntries(PRESENTATION_KEYS.map((key) => [key, options.app.state.settings[key]])),
+        ...options.settings } as ScenePresentationSettings,
+      theme: options.app.state.theme,
+      screenProfile: { ...options.app.state.screenProfile },
+      activeTool,
+      moveKind,
+      toolInfo: { marqueeType: toolInfo.marqueeType, darkPipeLink: toolInfo.darkPipeLink },
+      showBaseBoundary: options.showBaseBoundary,
+      regionAnnotations: regionAnnotations.get(),
+      attachmentFocus: options.app.internalState.runtime.attachmentFocus,
+    };
+  };
   const snapshot = createSnapshotStore(read());
   const dispose = reaction(read, (next) => snapshot.setSnapshot(next), { equals: comparer.structural });
   return { snapshot: { getSnapshot: snapshot.getSnapshot, subscribe: snapshot.subscribe },

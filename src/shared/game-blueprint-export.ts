@@ -1943,6 +1943,10 @@ function buildLogisticsNode(
       ? { x: normalizeZero(point.x), y: PIPE_ELEVATION_Y, z: normalizeZero(depth - 1 - point.y) }
       : { x: normalizeZero(point.x), z: normalizeZero(depth - 1 - point.y) },
   );
+  // 官方蓝图要求单格传送带的起点和终点都写入同一坐标。
+  if (!isPipe && points.length === 1) {
+    points.push({ ...points[0]! });
+  }
 
   return {
     template_id: polyline.templateId,

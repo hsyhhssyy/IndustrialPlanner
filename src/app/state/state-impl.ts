@@ -587,7 +587,18 @@ export interface CanvasRuntimeStateReadWrite {
   singlePlacementContinuous: boolean;
   selectingPlacementGroup: PlacementGroup | null;
   logisticsPlacement: LogisticsPlacementRuntimeStateReadWrite;
-  marqueeAnchor: GridPoint | null;
+  // AI-REMOVED 2026-12-09:
+  // Reason: 框选锚点与起手时确定的动作共同构成一次拖拽。
+  // Trigger: ST3-RQ-024 要求工具栏模式在单次反向拖拽后继续生效。
+  // Evidence: 鼠标拖拽原先用同一个 marqueeType 覆盖工具栏模式。
+  // Replacement: 下方 marqueeDrag。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // marqueeAnchor: GridPoint | null;
+  marqueeMode: MarqueeCollectionType;
+  marqueeDrag: { readonly anchor: GridPoint; readonly type: MarqueeCollectionType } | null;
   canvasFloatingToolbar: CanvasFloatingToolbarStateReadWrite;
   canvasRightDockToolbar: CanvasRightDockToolbarStateReadWrite;
   canvasTopLeftCornerToolbar: CanvasTopLeftCornerToolbarStateReadWrite;
@@ -625,7 +636,7 @@ export interface LogisticsPlacementRuntimeStateReadWrite {
 }
 
 export interface ToolInfoReadWrite extends ToolInfo {
-  marqueeType: MarqueeCollectionType;
+  readonly marqueeType: MarqueeCollectionType;
   darkPipeLink: (DarkPipeLinkToolState & { readonly sourceBaseId: string }) | null;
 }
 
@@ -929,7 +940,18 @@ class CanvasRuntimeStateReadWriteImpl implements CanvasRuntimeStateReadWrite {
   singlePlacementContinuous = false;
   selectingPlacementGroup: PlacementGroup | null = null;
   logisticsPlacement: LogisticsPlacementRuntimeStateReadWrite = new LogisticsPlacementRuntimeStateReadWriteImpl();
-  marqueeAnchor: GridPoint | null = null;
+  // AI-REMOVED 2026-12-09:
+  // Reason: 拖拽起始格与动作在同一状态中初始化和清理。
+  // Trigger: ST3-RQ-024 要求同一次拖拽使用起手动作。
+  // Evidence: 框选模块从拖拽开始到结束同时使用锚点与动作。
+  // Replacement: 下方 marqueeDrag。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // marqueeAnchor: GridPoint | null = null;
+  marqueeMode: MarqueeCollectionType = EntityCollectionType.marquee;
+  marqueeDrag: CanvasRuntimeStateReadWrite["marqueeDrag"] = null;
   canvasFloatingToolbar: CanvasFloatingToolbarStateReadWrite = new CanvasFloatingToolbarStateReadWriteImpl();
   canvasRightDockToolbar: CanvasRightDockToolbarStateReadWrite = new CanvasRightDockToolbarStateReadWriteImpl();
   canvasTopLeftCornerToolbar: CanvasTopLeftCornerToolbarStateReadWrite = new CanvasTopLeftCornerToolbarStateReadWriteImpl();
@@ -949,11 +971,14 @@ public constructor() {
 }
 
 class ToolInfoReadWriteImpl implements ToolInfoReadWrite {
-  marqueeType: MarqueeCollectionType = EntityCollectionType.marquee;
   darkPipeLink: ToolInfoReadWrite["darkPipeLink"] = null;
 
-  public constructor() {
-    makeAutoObservable(this, {}, { autoBind: true });
+  public constructor(private readonly canvasRuntime: CanvasRuntimeStateReadWrite) {
+    makeAutoObservable<this, "canvasRuntime">(this, { canvasRuntime: false }, { autoBind: true });
+  }
+
+  public get marqueeType(): MarqueeCollectionType {
+    return this.canvasRuntime.marqueeDrag?.type ?? this.canvasRuntime.marqueeMode;
   }
 }
 
@@ -1064,8 +1089,8 @@ export function createUiStateReadWrite(): UiStateReadWrite {
 export class CanvasInteractionStateReadWriteImpl {
   activeTool: ActiveTool = "select";
   placementPanelSuppressed = false;
-  toolInfo: ToolInfoReadWrite = new ToolInfoReadWriteImpl();
   runtime: CanvasRuntimeStateReadWrite = new CanvasRuntimeStateReadWriteImpl();
+  toolInfo: ToolInfoReadWrite = new ToolInfoReadWriteImpl(this.runtime);
   constructor() { makeAutoObservable(this, {}, { autoBind: true }); }
   setPlacementPanelSuppressed(suppressed: boolean): void { this.placementPanelSuppressed = suppressed; }
   public get moveKind(): "ordinary" | "batch" | null {

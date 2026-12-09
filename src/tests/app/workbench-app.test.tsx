@@ -2798,6 +2798,32 @@ describe("WorkbenchApp", () => {
     expect(reverseMarqueeButton?.getAttribute("aria-pressed")).toBe("false");
 
     act(() => {
+      if (reverseMarqueeButton === null) {
+        return;
+      }
+
+      dispatchPointerEvent(reverseMarqueeButton, "pointerdown", {
+        pointerId: 30,
+        pointerType: "mouse",
+        clientX: 464,
+        clientY: 124,
+        button: 2,
+        buttons: 2,
+      });
+      dispatchPointerEvent(reverseMarqueeButton, "pointerup", {
+        pointerId: 30,
+        pointerType: "mouse",
+        clientX: 464,
+        clientY: 124,
+        button: 2,
+        buttons: 0,
+      });
+    });
+
+    expect(reverseMarqueeButton?.textContent).toBe("切换到反选");
+    expect(reverseMarqueeButton?.getAttribute("aria-pressed")).toBe("false");
+
+    act(() => {
       if (pipeButton === null) {
         return;
       }

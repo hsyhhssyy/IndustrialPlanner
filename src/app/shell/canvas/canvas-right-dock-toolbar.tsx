@@ -1,4 +1,5 @@
 import type { CanvasOperationId } from "@/domain/shared/canvas-operation";
+import { EntityCollectionType } from "@/domain/editor/types/editor-types";
 import { observer } from "mobx-react-lite";
 
 import type { CanvasInteractionController } from "@/app/canvas";
@@ -328,6 +329,11 @@ const CANVAS_RIGHT_DOCK_TOOLBAR_DEFINITIONS: Partial<Record<
   },
 };
 
+const REVERSE_MARQUEE_SHORTCUT_OPERATION_IDS: Partial<Record<CanvasOperationId, CanvasOperationId>> = {
+  "marquee-select": "marquee-deselect",
+  "marquee-deselect": "marquee-select",
+};
+
 function joinClassNames(values: Array<string | undefined | false>): string {
   return values.filter(Boolean).join(" ");
 }
@@ -337,6 +343,7 @@ export const CanvasRightDockToolbar = observer(function CanvasRightDockToolbar({
   items,
 }: CanvasRightDockToolbarProps) {
   const t = canvas.workbench.actions.translate;
+  const isReverseMarquee = canvas.state.runtime.marqueeMode === EntityCollectionType.reverseMarquee;
   // AI-REMOVED 2026-06-19:
   // Reason: 右侧工具栏只负责渲染手势模组声明的按钮，不应持有“保存蓝图何时显示”的业务规则。
   // Trigger: marquee 模式下选区操作按钮的显示规则统一回收到手势模组。
@@ -360,9 +367,13 @@ export const CanvasRightDockToolbar = observer(function CanvasRightDockToolbar({
     const wantsButton = item.presentation === "button" || item.presentation === "both";
     const wantsShortcut = item.presentation === "shortcut" || item.presentation === "both";
     const button = wantsButton ? definition.button ?? null : null;
-    const shortcut = wantsShortcut && definition.shortcut
+    const shortcutOperationId = isReverseMarquee
+      ? REVERSE_MARQUEE_SHORTCUT_OPERATION_IDS[item.operationId] ?? item.operationId
+      : item.operationId;
+    const shortcutDefinition = CANVAS_RIGHT_DOCK_TOOLBAR_DEFINITIONS[shortcutOperationId]?.shortcut;
+    const shortcut = wantsShortcut && shortcutDefinition
       ? resolveCanvasRightDockToolbarShortcut(
-        definition.shortcut,
+        shortcutDefinition,
         canvas.workbench.internalActions.getKeyboardShortcutFor,
       )
       : null;
