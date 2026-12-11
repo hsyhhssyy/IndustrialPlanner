@@ -110,6 +110,11 @@ function getClipFrame(clip: FormationClip, frameIndex: number, textures: Formati
 }
 
 function place(sprite: Sprite, texture: Texture | null, rect: FormationRect): void {
+  const renderGroup = sprite.parentRenderGroup;
+  if (renderGroup && sprite.visible && texture && sprite.texture.source !== texture.source) {
+    // Pixi 的旧批次可能继续绑定已被阵型纹理缓存释放的源，即使批次中已经没有 Sprite 使用它。
+    renderGroup.structureDidChange = true;
+  }
   sprite.visible = texture !== null;
   sprite.texture = texture ?? Texture.EMPTY;
   if (!texture) return;

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
-import { Bounds, Container, Text, Texture } from "pixi.js";
+import { Bounds, Container, Rectangle, Sprite, Text, Texture, TextureSource } from "pixi.js";
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
-import { resolveBlueprintFormationCanvasRect, resolveFormationCanvasRect, resolveFormationMarkerDirection, resolveFormationPlayback } from "@/renderer/ranges/formation-sprite";
+import { FormationSprite, resolveBlueprintFormationCanvasRect, resolveFormationCanvasRect, resolveFormationMarkerDirection, resolveFormationPlayback } from "@/renderer/ranges/formation-sprite";
 import { FormationSpriteLayer, type FormationSpriteInstance } from "@/renderer/ranges/formation-sprite-layer";
 import { FormationTextures } from "@/renderer/ranges/formation-textures";
 import { RenderResourceScope } from "@/renderer/texture";
@@ -37,6 +37,49 @@ describe("阵列贴图定位", () => {
 });
 
 describe("蓝图阵列贴图", () => {
+  it("换用另一纹理源时重建 Pixi 批次，同图集换帧时复用批次", () => {
+    const stage = new Container({ isRenderGroup: true });
+    const projection = stage.addChild(new Container({ isRenderGroup: true }));
+    const renderGroup = projection.renderGroup!;
+    const formation = new FormationSprite("phase-change", true);
+    const heng = new Texture({ source: new TextureSource({ width: 32, height: 32 }) });
+    const hui = new Texture({ source: new TextureSource({ width: 64, height: 32 }), frame: new Rectangle(0, 0, 32, 32) });
+    const huiNextFrame = new Texture({ source: hui.source, frame: new Rectangle(32, 0, 32, 32) });
+
+    try {
+      formation.attach({
+        background: stage, entity: stage, entityLow: stage, entityHigh: stage, logisticsBelt: stage,
+        logisticsPipe: stage, draft: stage, overlay: stage, blueprintProjection: () => projection,
+      });
+      formation.updateBlueprint(heng, 32, 32);
+      const body = projection.getChildByLabel("formation-body", true);
+      if (!(body instanceof Sprite)) throw new Error("阵列主体未挂载到投影层");
+      expect(body.parentRenderGroup).toBe(renderGroup);
+      expect(body.texture).toBe(heng);
+
+      // 模拟上一次绘制已生成批次，下一帧只处理纹理变化。
+      renderGroup.structureDidChange = false;
+      formation.updateBlueprint(hui, 32, 32);
+      heng.destroy(true);
+      expect(body.texture).toBe(hui);
+      expect(renderGroup.structureDidChange).toBe(true);
+
+      renderGroup.structureDidChange = false;
+      formation.updateBlueprint(huiNextFrame, 32, 32);
+      expect(body.texture).toBe(huiNextFrame);
+      expect(renderGroup.structureDidChange).toBe(false);
+
+      formation.updateBlueprint(huiNextFrame, 32, 32);
+      expect(renderGroup.structureDidChange).toBe(false);
+    } finally {
+      formation.destroy();
+      stage.destroy({ children: true });
+      if (!heng.destroyed) heng.destroy(true);
+      huiNextFrame.destroy();
+      hui.destroy(true);
+    }
+  });
+
   it.each([0, 90, 180, 270] as const)("画布朝向 %s° 时保留完整原图，主框对齐阵列足印", displayRotation => {
     const gridRect = { x: 20, y: 31, width: 5, height: 5 };
     const projection = { displayRotation, viewportCenter: { x: 24, y: 32 },
