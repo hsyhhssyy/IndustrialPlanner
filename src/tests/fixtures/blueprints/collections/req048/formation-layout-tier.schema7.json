@@ -3,7 +3,7 @@
   "blueprintId": "fixture:req048:formation-layout-tier",
   "version": "fixture-v1",
   "name": "两明一晦共用投影",
-  "description": "两座明炉与一座晦炉围绕同一阵面，准备阶段无气源。",
+  "description": "两座明炉与一座晦炉围绕同一阵面，带格预装一件息壤，准备阶段无气源。",
   "baseId": "wuling_agricultural_land",
   "initialGridPoint": { "x": 0, "y": 0 },
   "entities": {
@@ -30,9 +30,20 @@
       "rotation": 90,
       "config": { "channelRecipes": { "east": "r_magic_spawner_hui" } },
       "tags": []
+    },
+    "input-belt": {
+      "id": "input-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": { "x": 119, "y": 32 },
+      "rotation": 0,
+      "config": {
+        "storageSlotGroups[0].slots[0].initialItemType": "item_xiranite_powder",
+        "storageSlotGroups[0].slots[0].initialCount": 1
+      },
+      "tags": []
     }
   },
-  "entityOrder": ["west-forge", "east-forge", "north-forge"],
+  "entityOrder": ["west-forge", "east-forge", "north-forge", "input-belt"],
   "slotLinks": [],
   "regions": [],
   "createdAt": "1970-01-01T00:00:00.000Z",

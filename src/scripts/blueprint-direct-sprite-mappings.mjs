@@ -182,6 +182,16 @@ export const DIRECT_BLUEPRINT_SPRITE_MAPPINGS = [
     assetFileName: 'bg_logistic_log_pipe_splitter.png',
     spriteId: 'item_pipe_splitter',
   },
+  {
+    spriteId: 'cheat_belt_admission',
+    repositoryAssetPath: 'resources/blueprint-direct-sprites/cheat_belt_admission.png',
+    trimPx: 0,
+  },
+  {
+    spriteId: 'cheat_pipe_admission',
+    repositoryAssetPath: 'resources/blueprint-direct-sprites/cheat_pipe_admission.png',
+    trimPx: 0,
+  },
   ...INFINITE_BLUEPRINT_SPRITE_MAPPINGS,
 ];
 

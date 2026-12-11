@@ -32,8 +32,17 @@ export function createPeriodicRangeRegionId(
   return JSON.stringify([documentKey, formationId, rect.x, rect.y, rect.width, rect.height]);
 }
 
-export function resolvePeriodicRangeLayerState(ming: number, hui: number): PeriodicRangeLayerState {
+/** 阵型已确定时，实时供阵数量只决定阶数。 */
+export function resolvePeriodicRangeLayerState(
+  ming: number,
+  hui: number,
+  configuredEffect: PeriodicRangeEffect | null = null,
+): PeriodicRangeLayerState {
   const paired = Math.min(ming, hui);
+  if (configuredEffect !== null) {
+    const layers = configuredEffect === "heng" ? paired : configuredEffect === "ming" ? ming : hui;
+    return { effect: configuredEffect, layers };
+  }
   if (paired > 0) return { effect: "heng", layers: paired };
   if (ming > 0) return { effect: "ming", layers: ming };
   if (hui > 0) return { effect: "hui", layers: hui };
@@ -64,6 +73,10 @@ interface MutablePeriodicRangeRegion {
   readonly gridRect: GridRect;
   readonly sources: PeriodicRangeRegionSource[];
   readonly sourceKeys: Set<string>;
+}
+
+interface PeriodicRangeLayoutSources {
+  readonly sources: Iterable<{ readonly side: PeriodicRangeSide | null; readonly invalid?: boolean }>;
 }
 
 
@@ -173,28 +186,64 @@ function resolveChannelPhaseSource(options: {
   const selectedEligible = options.selectedRecipe !== undefined
     && options.eligible.includes(options.selectedRecipe)
     ? options.selectedRecipe : undefined;
-  if (options.manual) {
-    if (selectedEligible !== undefined) {
-      return { recipe: selectedEligible, side: toSide(selectedEligible) };
-    }
-    // 手动通道未选相位或选择已失效时仍保留范围用于点选，但不提供效果。
-    const pending = options.eligible[0];
-    return pending === undefined ? null : { recipe: pending, side: null };
+  // 手动通道未选相位或选择已失效时仍保留范围用于点选，但不提供效果。
+  const recipe = selectedEligible ?? options.eligible[0];
+  if (recipe === undefined) return null;
+  return {
+    recipe,
+    side: resolveConfiguredPeriodicRangeSide(
+      options.manual,
+      selectedEligible === undefined ? undefined : toSide(selectedEligible),
+      options.eligible.map(toSide),
+    ),
+  };
+}
+
+// AI-REMOVED 2026-12-12:
+// Reason: 布局与仿真编译复用定相规则。自动通道的历史预选配方不约束实际运行。
+// Trigger: 阵列已确定的阵型必须在 0 阶和单色通气时继续保留。
+// Evidence: Dense 的 resolveRegistryRecipes 对自动通道返回所有候选。
+// Replacement: resolveChannelPhaseSource 与 resolveConfiguredPeriodicRangeSide。
+// Risk: 自动通道的混相候选保持未定相，运行时仍按有效来源判定。
+// Human Review: Required
+//
+// Original code:
+//   if (options.manual) {
+//     if (selectedEligible !== undefined) {
+//       return { recipe: selectedEligible, side: toSide(selectedEligible) };
+//     }
+//     // 手动通道未选相位或选择已失效时仍保留范围用于点选，但不提供效果。
+//     const pending = options.eligible[0];
+//     return pending === undefined ? null : { recipe: pending, side: null };
+//   }
+//   if (selectedEligible !== undefined) {
+//     return { recipe: selectedEligible, side: toSide(selectedEligible) };
+//   }
+//   const first = options.eligible[0];
+//   if (first === undefined) return null;
+//   const firstSide = toSide(first);
+//   return options.eligible.every((recipe) => toSide(recipe) === firstSide)
+//     ? { recipe: first, side: firstSide }
+//     : { recipe: first, side: null };
+
+/** 手选通道使用通过资格校验的预选相位，自动通道仅在候选同相时确定相位。 */
+export function resolveConfiguredPeriodicRangeSide(
+  manual: boolean,
+  selectedSide: PeriodicRangeSide | undefined,
+  candidates: Iterable<PeriodicRangeSide>,
+): PeriodicRangeSide | null {
+  if (manual) return selectedSide ?? null;
+  let side: PeriodicRangeSide | null = null;
+  for (const candidate of candidates) {
+    if (side !== null && side !== candidate) return null;
+    side = candidate;
   }
-  if (selectedEligible !== undefined) {
-    return { recipe: selectedEligible, side: toSide(selectedEligible) };
-  }
-  const first = options.eligible[0];
-  if (first === undefined) return null;
-  const firstSide = toSide(first);
-  return options.eligible.every((recipe) => toSide(recipe) === firstSide)
-    ? { recipe: first, side: firstSide }
-    : { recipe: first, side: null };
+  return side;
 }
 
 /** 统计布局中相位已配置且有效的供阵来源。 */
 export function resolvePeriodicRangeLayoutSourceCounts(
-  region: PeriodicRangeRegion,
+  region: PeriodicRangeLayoutSources,
 ): Record<PeriodicRangeSide, number> {
   let ming = 0;
   let hui = 0;
@@ -208,7 +257,7 @@ export function resolvePeriodicRangeLayoutSourceCounts(
 
 /** 仿真未启动时的布局预览：假定所有有效关联炉子均已启动。 */
 export function resolvePeriodicRangeLayoutAggregate(
-  region: PeriodicRangeRegion,
+  region: PeriodicRangeLayoutSources,
 ): PeriodicRangeLayerState {
   const { ming, hui } = resolvePeriodicRangeLayoutSourceCounts(region);
   return resolvePeriodicRangeLayerState(ming, hui);

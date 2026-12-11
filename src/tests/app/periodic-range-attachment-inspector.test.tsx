@@ -11,6 +11,7 @@ import type { WorldDocument } from "@/domain/document/world-document";
 import { createWorldDocument } from "@/domain/document/world-document";
 import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import { createWorkspaceState } from "@/domain/document/workspace-state";
+import type { RegistryContract } from "@/domain/registry/registry-contract";
 import type { EntityDefinition } from "@/domain/registry/types/entity-definition";
 import { MAGIC_SPAWNER_FORMATION } from "@/shared/magic-spawner-range";
 import type { RecipeDefinition } from "@/domain/registry/types/recipe-definition";
@@ -18,7 +19,9 @@ import { createRegistryContract } from "@/registry";
 import { createRegistryQuery } from "@/registry/registry-query";
 import { CONSUMPTION_RECIPE_TAG } from "@/shared/consumption-channel";
 import { lookupText } from "@/shared/i18n";
+import { createSimulationHost } from "@/simulation/simulation-host";
 import { createAppTestHost, createEditorTestHost } from "@/tests/helpers/app-test-workspace";
+import { createWorldDocumentFromBlueprint, loadBlueprintFromFile } from "@/tests/simulation/blueprint-test-helpers";
 
 
 interface SourceSpec {
@@ -116,7 +119,7 @@ function createFixture(sources: readonly SourceSpec[], width = 2) {
   };
 }
 
-function createWorkspace(registry: ReturnType<typeof createFixture>["registry"], document: WorldDocument) {
+function createWorkspace(registry: RegistryContract, document: WorldDocument) {
   const workspace: WorkspaceContract = {
     state: createWorkspaceState(),
     registry,
@@ -190,6 +193,25 @@ describe("明晦炉区域附属实体 Inspector", () => {
     expect(container.textContent).toContain("1");
     expect(container.textContent).toContain("40%");
     expect(container.textContent).not.toContain(lookupText("zh-CN", "inspector.periodicRange.invalid"));
+  });
+
+  it("仿真启动后缺气时仍显示已配置的衡阵、零层和 0%", async () => {
+    const blueprint = loadBlueprintFromFile("src/tests/fixtures/blueprints/collections/req048/formation-layout-tier.schema7.json");
+    const world = createWorldDocumentFromBlueprint(blueprint);
+    const { app, editor, workspace } = createWorkspace(createRegistryContract(), world);
+    const simulation = createSimulationHost(workspace, { engineKind: "factorio-dense", workerMode: "runtime" });
+    disposers.push(() => editor.dispose(), () => app.dispose(), () => simulation.dispose());
+
+    await act(async () => {
+      await simulation.actions.start();
+      simulation.actions.pause();
+      expect((await simulation.internalActions.syncToTick(1)).status).toBe("ready");
+    });
+    vi.useFakeTimers();
+    renderPanel(app, world);
+
+    const readings = [...container.querySelectorAll("dd")].slice(0, 3).map(cell => cell.textContent);
+    expect(readings).toEqual(["衡", "0", "0%"]);
   });
 
   it("区域显示所属阵型的选格比例，两种原料共用一值", () => {

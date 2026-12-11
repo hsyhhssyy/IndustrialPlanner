@@ -294,6 +294,20 @@ describe("周期范围区域共享模型", () => {
     }
   });
 
+  it("混相自动通道从配置不能确定相位，即使仍有上一份手选配方", () => {
+    const { document, registry } = createFixture({ definitions: [createDefinition({ channels: [{
+      id: "phase",
+      type: "consumption-channel",
+      ingredientStorageGroupIds: [],
+      productStorageGroupIds: [],
+    }] })] });
+    addEntity(document, "automatic", "fixture:ming");
+
+    const region = onlyRegion(collectPeriodicRangeRegions({ document, registry, activeActivityIds: [] }));
+    expect(region.sources.map(source => source.side)).toEqual([null]);
+    expect(resolvePeriodicRangeLayoutAggregate(region)).toEqual({ effect: null, layers: 0 });
+  });
+
   it("同一矩形上的不同阵列规则拥有独立身份", () => {
     const rect = { x: 0, y: 0, width: 2, height: 2 };
     expect(createPeriodicRangeRegionId("doc", "family-A", rect)).not.toBe(createPeriodicRangeRegionId("doc", "family-B", rect));

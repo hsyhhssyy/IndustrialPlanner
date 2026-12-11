@@ -20,5 +20,6 @@ export function formationRecipes(
 
 /** 一层对应首项，自定义短表向上延续末项。 */
 export function formationSelectionRatio(ratios: readonly number[], layers: number): number {
+  if (layers <= 0) return 0;
   return ratios[Math.min(layers, ratios.length) - 1]!;
 }

@@ -193,6 +193,7 @@ import { createWorldDocument } from "@/domain/document/world-document";
 import { createBlueprintDocument } from "@/domain/document/blueprint-document";
 import { type EditorHost } from "@/editor/editor-host";
 import { createEditorTestHost } from "@/tests/helpers/app-test-workspace";
+import { resolveNextSwitchableEntityVariantDefinitionId } from "@/app/entity-variant-availability";
 import {
   canPlaceEntityDefinitionInBase, canPlaceEntityDefinitionInCurrentBase,
   canPlaceBlueprintDocumentInCurrentBase, hasPlaceableEntityDefinitionInCurrentBase,
@@ -256,6 +257,42 @@ describe("当前基地设备资格", () => {
       editor.internalDocument.setSnapshot(createWorldDocument({ baseId }));
       expect(hasPlaceableEntityDefinitionInCurrentBase(session.app.mainCanvas, "pipeLogistics")).toBe(baseId !== "valley4_protocol_core");
       expect(canPlaceBlueprintDocumentInCurrentBase(session.app.mainCanvas, blueprint("pipe_splitter"))).toBe(baseId !== "valley4_protocol_core");
+    }
+  });
+
+  it.each([
+    { baseId: "valley4_protocol_core", allowsWulingDevices: false },
+    { baseId: "wuling_protocol_core", allowsWulingDevices: true },
+    { baseId: "draft_box", allowsWulingDevices: true },
+  ])("$baseId 按地区限制武陵设备与流体作弊设备", ({ baseId, allowsWulingDevices }) => {
+    editor.internalDocument.setSnapshot(createWorldDocument({ baseId }));
+    const canvas = session.app.mainCanvas;
+    const definitions = session.workspace.registry.entityDefinitions;
+
+    for (const definitionId of [
+      "vaporizer_1",
+      "filling_pd_mc_1_liquid",
+      "shaper_1_gas",
+      "cheat_infinite_liquid",
+      "cheat_infinite_gas",
+      "cheat_pipe_admission",
+    ]) {
+      const definition = definitions.find((candidate) => candidate.id === definitionId)!;
+      expect(canPlaceEntityDefinitionInCurrentBase(canvas, definition), definitionId).toBe(allowsWulingDevices);
+      expect(canPlaceBlueprintDocumentInCurrentBase(canvas, blueprint(definitionId)), definitionId).toBe(allowsWulingDevices);
+    }
+
+    const solidSource = definitions.find((definition) => definition.id === "cheat_infinite_solid")!;
+    expect(canPlaceEntityDefinitionInCurrentBase(canvas, solidSource)).toBe(true);
+
+    for (const [definitionId, variantId] of [
+      ["filling_pd_mc_1", "filling_pd_mc_1_liquid"],
+      ["shaper_1", "shaper_1_gas"],
+    ] as const) {
+      const definition = definitions.find((candidate) => candidate.id === definitionId)!;
+      expect(canPlaceEntityDefinitionInCurrentBase(canvas, definition), definitionId).toBe(true);
+      expect(resolveNextSwitchableEntityVariantDefinitionId({ canvas, definitionId }), definitionId)
+        .toBe(allowsWulingDevices ? variantId : null);
     }
   });
 });

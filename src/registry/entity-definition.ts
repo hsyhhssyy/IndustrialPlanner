@@ -945,6 +945,7 @@ function createCheatInfiniteDeviceDefinition(options: {
   domain: ItemDomainFlags;
   isPipe: boolean;
   displayOrder: number;
+  placementWhitelist?: EntityDefinition["placementWhitelist"];
 }): EntityDefinition {
   const capacity = getCheatSourceBatchLimit(options.id);
   if (capacity === undefined) throw new Error(`缺少作弊产物源批量上限：${options.id}`);
@@ -962,6 +963,7 @@ function createCheatInfiniteDeviceDefinition(options: {
     uiGroup: "cheat",
     facilityUsage: { deviceCount: 0, pressure: 0 },
     displayOrder: options.displayOrder,
+    placementWhitelist: options.placementWhitelist,
     tags: [
       "AvatarHidden",
       "ChevronHidden",
@@ -1083,6 +1085,8 @@ function createCheatAdmissionDefinition(
   return {
     ...base,
     ...overrides,
+    spriteId: overrides.id,
+    iconPath: `device-icons/${overrides.id}.webp`,
     uiGroup: "cheat",
     facilityUsage: { deviceCount: 0, pressure: 0 },
   };
@@ -1681,6 +1685,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
     spriteAnimation: { closeIdleMode: "hold-last" },
     uiGroup: "advancedManufacturing",
     displayOrder: 603,
+    placementWhitelist: WULING_PLACEMENT_WHITELIST,
     tags: [PRODUCER_TAG, "alter:filling_pd_mc_1", "alter-variant:liquid"],
     requiresPower: true,
     powerDemand: 20,
@@ -3115,6 +3120,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
     spriteAnimation: { closeIdleMode: "hold-last" },
     uiGroup: "basicProduction",
     displayOrder: 506,
+    placementWhitelist: WULING_PLACEMENT_WHITELIST,
     tags: [
       PRODUCER_TAG,
       "alter:shaper_1",
@@ -5249,6 +5255,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
     footprint: { width: 3, height: 3 },
     uiGroup: "resourcePower",
     displayOrder: 304,
+    placementWhitelist: WULING_PLACEMENT_WHITELIST,
     tags: [PRODUCER_TAG],
     placementBehaviors: [
       { type: PLACEMENT_BEHAVIOR_TYPE.noNearSameEntity, range: 10 },
@@ -5413,6 +5420,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
     domain: ItemDomainFlag.Liquid,
     isPipe: true,
     displayOrder: 702,
+    placementWhitelist: WULING_PLACEMENT_WHITELIST,
   }),
 
   /**
@@ -5426,6 +5434,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
     domain: ItemDomainFlag.Gas,
     isPipe: true,
     displayOrder: 703,
+    placementWhitelist: WULING_PLACEMENT_WHITELIST,
   }),
 
   // =========================================================================

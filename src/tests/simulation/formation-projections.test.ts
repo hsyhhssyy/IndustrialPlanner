@@ -11,6 +11,7 @@ import { compileSimulationTopology } from "@/simulation/topology";
 import { compileFactorioDenseTopologyLayout } from "@/simulation/factorio-dense/factorio-dense-topology";
 import { FactorioDenseSimulationKernel } from "@/simulation/factorio-dense/factorio-dense-simulation-kernel";
 import { compilePeriodicEnvironment } from "@/simulation/environment";
+import { createWorldDocumentFromBlueprint, loadBlueprintFromFile } from "./blueprint-test-helpers";
 
 const registry = createRegistryContract();
 const ming = "r_bipolar_magic_spawner_ming";
@@ -359,4 +360,51 @@ describe("内置分影明晦炉", () => {
       .toEqual([["hui", 18000], ["hui", 18000]]);
     expect(runtime.nextBoundary).toBe(30000);
   });
+});
+
+it.each([
+  ["west-forge", "north-forge"],
+  ["north-forge", "west-forge"],
+])("%s 先通气时衡阵为零阶，两侧有效后在下个边界转化", (firstForge, secondForge) => {
+  const blueprint = loadBlueprintFromFile("src/tests/fixtures/blueprints/collections/req048/formation-layout-tier.schema7.json");
+  const document = createWorldDocumentFromBlueprint(blueprint);
+  const rate = 4;
+  const topology = compileSimulationTopology({ document, registry, simulationMode: "single-base", standardTickRate: rate,
+    poweredEntityIds: new Set(document.entityOrder) });
+  const denseLayout = compileFactorioDenseTopologyLayout(topology, registry);
+  const kernel = new FactorioDenseSimulationKernel(topology, denseLayout, registry);
+  const supplyGas = (entityId: string) => kernel.patchRuntimeSlot({ entityId, storageGroupId: CONSUMPTION_STORAGE_GROUP_ID,
+    slotId: CONSUMPTION_SLOT_ID, itemType: "item_gas_xiranite", count: 1, ignoreStock: true });
+  const rawIndex = denseLayout.dictionary.itemIds.indexOf("item_xiranite_powder");
+  const productIndex = denseLayout.dictionary.itemIds.indexOf("item_xiranite_enr_heng");
+  const countStock = (itemIndex: number) => {
+    const { slotCounts, slotItemIndexes } = kernel.createCheckpoint();
+    return slotCounts.reduce((total, count, slot) => total + (slotItemIndexes[slot] === itemIndex ? count : 0), 0);
+  };
+  const firstSettlement = 1 + rate * 10;
+  const secondSettlement = firstSettlement + rate * 10;
+
+  kernel.advanceToTick(1);
+  expect(kernel.periodicRegionSnapshots).toMatchObject([{ effect: "heng", layers: 0, active: false }]);
+  expect(countStock(rawIndex)).toBe(1);
+
+  supplyGas(firstForge);
+  kernel.advanceToTick(firstSettlement);
+  const runningForge = denseLayout.dictionary.deviceIds.indexOf("device:" + firstForge);
+  expect(kernel.createDeviceSnapshot(runningForge).channelRecipes.east).toMatchObject({ state: "running" });
+  expect(kernel.periodicRegionSnapshots).toMatchObject([{ effect: "heng", layers: 0, active: false, progressTimeUnits: 0 }]);
+  expect(countStock(rawIndex)).toBe(1);
+  expect(kernel.createCheckpoint().warehouseConsumedTotals[rawIndex]).toBe(0);
+
+  supplyGas(secondForge);
+  kernel.advanceToTick(secondSettlement - 1);
+  expect(kernel.periodicRegionSnapshots).toMatchObject([{ effect: "heng", layers: 1, active: true }]);
+  expect(countStock(rawIndex)).toBe(1);
+
+  kernel.advanceToTick(secondSettlement);
+  expect(countStock(rawIndex)).toBe(0);
+  expect(countStock(productIndex)).toBe(1);
+  const settled = kernel.createCheckpoint();
+  expect(settled.warehouseConsumedTotals[rawIndex]).toBe(1);
+  expect(settled.warehouseProducedTotals[productIndex]).toBe(1);
 });

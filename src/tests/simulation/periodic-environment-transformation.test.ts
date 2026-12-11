@@ -19,7 +19,7 @@ function fixture(n: number, ratio = 0.2, sides: ReadProjection[] = [() => "ming"
   const settleItems = compileFormationTransfer(registry, definitions, []);
   const runtime = new PeriodicEnvironmentTransformation([{
     regionId: "region", formationId: formation.id, gridRect: { x: 0, y: 0, width: n, height: 1 },
-    sourceDeviceId: "forge", sources: sides, cells, period: 10_000, settleItems,
+    sourceDeviceId: "forge", configuredEffect: null, sources: sides, cells, period: 10_000, settleItems,
   }], new RecipeRandom(), (slot, convert) => {
     if (slot.startsWith("in-")) sampled.push(slot);
     const item = stocks.get(slot);

@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
-  "fixtureRevision": 65,
-  "updatedAt": "2026-12-10",
+  "fixtureRevision": 66,
+  "updatedAt": "2026-12-12",
   "entries": [
     {
       "file": "src/tests/fixtures/blueprints/collections/app/app-host/scene-01-variant-1.schema7.json",

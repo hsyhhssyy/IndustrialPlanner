@@ -10,6 +10,8 @@ import { GridRectIndex } from "@/shared/geometry/grid-rect-index";
 import {
   createPeriodicRangeRegionId,
   PERIODIC_RANGE_TIME_UNITS_PER_SECOND,
+  resolveConfiguredPeriodicRangeSide,
+  resolvePeriodicRangeLayoutAggregate,
 } from "@/shared/periodic-range-conversion";
 import { isRecipeAvailableInChannel } from "@/shared/registry/recipe-channel-eligibility";
 import { isRecipeAvailableByActivity } from "@/shared/registry/activity-availability";
@@ -22,6 +24,8 @@ interface ProjectionSource {
   readonly deviceId: string;
   readonly channelId: string;
   readonly recipes: ReadonlyMap<string, SourceEffect>;
+  readonly manual: boolean;
+  side: SourceEffect | null;
 }
 
 export interface CompiledPeriodicEnvironment {
@@ -64,7 +68,9 @@ export function compilePeriodicEnvironment(
     const definition = registry.queries.findEntityDefinition(device.definitionId)!;
     for (const channel of device.recipeChannels) {
       const candidates = new Map<string, SourceEffect>();
-      const projection = { deviceId, channelId: channel.id, recipes: candidates };
+      const projection: ProjectionSource = {
+        deviceId, channelId: channel.id, recipes: candidates, manual: channel.manualRecipeOnly, side: null,
+      };
       let sourceRegionIds: readonly string[] | undefined;
       for (const recipe of recipes) {
         if (!isRecipeAvailableInChannel(recipe, channel.id, device.recipeChannels, device.definitionId)
@@ -102,7 +108,14 @@ export function compilePeriodicEnvironment(
         sourceRegionIds = [...candidateRegions];
         candidates.set(recipe.id, source.side === 0 ? "ming" : "hui");
       }
-      if (candidates.size > 0) sources.push(projection);
+      if (candidates.size > 0) {
+        projection.side = resolveConfiguredPeriodicRangeSide(
+          projection.manual,
+          channel.defaultRecipeId === null ? undefined : candidates.get(channel.defaultRecipeId),
+          candidates.values(),
+        );
+        sources.push(projection);
+      }
     }
   }
   if (regions.size === 0) return null;
@@ -129,10 +142,15 @@ export function compilePeriodicEnvironment(
         affectedSlotIds.add(id);
       }
     }
+    const regionSources = [...region.sources];
+    const { effect } = resolvePeriodicRangeLayoutAggregate(region);
+    // 自动通道可以改变单相区域的运行阵型，已确定的衡阵始终保留。
+    const hasUnresolvedAutomaticPhase = regionSources.some(source => !source.manual && source.side === null);
+    const configuredEffect = effect === "heng" || !hasUnresolvedAutomaticPhase ? effect : null;
     return {
       regionId, formationId: region.formation.id, gridRect: region.rect,
       cells: [...byCell.values()].sort((a, b) => a.y - b.y || a.x - b.x).map(cell => [...cell.slots].sort()),
-      sources: [...region.sources], sourceDeviceId: [...region.sources][0]!.deviceId,
+      sources: regionSources, sourceDeviceId: regionSources[0]!.deviceId, configuredEffect,
       period: region.formation.periodSeconds * PERIODIC_RANGE_TIME_UNITS_PER_SECOND,
       settleItems: behaviors.get(region.formation.id)!,
     };

@@ -15,6 +15,7 @@ export interface TransformationRegion {
   readonly formationId: string;
   readonly gridRect: GridRect;
   readonly sourceDeviceId: string;
+  readonly configuredEffect: FormationEffect | null;
   readonly sources: readonly ReadProjection[];
   readonly cells: readonly BeltCell[];
   readonly period: number;
@@ -29,7 +30,7 @@ function readLayers(region: TransformationRegion) {
     if (side === "ming") ming++;
     if (side === "hui") hui++;
   }
-  return resolvePeriodicRangeLayerState(ming, hui);
+  return resolvePeriodicRangeLayerState(ming, hui, region.configuredEffect);
 }
 
 /** 世界时刻使用两引擎的共同整数时基。只为不同的周期分组，区域本身没有时钟。 */
@@ -65,7 +66,7 @@ export class PeriodicEnvironmentTransformation {
         if (due % period !== 0) continue;
         for (const region of regions) {
           const { effect, layers } = readLayers(region);
-          if (effect) region.settleItems(effect, layers, region.cells, this.random, this.transformSlot);
+          if (effect && layers > 0) region.settleItems(effect, layers, region.cells, this.random, this.transformSlot);
         }
       }
       this.seek(due);
@@ -79,7 +80,7 @@ export class PeriodicEnvironmentTransformation {
       return {
         regionId: region.regionId, formationId: region.formationId, gridRect: region.gridRect,
         sourceDeviceId: region.sourceDeviceId, effect, layers,
-        progressTimeUnits: time % region.period, periodTimeUnits: region.period, active: effect !== null,
+        progressTimeUnits: time % region.period, periodTimeUnits: region.period, active: layers > 0,
       };
     });
   }

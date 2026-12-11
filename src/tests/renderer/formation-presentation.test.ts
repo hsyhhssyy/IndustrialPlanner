@@ -60,13 +60,26 @@ it("阵列分母随所显示阵型的布局变化，分子只计当前有效供�
       expect((await simulation.internalActions.syncToTick(second * topology.standardTickRate + 1)).status).toBe("ready");
     };
     await sync(0);
-    expect(sample(1)).toMatchObject({ visual: "heng", tier: 0, layoutTier: 1 });
+    const unfed = sample(1);
+    expect(unfed).toMatchObject({ visual: "heng", tier: 0, layoutTier: 1, incomingDirections: [], settlementOffsetSeconds: null });
+    expect(simulation.queries.getPeriodicRegionRuntime(unfed!.key)).toMatchObject({ effect: "heng", layers: 0 });
+    // AI-REMOVED 2026-12-12:
+    // Reason: 供气只改变配置为衡的阵列阶数，旧断言要求单侧供气时变为明阵。
+    // Trigger: 已选衡阵只有一侧运行时应为零阶衡。
+    // Evidence: 无晦侧的两个供气步骤都未形成明晦配对。
+    // Replacement: 下方断言保留衡阵外观、分母和静态零阶。
+    // Risk: Low
+    // Human Review: Required
+    //
+    // Original code:
+    // expect(sample(2)).toMatchObject({ visual: "ming", tier: 1, layoutTier: 2, incomingDirections: ["left"] });
+    // expect(sample(3)).toMatchObject({ visual: "ming", tier: 2, layoutTier: 2 });
     await fuel("west-forge");
     await sync(1);
-    expect(sample(2)).toMatchObject({ visual: "ming", tier: 1, layoutTier: 2, incomingDirections: ["left"] });
+    expect(sample(2)).toMatchObject({ visual: "heng", tier: 0, layoutTier: 1, incomingDirections: [], settlementOffsetSeconds: null });
     await fuel("east-forge");
     await sync(2);
-    expect(sample(3)).toMatchObject({ visual: "ming", tier: 2, layoutTier: 2 });
+    expect(sample(3)).toMatchObject({ visual: "heng", tier: 0, layoutTier: 1, incomingDirections: [], settlementOffsetSeconds: null });
     await fuel("north-forge");
     await sync(3);
     expect(sample(4)).toMatchObject({ visual: "heng", tier: 1, layoutTier: 1 });
@@ -102,10 +115,15 @@ it("分影炉按实际有效供阵显示等级，换到高倍速时完整播放�
     await simulation.actions.start();
     simulation.actions.pause();
     await sync(0);
-    expect(sample(1)).toEqual(expect.arrayContaining([
+    const unfed = sample(1);
+    expect(unfed).toEqual(expect.arrayContaining([
       expect.objectContaining({ visual: "ming", tier: 0, layoutTier: 1, incomingDirections: [], settlementOffsetSeconds: null }),
       expect.objectContaining({ visual: "hui", tier: 0, layoutTier: 1, incomingDirections: [], settlementOffsetSeconds: null }),
     ]));
+    for (const effect of ["ming", "hui"] as const) {
+      const region = unfed.find(instance => instance.visual === effect)!;
+      expect(simulation.queries.getPeriodicRegionRuntime(region.key)).toMatchObject({ effect, layers: 0 });
+    }
     await simulation.actions.patchRuntimeSlot({ entityId: "forge", storageGroupId: CONSUMPTION_STORAGE_GROUP_ID,
       slotId: CONSUMPTION_SLOT_ID, itemType: "item_gas_xiranite", count: 3, ignoreStock: true });
     simulation.actions.resume();
