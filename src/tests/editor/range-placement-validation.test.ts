@@ -53,9 +53,9 @@ function createEditor() {
   return createEditorTestHost(workspace);
 }
 
-function loadEntities(editor: ReturnType<typeof createEditor>, entities: readonly WorldEntity[]) {
+function loadEntities(editor: ReturnType<typeof createEditor>, entities: readonly WorldEntity[], baseId = BASE_ID) {
   editor.internalDocument.setSnapshot({
-    ...createWorldDocument({ baseId: BASE_ID }),
+    ...createWorldDocument({ baseId }),
     entities: Object.fromEntries(entities.map((entry) => [entry.id, entry])),
     entityOrder: entities.map((entry) => entry.id),
   });
@@ -168,6 +168,83 @@ describe("作用范围放置校验", () => {
         .filter((entry) => definitionIds.has(entry.definitionId));
       expect(committed).toHaveLength(3);
       for (const { id } of committed) expect(rangeReasons(editor, id)).toEqual([OCCUPANCY_REASON]);
+    } finally {
+      editor.dispose();
+    }
+  });
+
+  it("单设备蓝图用直线传送带替换阵列内的分流器时，预览和提交都清除范围冲突", () => {
+    const editor = createEditor();
+    try {
+      const source = entity("source", SOURCE_ID, 10, 10);
+      const splitter = entity("splitter", "log_splitter", 14, 10);
+      const belt = entity("belt", "belt_straight_1x1", 14, 10);
+      loadEntities(editor, [source, splitter]);
+      expect(rangeReasons(editor, source.id)).toEqual([OCCUPANCY_REASON]);
+      expect(rangeReasons(editor, splitter.id)).toEqual([OCCUPANCY_REASON]);
+
+      editor.actions.createBlueprintPlacementDraft!(createBlueprintDocument({
+        name: "替换阵列内分流器",
+        baseId: BASE_ID,
+        initialGridPoint: belt.position,
+        entities: { [belt.id]: belt },
+        entityOrder: [belt.id],
+        slotLinks: [],
+      }), belt.position);
+
+      const preview = editor.state.collections[EntityCollectionType.preview];
+      expect(preview).toHaveLength(1);
+      expect(rangeReasons(editor, preview[0]!)).toEqual([]);
+      expect(rangeReasons(editor, source.id)).toEqual([]);
+      expect(rangeReasons(editor, splitter.id)).toEqual([]);
+      expect(editor.document.getSnapshot().entities[splitter.id]).toBeDefined();
+
+      expect(editor.actions.applyPlacementDraft()).toBe(true);
+      const snapshot = editor.document.getSnapshot();
+      expect(snapshot.entities[splitter.id]).toBeUndefined();
+      expect(Object.values(snapshot.entities)).toContainEqual(expect.objectContaining({
+        definitionId: belt.definitionId,
+        position: belt.position,
+      }));
+      expect(rangeReasons(editor, source.id)).toEqual([]);
+    } finally {
+      editor.dispose();
+    }
+  });
+
+  it.each([
+    { scenario: "仅有旧核心", extraBlocker: false },
+    { scenario: "另有粉碎机", extraBlocker: true },
+  ])("核对已有阵列的缓存冲突（$scenario）", ({ extraBlocker }) => {
+    const editor = createEditor();
+    try {
+      const baseId = "wuling_old_dam_construction_site";
+      const origin = { x: 0, y: 0 };
+      const oldCore = entity("old-core", "sp_sub_hub_1", 0, 0);
+      const furnace = entity("furnace", "magic_spawner_2", 8, 17, 270);
+      const grinder = entity("grinder", "grinder_1", 9, 9);
+      loadEntities(editor, extraBlocker ? [oldCore, furnace, grinder] : [oldCore, furnace], baseId);
+
+      expect(rangeReasons(editor, oldCore.id)).toEqual([OCCUPANCY_REASON]);
+      expect(rangeReasons(editor, furnace.id)).toEqual([OCCUPANCY_REASON]);
+
+      const newCore = entity("new-core", oldCore.definitionId, 56, 0);
+      editor.actions.createBlueprintPlacementDraft!(createBlueprintDocument({
+        name: "移动次级协议核心",
+        baseId,
+        initialGridPoint: origin,
+        entities: { [newCore.id]: newCore },
+        entityOrder: [newCore.id],
+        slotLinks: [],
+      }), origin);
+
+      expect(rangeReasons(editor, oldCore.id)).toEqual([]);
+      expect(rangeReasons(editor, furnace.id)).toEqual(extraBlocker ? [OCCUPANCY_REASON] : []);
+      if (extraBlocker) expect(rangeReasons(editor, grinder.id)).toEqual([OCCUPANCY_REASON]);
+
+      editor.actions.cancelPlacementDraft();
+      expect(rangeReasons(editor, oldCore.id)).toEqual([OCCUPANCY_REASON]);
+      expect(rangeReasons(editor, furnace.id)).toEqual([OCCUPANCY_REASON]);
     } finally {
       editor.dispose();
     }

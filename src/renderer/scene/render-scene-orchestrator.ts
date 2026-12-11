@@ -1,4 +1,5 @@
 const EMPTY_ENTITY_IDS: readonly string[] = [];
+const EMPTY_FORMATION_INSTANCES: readonly FormationSpriteInstance[] = [];
 import { SceneOverlayDecoration } from "../blueprint-preview";
 import { LogisticsPipeReflectionScene } from './logistics-pipe-reflection'
 import type { RenderDiagnosticFrame } from "@/shared/render-diagnostics";
@@ -65,7 +66,7 @@ import {
   type RangeInteractionVisualState,
 } from "../ranges"
 import { fluidColorToNumber, resolveFluidColor } from "@/shared/fluid-color"
-import { FormationPresentation } from "./formation-presentation"
+import { FormationPresentation, showsFormationDraft } from "./formation-presentation"
 // AI-REMOVED 2026-11-28:
 // Reason: 以同一投影服务管理布局和仿真取样。
 // Trigger: 阵列分阶与结算同步动画。
@@ -101,6 +102,7 @@ import {
   type VisibleWorldRect,
 } from "./decorations/BeltVisualGeometry"
 import { createGridLineDecoration } from "./decorations/GridLineDecoration"
+import { createDiagonalGuideDecoration } from "./decorations/DiagonalGuideDecoration"
 import { createBaseBoundaryDecoration } from "./decorations/BaseBoundaryDecoration"
 import { createBlueprintPlacementCanvasDecoration } from "./decorations/BlueprintPlacementCanvasDecoration"
 import { createLogisticsPlacementCanvasDecoration } from "./decorations/LogisticsPlacementCanvasDecoration"
@@ -344,6 +346,7 @@ export function createRenderSceneOrchestrator(
   const beltSubEntity = new Container()
   const pipeSubEntity = new Container()
   const gridDecoration = createGridLineDecoration()
+  const diagonalGuideDecoration = createDiagonalGuideDecoration()
   const baseBoundaryDecoration = createBaseBoundaryDecoration()
 // AI-REMOVED 2026-10-13:
 // Reason: 统一设备范围声明、几何和交互处理，替代中心正方形专用实现。
@@ -415,11 +418,13 @@ export function createRenderSceneOrchestrator(
   // const pipeFlowLayer = new Container()
   const darkPipeLinkLineLayer = new Container()
   const beltInsertionLayer = new Container()
-  const formationSpriteLayer = new FormationSpriteLayer(renderHost.resources, {
-    background: { parent: layers.background, before: rangeLayer.container },
-    blueprint: { parent: layers.logisticsBelt, before: beltInsertionLayer },
-  })
   const beltCargoOverlayLayer = new Container()
+  const spriteLayers: RenderLayerMap = {
+    ...layers,
+    groundProjection: createRenderSlot("groundProjection", layers.background, rangeLayer.container),
+    blueprintProjection: createRenderSlot("blueprintProjection", layers.logisticsBelt, beltInsertionLayer),
+    aboveBeltCargo: createRenderSlot("aboveBeltCargo", layers.logisticsBelt, beltCargoOverlayLayer, 1),
+  }
   const invalidPlacementOverlayLayer = new Container()
   const marqueeOverlayLayer = new Container()
   const entityDefinitionMap = createEntityDefinitionMap(renderHost)
@@ -438,10 +443,9 @@ export function createRenderSceneOrchestrator(
   let rangeInstances: readonly RangeInstance[] = []
   let rangeInteractionVisualState: RangeInteractionVisualState = { highlightedEntityIds: new Set(), visibleRangeKeys: new Set() }
   let rangeStamp = ""
-  let formationInstances: readonly FormationSpriteInstance[] = []
-  const formationPresentation = new FormationPresentation(
-    renderHost.invalidate, visual => formationSpriteLayer.getTransitionHalfSeconds(visual),
-  )
+  let formationSpriteLayer: FormationSpriteLayer | null = null
+  let formationPresentation: FormationPresentation | null = null
+  const formationSourceDefinitions = new Map<string, boolean>()
 // AI-REMOVED 2026-11-28:
 // Reason: 以同一投影服务管理布局和仿真取样。
 // Trigger: 阵列分阶与结算同步动画。
@@ -491,6 +495,7 @@ export function createRenderSceneOrchestrator(
   // 稳定标签用于诊断来源归属；不改变显示树、可见性或渲染顺序。
   for (const [name, decoration] of Object.entries({
     grid: gridDecoration, baseBoundary: baseBoundaryDecoration,
+    diagonalGuide: diagonalGuideDecoration,
     ranges: rangeLayer,
     previewRect: previewRectDecoration, invalidPlacement: invalidPlacementDecoration,
     marquee: marqueeDecoration, regionBackground: regionBackgroundDecoration,
@@ -779,7 +784,8 @@ export function createRenderSceneOrchestrator(
       // Replacement: 下方 DecorationSyncContext 初始化；Risk: Low；Human Review: Required
       // ctx.versions = frameVersions
     }
-    const editorCollections = renderHost.input.source.snapshot.getSnapshot().interaction?.collections
+    const sourceSnapshot = renderHost.input.source.snapshot.getSnapshot()
+    const editorCollections = sourceSnapshot.interaction?.collections
     sceneOverlay.sync(renderHost.input.overlay.getSnapshot(), entities, renderHost.input.source.registry, viewportState,
       viewportState.width, viewportState.height, `${documentVersion}:${viewportVersion}:${collectionVersion}`)
     // AI-REMOVED 2026-11-13: 产物纹理统一由设备标签管理；Trigger: 人工产物覆盖 avatar。
@@ -826,7 +832,33 @@ export function createRenderSceneOrchestrator(
       presentation.activeTool, presentation.moveKind,
       presentation.settings.gameAlwaysShowPowerRange])
     if (rangeStamp !== nextRangeStamp) {
-      rangeInstances = collectRangeInstances(listEntitiesForFrame(), entityDefinitionMap)
+      const { document } = sourceSnapshot
+      let hasFormationSource = false
+      rangeInstances = collectRangeInstances(listEntitiesForFrame(), entityDefinitionMap, (entity, definition) => {
+        if (hasFormationSource) return
+        let canProject = formationSourceDefinitions.get(definition.id)
+        if (canProject === undefined) {
+          // 通道未声明 projectionRangeIds 时，仍可从周期配方取得投影范围。
+          canProject = renderHost.input.source.registry.queries.findRecipeDefinitionsByMachineScope(definition.id).some(
+            recipe => recipe.periodicRangeConversion && (recipe.ownerDeviceId ?? recipe.machineId) === definition.id,
+          )
+          formationSourceDefinitions.set(definition.id, canProject)
+        }
+        hasFormationSource = canProject && (Object.hasOwn(document.entities, entity.id)
+          || (showsFormationDraft(presentation) && editorCollections?.[EntityCollectionType.preview].includes(entity.id) === true))
+      })
+      if (hasFormationSource && !formationPresentation) {
+        const spriteLayer = new FormationSpriteLayer(renderHost.resources, spriteLayers)
+        formationSpriteLayer = spriteLayer
+        formationPresentation = new FormationPresentation(
+          renderHost.invalidate, visual => spriteLayer.getTransitionHalfSeconds(visual),
+        )
+      } else if (!hasFormationSource && formationPresentation) {
+        formationPresentation.destroy()
+        formationSpriteLayer?.destroy()
+        formationPresentation = null
+        formationSpriteLayer = null
+      }
       rangeInteractionVisualState = resolveRangeInteractionVisualState({
         activeTool: presentation.activeTool, moveKind: presentation.moveKind,
         alwaysShowPowerRange: presentation.settings.gameAlwaysShowPowerRange,
@@ -840,7 +872,7 @@ export function createRenderSceneOrchestrator(
 
     // 2026-11-25：阵列投影按文档提交版本重算，布局预览假定所有关联炉子均已启动。
     // AI-CORRECTION 2026-11-28：阵列投影同步跟随单体放置、蓝图放置和普通移动草稿。
-    formationInstances = formationPresentation.sample(renderHost.input, documentVersion, runtimeStatus, frameTime.nowMs)
+    const formationInstances = formationPresentation?.sample(renderHost.input, documentVersion, runtimeStatus, frameTime.nowMs) ?? EMPTY_FORMATION_INSTANCES
 // AI-REMOVED 2026-11-28:
 // Reason: 以同一投影服务管理布局和仿真取样。
 // Trigger: 阵列分阶与结算同步动画。
@@ -938,7 +970,7 @@ export function createRenderSceneOrchestrator(
         visibleGridRect: { x: visible.left, y: visible.top, width: visible.right - visible.left, height: visible.bottom - visible.top },
         initializeTexture: (texture) => app.renderer.texture.initSource(texture.source),
       }
-      formationSpriteLayer.sync(rangeFrameContext, formationInstances, presentation.settings.gameUseBlueprintStyleDeviceImages)
+      formationSpriteLayer?.sync(rangeFrameContext, formationInstances, presentation.settings.gameUseBlueprintStyleDeviceImages)
       rangeLayer.sync(rangeFrameContext, resolveRangePresentation({
         ranges: rangeInstances, interaction: rangeInteractionVisualState,
         formations: formationInstances, focusedFormationKey: presentation.attachmentFocus?.regionId,
@@ -986,7 +1018,7 @@ export function createRenderSceneOrchestrator(
         entitySprites,
         entitySpriteDefinitionIds,
         entitySpriteLayerKeys,
-        layers,
+        layers: spriteLayers,
         beltSubEntity,
         pipeSubEntity,
         viewportState,
@@ -1064,6 +1096,10 @@ export function createRenderSceneOrchestrator(
         resolveVisualKey: resolveBuildingStateVisualKey,
       })
       ctx.buildingEffectPortKeys = buildingEffects.portKeys
+    })
+
+    measureRenderStage(frameProfiler, "decoration.diagonalGuide", () => {
+      diagonalGuideDecoration.sync(ctx)
     })
 
     measureRenderStage(frameProfiler, "decoration.invalidPlacement", () => {
@@ -1250,11 +1286,19 @@ export function createRenderSceneOrchestrator(
   pipeReflection.configure({ stage: app.stage,
     lower: [grassBackgroundDecoration.container, layers.background, layers.entityLow, layers.entity, layers.entityHigh, layers.logisticsBelt],
     pipes: layers.logisticsPipe, underPipe: [pipePortGhostDecoration.container, logisticsBakedFlow.container] })
-  layers.overlay.addChild(sceneOverlay.container)
+  layers.overlay.addChild(diagonalGuideDecoration.container, sceneOverlay.container)
   layers.background.addChild(regionBackgroundDecoration.container)
   layers.background.addChild(gridDecoration.container)
   layers.background.addChild(baseBoundaryDecoration.container)
-  layers.background.addChild(formationSpriteLayer.container)
+  // AI-REMOVED 2026-12-11:
+  // Reason: 空场景不创建供投影使用的挂点。
+  // Trigger: 精灵按需申请场景具名位置。
+  // Evidence: 背景挂点在首个使用 groundProjection 的实例出现时才需要。
+  // Replacement: spriteLayers.groundProjection。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // layers.background.addChild(formationSpriteLayer.container)
   layers.background.addChild(rangeLayer.container)
   layers.background.addChild(attachmentFocusDecoration.container)
   layers.background.addChild(previewRectDecoration.container)
@@ -1311,7 +1355,7 @@ export function createRenderSceneOrchestrator(
     needsContinuousFrame: () => {
       const tool = renderHost.input.presentation.getSnapshot().activeTool
       return tool === "single-placement" || tool === "blueprint-placement" || tool === "logistics-placement" || tool === "marquee"
-        || (formationPresentation.continuous && formationSpriteLayer.needsContinuousFrame()) || rangeLayer.needsContinuousFrame()
+        || (formationPresentation?.continuous && formationSpriteLayer?.needsContinuousFrame() === true) || rangeLayer.needsContinuousFrame()
     },
     beforeRender: startPixiRenderMeasurement,
     afterRender: finishPixiRenderMeasurement,
@@ -1346,10 +1390,11 @@ export function createRenderSceneOrchestrator(
       entitySpriteSyncCache.layouts.clear()
       entitySpriteSyncCache.visibility.clear()
       gridDecoration.destroy()
+      diagonalGuideDecoration.destroy()
       baseBoundaryDecoration.destroy()
       sceneOverlay.destroy()
-      formationPresentation.destroy()
-      formationSpriteLayer.destroy()
+      formationPresentation?.destroy()
+      formationSpriteLayer?.destroy()
       rangeLayer.destroy()
       attachmentFocusDecoration.destroy()
       previewRectDecoration.destroy()
@@ -1410,7 +1455,24 @@ export function createRenderSceneOrchestrator(
   return host
 }
 
-export function createRenderLayers(): RenderLayerMap {
+function createRenderSlot(label: string, parent: Container, anchor?: Container, offset = 0): () => Container {
+  let slot: Container | undefined
+  return () => {
+    if (slot) return slot
+    const container = new Container({ label })
+    slot = container
+    if (anchor) parent.addChildAt(container, parent.getChildIndex(anchor) + offset)
+    else parent.addChild(container)
+    container.on("childRemoved", () => {
+      if (container.children.length > 0) return
+      slot = undefined
+      container.destroy()
+    })
+    return container
+  }
+}
+
+export function createRenderLayers() {
   return {
     background: new Container(),
     entityLow: new Container(),
@@ -1665,6 +1727,7 @@ function createRenderPresentationSignature(renderHost: RenderSurfaceContext): st
     settings?.gameShowDeviceNames,
     settings?.gameShowDeviceIcons,
     settings?.gameAlwaysShowGridLines,
+    settings?.gameShowDiagonalGuide,
     settings?.gameAlwaysShowPowerRange,
     settings?.showGrassBackground,
     settings?.regionalMultiBaseEnabled,
@@ -1903,10 +1966,17 @@ export function createEntitySpriteScene(
   renderContext: RenderSurfaceContext,
 ): EntitySpriteScene {
   const layers = createRenderLayers()
+  const stageLayers = Object.values(layers)
   const beltSubEntity = new Container()
   const pipeSubEntity = new Container()
   layers.logisticsBelt.addChild(beltSubEntity)
   layers.logisticsPipe.addChild(pipeSubEntity)
+  const spriteLayers: RenderLayerMap = {
+    ...layers,
+    groundProjection: createRenderSlot("groundProjection", layers.background),
+    blueprintProjection: createRenderSlot("blueprintProjection", layers.logisticsBelt, beltSubEntity, 1),
+    aboveBeltCargo: createRenderSlot("aboveBeltCargo", layers.logisticsBelt),
+  }
 
   const entityDefinitionMap = new Map(
     renderContext.input.source.registry.entityDefinitions.map((definition) => [
@@ -1932,7 +2002,7 @@ export function createEntitySpriteScene(
   let destroyed = false
 
   return {
-    layers,
+    layers: spriteLayers,
     attach: (stage) => {
       if (destroyed) {
         throw new Error("Cannot attach a destroyed entity sprite scene.")
@@ -1941,21 +2011,12 @@ export function createEntitySpriteScene(
         return
       }
       if (attachedStage !== null) {
-        for (const layer of Object.values(layers)) {
+        for (const layer of stageLayers) {
           attachedStage.removeChild(layer)
         }
       }
       attachedStage = stage
-      stage.addChild(
-        layers.background,
-        layers.entityLow,
-        layers.entity,
-        layers.entityHigh,
-        layers.logisticsBelt,
-        layers.logisticsPipe,
-        layers.draft,
-        layers.overlay,
-      )
+      stage.addChild(...stageLayers)
     },
     sync: (options) => {
       if (destroyed) {
@@ -1969,7 +2030,7 @@ export function createEntitySpriteScene(
         entitySprites,
         entitySpriteDefinitionIds,
         entitySpriteLayerKeys,
-        layers,
+        layers: spriteLayers,
         beltSubEntity,
         pipeSubEntity,
         viewportState: options.viewportState,
@@ -2016,7 +2077,7 @@ export function createEntitySpriteScene(
       cache.inputs.clear()
       cache.layouts.clear()
       cache.visibility.clear()
-      for (const layer of Object.values(layers)) {
+      for (const layer of stageLayers) {
         layer.destroy({ children: true })
       }
       attachedStage = null

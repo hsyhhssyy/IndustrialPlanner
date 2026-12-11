@@ -1,9 +1,7 @@
 import { EntityCollectionType, type EntityCollectionType as EntityCollectionTypeValue } from "@/domain/editor/types/editor-types";
-import { Container } from "pixi.js";
+import { LayeredRenderSprite } from "./layered-render-sprite";
 
 import type {
-  RenderLayerId,
-  RenderLayerMap,
   RenderSprite,
   RenderSpriteLayout,
   RenderSpriteSyncContext,
@@ -17,39 +15,24 @@ const DEFAULT_COLLECTION_SYNC_ORDER: readonly EntityCollectionTypeValue[] = [
   EntityCollectionType.selection,
 ];
 
-export abstract class BaseRenderSprite implements RenderSprite {
-  private currentLayerMap: RenderLayerMap | null = null;
-  private readonly layerRoots = new Map<RenderLayerId, Container>();
-  private destroyed = false;
+export abstract class BaseRenderSprite extends LayeredRenderSprite implements RenderSprite {
   private visualStateVersion = 0;
   private syncedVisualStateVersion = 0;
   private positionedLayout: RenderSpriteLayout | null = null;
 
   protected constructor(
     protected readonly entityId: string,
-    private readonly diagnosticDefinitionId?: string,
+    diagnosticDefinitionId?: string,
     private readonly invalidateView: () => void = () => {},
-  ) {}
-
-  public attach(layers: RenderLayerMap): void {
-    this.ensureNotDestroyed();
-
-    if (this.currentLayerMap === layers) {
-      return;
-    }
-
-    this.detach();
-    this.currentLayerMap = layers;
-
-    for (const [layerId, root] of this.layerRoots) {
-      layers[layerId].addChild(root);
-    }
+  ) {
+    // 诊断标签保留实体与定义标识，子 Sprite 验证失效时可沿父链定位所属设备。
+    super(`entity.${entityId}.${diagnosticDefinitionId ?? new.target.name}`);
   }
 
   public syncLayout(layout: RenderSpriteLayout, context: RenderSpriteSyncContext): void {
     this.ensureNotDestroyed();
     this.positionedLayout = layout;
-    for (const root of this.layerRoots.values()) { root.x = 0; root.y = 0; }
+    for (const root of this.getAllRoots()) { root.x = 0; root.y = 0; }
     const syncingVisualStateVersion = this.visualStateVersion;
 
     this.syncSpriteLayout(layout, context);
@@ -73,33 +56,9 @@ export abstract class BaseRenderSprite implements RenderSprite {
     this.ensureNotDestroyed();
     if (this.positionedLayout === null) return;
     // 保留子节点的本地布局和异步资源回调坐标；平移只改变根节点变换。
-    for (const root of this.layerRoots.values()) {
+    for (const root of this.getAllRoots()) {
       root.x = layout.x - this.positionedLayout.x;
       root.y = layout.y - this.positionedLayout.y;
-    }
-  }
-
-  public destroy(): void {
-    if (this.destroyed) {
-      return;
-    }
-
-    this.destroyed = true;
-    this.onDestroy();
-    this.detach();
-
-    for (const root of this.layerRoots.values()) {
-      root.destroy({ children: true });
-    }
-
-    this.layerRoots.clear();
-  }
-
-  public setVisible(visible: boolean): void {
-    this.ensureNotDestroyed();
-
-    for (const root of this.layerRoots.values()) {
-      root.visible = visible;
     }
   }
 
@@ -171,11 +130,9 @@ export abstract class BaseRenderSprite implements RenderSprite {
     void context;
   }
 
-  protected onDestroy(): void {}
-
   /** 异步资源改变可绘制状态时，请求 renderer 在下一帧执行完整 syncLayout。 */
   protected invalidateVisualSync(): void {
-    if (this.destroyed) {
+    if (this.isDestroyed()) {
       return;
     }
 
@@ -222,30 +179,6 @@ export abstract class BaseRenderSprite implements RenderSprite {
     );
   }
 
-  protected getRootOfLayer(layerId: RenderLayerId): Container {
-    this.ensureNotDestroyed();
-
-    const existingRoot = this.layerRoots.get(layerId);
-    if (existingRoot !== undefined) {
-      return existingRoot;
-    }
-
-    // 诊断标签保留实体与定义标识，子 Sprite 验证失效时可沿父链定位所属设备。
-    const root = new Container({ label: `entity.${this.entityId}.${this.diagnosticDefinitionId ?? this.constructor.name}.${layerId}` });
-    this.layerRoots.set(layerId, root);
-
-    if (this.currentLayerMap !== null) {
-      this.currentLayerMap[layerId].addChild(root);
-    }
-
-    return root;
-  }
-
-  /** 返回所有已创建的层容器，供子类批量调整 alpha/visible 等属性 */
-  protected getAllRoots(): IterableIterator<Container> {
-    return this.layerRoots.values();
-  }
-
   protected isCurrentEntityInCollection(
     collectionType: EntityCollectionTypeValue,
     context: RenderSpriteSyncContext,
@@ -258,21 +191,5 @@ export abstract class BaseRenderSprite implements RenderSprite {
 
   protected resolveWorkspaceGridCellPixelSize(context: RenderSpriteSyncContext): number {
     return context.input.camera.state.gridCellPixelSize;
-  }
-
-  private detach(): void {
-    for (const root of this.layerRoots.values()) {
-      if (root.parent !== null) {
-        root.parent.removeChild(root);
-      }
-    }
-
-    this.currentLayerMap = null;
-  }
-
-  private ensureNotDestroyed(): void {
-    if (this.destroyed) {
-      throw new Error("Cannot use a destroyed render sprite.");
-    }
   }
 }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runInAction } from "mobx";
-import { CanvasInteractionController, mountCanvasSceneView } from "@/app/canvas";
+import { CanvasInteractionController, createReadonlyCanvasScene, mountCanvasSceneView } from "@/app/canvas";
 import { createEditableCanvasScene } from "@/app/canvas/editable-canvas-scene";
 import { attachCanvasInput } from "@/app/input";
 import { createWorldDocument } from "@/domain/document/world-document";
@@ -16,6 +16,7 @@ afterEach(() => {
   try {
     for (const release of releases.splice(0).reverse()) release();
   } finally {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });
@@ -172,6 +173,24 @@ describe("canvas input ownership", () => {
     expect(settings()).toMatchObject({ gameAlwaysShowGridLines: true, gameShowDeviceIcons: true, showGrassBackground: false });
     expect(app.state.settings).toMatchObject({ gameAlwaysShowGridLines: false, gameShowDeviceIcons: false, showGrassBackground: true });
     expect(app.state.settings.gameUseBlueprintStyleDeviceImages).toBe(false);
+  });
+
+  it("工作台开启对角参考线后，编辑及只读预览仍关闭", () => {
+    const { app, session } = setup();
+    const editable = createEditableCanvasScene({ appHost: app, session, readPalette: () => [], readOverlay: () => null });
+    releases.push(editable.dispose);
+    const readonly = createReadonlyCanvasScene({
+      appHost: app,
+      id: "diagonal-guide-readonly",
+      document: session.editor.document.getSnapshot(),
+    });
+    releases.push(readonly.dispose);
+
+    runInAction(() => { app.internalState.settings.gameShowDiagonalGuide = true; });
+
+    expect(editable.scene.input.presentation.getSnapshot().settings.gameShowDiagonalGuide).toBe(false);
+    expect(readonly.input.presentation.getSnapshot().settings.gameShowDiagonalGuide).toBe(false);
+    expect(app.state.settings.gameShowDiagonalGuide).toBe(true);
   });
 
   it.each(["ctrlKey", "shiftKey"] as const)("鼠标 %s 连续放置等待动态清单后保留虚影", async modifier => {
@@ -364,5 +383,91 @@ describe("canvas input ownership", () => {
     expect(canvas.isInputSuspended).toBe(true);
     expect(canvas.isOperationEnabled("select")).toBe(false);
     expect(() => canvas.suspend()()).not.toThrow();
+  });
+});
+
+describe("problem panel entity focus", () => {
+  function setupProblemFocus() {
+    vi.useFakeTimers();
+    const { session, createCanvas } = setup();
+    const canvas = createCanvas("problem-focus");
+    for (const [entityId, x] of [["first", 5], ["second", 9]] as const) {
+      session.editor.actions.createSinglePlacementDraft({
+        definitionId: "storager_1", entityId, centerGridPoint: { x, y: 5 },
+      });
+      expect(session.editor.actions.applyPlacementDraft()).toBe(true);
+    }
+    session.editor.actions.addToCollection({ collectionType: EntityCollectionType.selection, entityId: "first" });
+    return { canvas, editor: session.editor };
+  }
+
+  it("从镜头到位起标记目标三秒，过期后保留镜头和原选区", () => {
+    const { canvas, editor } = setupProblemFocus();
+    canvas.focusOnProblemEntity("second");
+    canvas.view.actions.advance(749);
+    vi.advanceTimersByTime(1000);
+    expect(canvas.problemFocusHighlight).toBeNull();
+
+    canvas.view.actions.advance(1);
+    expect(canvas.problemFocusHighlight?.entityId).toBe("second");
+    expect(canvas.view.state.gridSize).toBeCloseTo(2.828427);
+    const center = { ...canvas.view.state.center };
+    vi.advanceTimersByTime(2999);
+    expect(canvas.problemFocusHighlight?.entityId).toBe("second");
+    vi.advanceTimersByTime(1);
+    expect(canvas.problemFocusHighlight).toBeNull();
+    expect(canvas.view.state.center).toEqual(center);
+    expect(canvas.view.state.gridSize).toBeCloseTo(2.828427);
+    expect([...editor.state.collections.selection]).toEqual(["first"]);
+  });
+
+  it("替换目标并重播同一目标，旧计时不能移除新标记", () => {
+    const { canvas } = setupProblemFocus();
+    canvas.focusOnProblemEntity("first");
+    canvas.view.actions.advance(750);
+    vi.advanceTimersByTime(1000);
+
+    canvas.focusOnProblemEntity("second");
+    expect(canvas.problemFocusHighlight).toBeNull();
+    canvas.view.actions.advance(750);
+    const second = canvas.problemFocusHighlight;
+    expect(second?.entityId).toBe("second");
+    vi.advanceTimersByTime(1000);
+
+    canvas.focusOnProblemEntity("missing");
+    expect(canvas.problemFocusHighlight).toBe(second);
+    expect(canvas.view.queries.hasPendingMotion()).toBe(false);
+    canvas.focusOnProblemEntity("second");
+    expect(canvas.problemFocusHighlight?.sequence).not.toBe(second?.sequence);
+    expect(canvas.problemFocusHighlight?.entityId).toBe("second");
+    expect(canvas.view.state.gridSize).toBeCloseTo(2.828427);
+    vi.advanceTimersByTime(2999);
+    expect(canvas.problemFocusHighlight?.entityId).toBe("second");
+    vi.advanceTimersByTime(1);
+    expect(canvas.problemFocusHighlight).toBeNull();
+  });
+
+  it("手动移动打断在途定位，删除目标或销毁画布清除标记", () => {
+    const { canvas, editor } = setupProblemFocus();
+    canvas.focusOnProblemEntity("second");
+    canvas.view.actions.advance(200);
+    canvas.view.actions.moveViewportByClientPixelVector({
+      startClientPixel: { x: 40, y: 40 },
+      endClientPixel: { x: 100, y: 40 },
+    });
+    expect(canvas.view.queries.hasPendingMotion()).toBe(false);
+    canvas.view.actions.advance(750);
+    expect(canvas.problemFocusHighlight).toBeNull();
+
+    canvas.focusOnProblemEntity("first");
+    canvas.view.actions.advance(750);
+    expect(canvas.problemFocusHighlight?.entityId).toBe("first");
+    editor.actions.deleteCollection(EntityCollectionType.selection);
+    expect(canvas.problemFocusHighlight).toBeNull();
+    canvas.focusOnProblemEntity("second");
+    canvas.view.actions.advance(750);
+    expect(canvas.problemFocusHighlight?.entityId).toBe("second");
+    canvas.dispose();
+    expect(canvas.problemFocusHighlight).toBeNull();
   });
 });

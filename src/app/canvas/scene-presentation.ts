@@ -15,6 +15,7 @@ export function createScenePresentation(options: {
   readonly app: AppHost;
   readonly readTools: () => Pick<ScenePresentation, "activeTool" | "moveKind" | "toolInfo">;
   readonly showBaseBoundary: boolean;
+  readonly useWorkbenchDiagonalGuide?: boolean;
   readonly settings?: Partial<ScenePresentationSettings>;
   readonly regionAnnotations?: ScenePresentation["regionAnnotations"];
 }) {
@@ -23,7 +24,10 @@ export function createScenePresentation(options: {
     const { activeTool, moveKind, toolInfo } = options.readTools();
     return {
       settings: { ...Object.fromEntries(PRESENTATION_KEYS.map((key) => [key, options.app.state.settings[key]])),
-        ...options.settings } as ScenePresentationSettings,
+        ...options.settings,
+        gameShowDiagonalGuide: options.useWorkbenchDiagonalGuide === true
+          && options.app.state.settings.gameShowDiagonalGuide,
+      } as ScenePresentationSettings,
       theme: options.app.state.theme,
       screenProfile: { ...options.app.state.screenProfile },
       activeTool,

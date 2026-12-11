@@ -1,5 +1,5 @@
 import { selectDocumentContent, sameDocumentContent } from "@/shared/snapshot/world-document-selection";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 // AI-REMOVED 2026-08-19:
 // Reason: BasePanel 不再手工同步 App 层的多基地模式副本，因此无需 runInAction。
 // Trigger: SimulationMode 单一事实源改造。
@@ -74,6 +74,10 @@ import {
   resolveBaseFacilityScopeBaseIds,
 } from "@/shared/base-facility-limits";
 import {
+  resolveViewportRectFromWorldGridRect,
+  type ViewportClientRectLike,
+} from "@/shared/geometry/viewport-transform";
+import {
   collectUnknownWorldEntityDefinitionIssues,
   type UnknownWorldEntityDefinitionIssue,
 } from "@/shared/world-document-unknown-entities";
@@ -113,6 +117,60 @@ import { RegionalResourcesCard } from "@/app/shell/panels/regional-resources-car
 
 const BASE_PANEL_POWER_INTERVAL_MS = 250;
 const BASE_PANEL_PROBLEM_INTERVAL_MS = 250;
+const PROBLEM_POPOVER_MARGIN = 8;
+const PROBLEM_POPOVER_GAP = 6;
+
+interface ProblemPopoverPosition {
+  readonly left: number;
+  readonly top: number;
+  readonly maxHeight?: number;
+}
+
+function overlapProblemPopover(a: ViewportClientRectLike, b: ViewportClientRectLike): boolean {
+  return a.left < b.left + b.width && b.left < a.left + a.width
+    && a.top < b.top + b.height && b.top < a.top + a.height;
+}
+
+function resolveProblemPopoverAvoidance(
+  popup: DOMRectReadOnly,
+  row: DOMRectReadOnly,
+  target: ViewportClientRectLike,
+): ProblemPopoverPosition | null {
+  if (!overlapProblemPopover(popup, target)) return null;
+
+  const margin = PROBLEM_POPOVER_MARGIN;
+  const gap = PROBLEM_POPOVER_GAP;
+  const right = window.innerWidth - margin;
+  const bottom = window.innerHeight - margin;
+  const above = Math.min(bottom, target.top - gap);
+  const below = Math.max(margin, target.top + target.height + gap);
+  const aboveHeight = Math.min(popup.height, above - margin);
+  const belowHeight = Math.min(popup.height, bottom - below);
+  const top = Math.max(margin, Math.min(popup.top, bottom - popup.height));
+  const left = Math.max(margin, Math.min(popup.left, right - popup.width));
+  const candidates = [
+    { left: target.left - gap - popup.width, top, height: popup.height },
+    { left: target.left + target.width + gap, top, height: popup.height },
+    { left, top: Math.min(top, above - aboveHeight), height: aboveHeight },
+    { left, top: Math.max(below, Math.min(top, bottom - belowHeight)), height: belowHeight },
+  ].filter(candidate => candidate.left >= margin && candidate.left + popup.width <= right
+    && candidate.top >= margin && candidate.top + candidate.height <= bottom
+    // 留出一行可读正文及上下内边距；更长的内容在浮层内滚动。
+    && candidate.height >= Math.min(popup.height, 44));
+
+  const coversRow = (candidate: typeof candidates[number]) =>
+    Number(overlapProblemPopover({ ...candidate, width: popup.width }, row));
+  const distance = (candidate: typeof candidates[number]) =>
+    Math.hypot(candidate.left - popup.left, candidate.top - popup.top);
+  const placement = candidates.sort((a, b) => coversRow(a) - coversRow(b)
+    || b.height - a.height || distance(a) - distance(b))[0];
+  return placement === undefined ? null : {
+    left: placement.left,
+    top: placement.top,
+    maxHeight: placement.height < popup.height ? placement.height : undefined,
+  };
+}
+
 // AI-REMOVED 2026-12-06:
 // Reason: 撤回本次改动中超出用户确认范围的机制。
 // Trigger: 用户确认局部回滚。
@@ -226,9 +284,12 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
     // AI-CORRECTION 2026-12-10: 管道物流设备统计和专项诊断共用当前基地计数。
     if (currentDocument === null) return 0;
     const entities = Object.values(currentDocument.entities);
+    const queries = appHost.workspace.registry.queries;
     // 管道物流设备仅包含四种物流角色，明确不包括管道节。
+    // AI-CORRECTION 2026-12-11: 作弊管口保留管道物流角色，但不占基地的管道物流设备专项额度。
     return entities.filter((entity) =>
-      appHost.workspace.registry.queries.isPipeLogistics(entity.definitionId),
+      queries.isPipeLogistics(entity.definitionId)
+      && queries.findEntityDefinition(entity.definitionId)?.uiGroup !== "cheat",
     ).length;
   }, [appHost.workspace.registry.queries, currentDocument]);
 
@@ -697,7 +758,7 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
   ]);
 
   const [activeProblemTooltip, setActiveProblemTooltip] = useState<number | null>(null);
-  const [popoverRect, setPopoverRect] = useState<{ top: number; left: number } | null>(null);
+  const [popoverRect, setPopoverRect] = useState<ProblemPopoverPosition | null>(null);
   const [pendingUnknownEntityDeleteId, setPendingUnknownEntityDeleteId] = useState<
     string | null
   >(null);
@@ -859,6 +920,30 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
   const activeBaseProblem = activeProblemTooltip === null
     ? null
     : (baseProblems[activeProblemTooltip] ?? null);
+  const activeProblemEntityId = activeBaseProblem?.entityId;
+  const mainCanvas = appHost.mainCanvas;
+  const problemFocusHighlight = active && activeProblemEntityId !== undefined
+    ? mainCanvas.problemFocusHighlight
+    : null;
+  useLayoutEffect(() => {
+    const popup = problemPopoverRef.current;
+    const row = activeProblemTooltip === null ? undefined : problemRowRefs.current.get(activeProblemTooltip);
+    if (popup === null || row === undefined || problemFocusHighlight === null
+      || problemFocusHighlight.entityId !== activeProblemEntityId) return;
+    const { clientRect, center, gridCellPixelSize, displayRotation } = mainCanvas.view.state;
+    if (clientRect.width === 0 || clientRect.height === 0) return;
+    const target = resolveViewportRectFromWorldGridRect({
+      gridRect: problemFocusHighlight.bounds,
+      viewportBounds: clientRect,
+      viewportCenter: center,
+      gridCellPixelSize,
+      displayRotation,
+    });
+    if (target === null) return;
+
+    const placement = resolveProblemPopoverAvoidance(popup.getBoundingClientRect(), row.getBoundingClientRect(), target);
+    if (placement !== null) setPopoverRect(placement);
+  }, [activeProblemEntityId, activeProblemTooltip, mainCanvas, problemFocusHighlight]);
   const activeUnknownEntity = activeBaseProblem?.unknownEntity ?? null;
   const activeUnknownEntityId = activeUnknownEntity?.entityId ?? null;
 
@@ -1154,19 +1239,19 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
                     setPendingUnknownEntityDeleteId(null);
                     // 若关联了设备，聚焦到该设备
                     if (problem.entityId !== undefined && editor !== null) {
-                      appHost.mainCanvas.focusOnEntity(problem.entityId);
+                      appHost.mainCanvas.focusOnProblemEntity(problem.entityId);
                     }
                     if (activeProblemTooltip === index) {
                       setActiveProblemTooltip(null);
                       setPopoverRect(null);
                     } else {
                       const rect = e.currentTarget.getBoundingClientRect();
-                      const margin = 8;
+                      const margin = PROBLEM_POPOVER_MARGIN;
                       const estimatedWidth = 300;
                       const estimatedMaxHeight = 180;
                       const left = Math.max(
                         margin,
-                        Math.min(rect.right + 6, window.innerWidth - estimatedWidth - margin),
+                        Math.min(rect.right + PROBLEM_POPOVER_GAP, window.innerWidth - estimatedWidth - margin),
                       );
                       const top = Math.max(
                         margin,
@@ -1198,6 +1283,7 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
                 position: "fixed",
                 top: `${popoverRect.top}px`,
                 left: `${popoverRect.left}px`,
+                maxHeight: popoverRect.maxHeight,
               }}
             >
               <div className={cm(panelStyles, "base-problem-popover-text")}>

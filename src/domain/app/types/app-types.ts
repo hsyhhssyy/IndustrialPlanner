@@ -37,6 +37,7 @@ export interface AppSettings {
   readonly gamePipeWallReflection: boolean;
   readonly gameShowPipeExactFluidPosition: boolean;
   readonly gameAlwaysShowGridLines: boolean;
+  readonly gameShowDiagonalGuide: boolean;
   readonly gameAlwaysShowPowerRange: boolean;
   readonly showGrassBackground: boolean;
   readonly showRegionAnnotations: boolean;

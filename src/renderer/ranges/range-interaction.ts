@@ -40,16 +40,19 @@ export function createRangeInteractionRules(recipes: readonly RecipeDefinition[]
 
 export function collectRangeInstances(
   entities: readonly WorldEntity[], definitions: ReadonlyMap<string, EntityDefinition>,
+  visitRangeSource?: (entity: WorldEntity, definition: EntityDefinition) => void,
 ): RangeInstance[] {
   return entities.flatMap((entity) => {
     const definition = definitions.get(entity.definitionId);
+    if (!definition?.ranges?.length) return [];
+    if (visitRangeSource && definition.recipeChannels?.length) visitRangeSource(entity, definition);
     // 周期阵列单独合并同址投影，由阵列呈现决定白框和阵面。
-    return definition?.ranges?.filter((range) => !definition.recipeChannels?.some(
+    return definition.ranges.filter((range) => !definition.recipeChannels?.some(
       (channel) => channel.projectionRangeIds?.includes(range.id),
     )).map((range) => ({
       key: JSON.stringify([entity.id, range.id]), entityId: entity.id, range,
       rotation: entity.rotation, gridRect: resolveEntityRangeGridRect({ entity, definition, range }),
-    })) ?? [];
+    }));
   });
 }
 

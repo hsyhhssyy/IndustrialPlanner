@@ -106,6 +106,7 @@ export interface AppSettingsReadWrite extends Omit<AppSettings, "regionalMultiBa
   gamePipeWallReflection: boolean;
   gameShowPipeExactFluidPosition: boolean;
   gameAlwaysShowGridLines: boolean;
+  gameShowDiagonalGuide: boolean;
   gameAlwaysShowPowerRange: boolean;
   selectedActivityIds: string[];
   toolboxShowAllActivityContent: boolean;
@@ -1018,6 +1019,7 @@ export class UiStateReadWriteImpl implements UiStateReadWrite {
     gamePipeWallReflection: false,
     gameShowPipeExactFluidPosition: false,
     gameAlwaysShowGridLines: true,
+    gameShowDiagonalGuide: false,
     gameAlwaysShowPowerRange: false,
     selectedActivityIds: [],
     toolboxShowAllActivityContent: true,

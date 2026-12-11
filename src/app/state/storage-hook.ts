@@ -431,6 +431,9 @@ export function normalizePersistedAppSettings(
       : typeof persistedAppSettings.gameAlwaysShowGridLines === "boolean"
         ? persistedAppSettings.gameAlwaysShowGridLines
         : fallback.gameAlwaysShowGridLines,
+    gameShowDiagonalGuide: typeof persistedAppSettings.gameShowDiagonalGuide === "boolean"
+      ? persistedAppSettings.gameShowDiagonalGuide
+      : fallback.gameShowDiagonalGuide,
     gameAlwaysShowPowerRange:
       typeof persistedAppSettings.gameAlwaysShowPowerRange === "boolean"
         ? persistedAppSettings.gameAlwaysShowPowerRange

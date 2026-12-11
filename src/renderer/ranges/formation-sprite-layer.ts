@@ -1,5 +1,3 @@
-import { Container } from "pixi.js";
-
 import type { GridRect } from "@/domain/shared/grid";
 import { areGridRectsIntersecting } from "@/shared/geometry/power-range";
 import { resolveViewportRectFromWorldGridRect } from "@/shared/geometry/viewport-transform";
@@ -7,6 +5,7 @@ import { resolveViewportRectFromWorldGridRect } from "@/shared/geometry/viewport
 import { createPublicAssetUrl } from "@/shared/browser/public-asset-url";
 import type { FormationSpriteManifest } from "@/shared/formation-sprite-assets";
 
+import type { RenderLayerMap } from "../sprites";
 import type { RenderResourceScope } from "../texture";
 import {
   FormationSprite, FORMATION_ROOT, getFormationTransitionHalfSeconds,
@@ -39,10 +38,18 @@ export interface FormationSpriteInstance {
   readonly secondsSinceSettlement: number | null;
 }
 
-interface FormationLayerInsertionPoint {
-  readonly parent: Container;
-  readonly before: Container;
-}
+// AI-REMOVED 2026-12-11:
+// Reason: 场景为所有 Sprite 统一解析具名位置，阵列图层只管理投影实例。
+// Trigger: 阵面与货物上层分开绘制。
+// Evidence: 旧插入点只支持移动一个阵列容器。
+// Replacement: RenderLayerMap 的具名位置。
+// Risk: Low
+// Human Review: Required
+// Original code:
+// interface FormationLayerInsertionPoint {
+//   readonly parent: Container;
+//   readonly before: Container;
+// }
 
 // AI-REMOVED 2026-11-28:
 // Reason: 单一静态纹理无法承载动画分层和等阶标记。
@@ -156,21 +163,27 @@ interface FormationLayerInsertionPoint {
 // }
 //
 export class FormationSpriteLayer {
-  readonly container = new Container({ label: "formation-projections" });
+  // AI-REMOVED 2026-12-11:
+  // Reason: 每个独立投影可同时申请背景根和物品上方根。
+  // Trigger: 阵列结算素材分层。
+  // Evidence: 一个共享根只能绑定一个场景位置。
+  // Replacement: FormationSprite 的私有根和场景的 RenderLayerMap。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // readonly container = new Container({ label: "formation-projections" });
   private readonly entries = new Map<string, FormationSprite>();
   private readonly textures: FormationTextures;
   private manifest: FormationSpriteManifest | null = null;
   private loading = false;
   private retryAfter = 0;
   private continuous = false;
+  private useBlueprintStyle = false;
   private readonly controller = new AbortController();
 
   constructor(
     private readonly resources: RenderResourceScope,
-    private readonly insertionPoints: {
-      readonly background: FormationLayerInsertionPoint;
-      readonly blueprint: FormationLayerInsertionPoint;
-    },
+    private readonly layers: RenderLayerMap,
   ) {
     this.textures = new FormationTextures(resources);
     globalThis.addEventListener?.("online", () => {
@@ -191,6 +204,7 @@ export class FormationSpriteLayer {
     const task = loadFormationResource(() => fetch(createPublicAssetUrl(FORMATION_ROOT + "manifest.json"), { signal }).then(async response => {
       if (!response.ok) throw new Error(`Formation manifest: HTTP ${response.status}`);
       const manifest: FormationSpriteManifest = await response.json();
+      if (manifest.schemaVersion !== 2) throw new Error(`Unsupported formation manifest version: ${manifest.schemaVersion}`);
       if (!signal.aborted) this.manifest = manifest;
     }), () => !signal.aborted).catch((error: unknown) => {
       if (!this.retryAfter) console.warn("Formation manifest unavailable", error);
@@ -200,9 +214,14 @@ export class FormationSpriteLayer {
   }
 
   sync(ctx: RangeFrameContext, instances: readonly FormationSpriteInstance[], useBlueprintStyle: boolean): void {
+    this.continuous = false;
+    if (instances.length === 0 && this.entries.size === 0) return;
+    if (this.useBlueprintStyle !== useBlueprintStyle) {
+      this.clearEntries();
+      this.useBlueprintStyle = useBlueprintStyle;
+    }
     const retained = new Set<string>();
     const manifest = this.manifest;
-    this.continuous = false;
     this.textures.begin();
     for (const instance of instances) {
       if (instance.visual === "white") continue;
@@ -220,20 +239,27 @@ export class FormationSpriteLayer {
       if (!areGridRectsIntersecting(canvas, ctx.visibleGridRect)) continue;
       const rect = resolveViewportRectFromWorldGridRect({ ...ctx, gridRect: canvas });
       if (!rect) continue;
-      if (retained.size === 0) {
-        const { parent, before } = useBlueprintStyle ? this.insertionPoints.blueprint : this.insertionPoints.background;
-        if (this.container.parent !== parent) {
-          parent.addChildAt(this.container, parent.getChildIndex(before));
-        }
-      }
+      // AI-REMOVED 2026-12-11:
+      // Reason: 每个投影在场景具名位置独立持有绘制根。
+      // Trigger: 结算片段同时绘制阵面和货物上层。
+      // Evidence: 同一个投影需同时保留两个排序位置。
+      // Replacement: FormationSprite.attach 和场景的惰性具名位置。
+      // Risk: Low
+      // Human Review: Required
+      // Original code:
+      // if (retained.size === 0) {
+      //   const { parent, before } = useBlueprintStyle ? this.insertionPoints.blueprint : this.insertionPoints.background;
+      //   if (this.container.parent !== parent) {
+      //     parent.addChildAt(this.container, parent.getChildIndex(before));
+      //   }
+      // }
       let sprite = this.entries.get(instance.key);
       if (!sprite) {
-        sprite = new FormationSprite(instance.key);
+        sprite = new FormationSprite(instance.key, useBlueprintStyle);
+        sprite.attach(this.layers);
         this.entries.set(instance.key, sprite);
-        this.container.addChild(sprite);
       }
       retained.add(instance.key);
-      sprite.position.set(rect.left, rect.top);
       if (useBlueprintStyle) {
         const texture = this.textures.get(`blueprint-view/formations/${instance.visual}.webp`, ctx.initializeTexture);
         sprite.updateBlueprint(texture, rect.width, rect.height);
@@ -241,10 +267,11 @@ export class FormationSpriteLayer {
         const animated = sprite.update(instance, manifest, this.textures, ctx.initializeTexture, ctx.displayRotation ?? 0, rect.width, rect.height);
         this.continuous ||= animated;
       }
+      sprite.setPosition(rect.left, rect.top);
     }
     for (const [key, sprite] of this.entries) {
       if (retained.has(key)) continue;
-      sprite.destroy({ children: true });
+      sprite.destroy();
       this.entries.delete(key);
     }
     this.textures.end();
@@ -254,8 +281,12 @@ export class FormationSpriteLayer {
 
   destroy(): void {
     this.controller.abort();
-    this.container.destroy({ children: true });
-    this.entries.clear();
+    this.clearEntries();
     this.textures.destroy();
+  }
+
+  private clearEntries(): void {
+    for (const sprite of this.entries.values()) sprite.destroy();
+    this.entries.clear();
   }
 }

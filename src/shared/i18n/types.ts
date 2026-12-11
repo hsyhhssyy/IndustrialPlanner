@@ -802,6 +802,8 @@ export type UiKey =
   | "settingsField.debug-simulation-worker-detailed-reportDescription"
   | "settingsField.game-always-show-grid-lines"
   | "settingsField.game-always-show-grid-linesDescription"
+  | "settingsField.game-show-diagonal-guide"
+  | "settingsField.game-show-diagonal-guideDescription"
   | "settingsField.game-always-show-power-range"
   | "settingsField.game-always-show-power-rangeDescription"
   | "settingsField.game-collapse-device-modes"

@@ -122,6 +122,7 @@ const DEFAULT_APP_SETTINGS_STORAGE = {
   gamePipeWallReflection: false,
   gameShowPipeExactFluidPosition: false,
   gameAlwaysShowGridLines: true,
+  gameShowDiagonalGuide: false,
   gameAlwaysShowPowerRange: false,
   selectedActivityIds: [],
   toolboxShowAllActivityContent: true,
@@ -5599,6 +5600,40 @@ describe("WorkbenchApp", () => {
         gameAlwaysShowGridLines: false,
       }),
     );
+  });
+
+  it("旧设置默认关闭对角参考线，辅助显示开关独立于网格且可恢复", () => {
+    localStorage.setItem(APP_SETTINGS_LOCAL_STORAGE_KEY, JSON.stringify({ gameAlwaysShowGridLines: false }));
+    const appHost = createAppTestHost(createWorkspace());
+    expect(appHost.state.settings.gameShowDiagonalGuide).toBe(false);
+
+    act(() => {
+      root.render(<WorkbenchApp appHost={appHost} />);
+    });
+    act(() => { appHost.internalActions.openDialog("settings"); });
+
+    const auxiliaryDisplay = container.querySelector("#settings-dialog-group-auxiliary-display");
+    const diagonalToggle = auxiliaryDisplay?.querySelector<HTMLInputElement>(
+      'input[name="game-show-diagonal-guide"]',
+    );
+    const gridToggle = auxiliaryDisplay?.querySelector<HTMLInputElement>(
+      'input[name="game-always-show-grid-lines"]',
+    );
+    expect(diagonalToggle?.checked).toBe(false);
+    expect(gridToggle?.checked).toBe(false);
+
+    act(() => { diagonalToggle?.click(); });
+    expect(diagonalToggle?.checked).toBe(true);
+    expect(gridToggle?.checked).toBe(false);
+    expect(createAppTestHost(createWorkspace()).state.settings).toMatchObject({
+      gameShowDiagonalGuide: true, gameAlwaysShowGridLines: false,
+    });
+
+    act(() => { diagonalToggle?.click(); });
+    expect(diagonalToggle?.checked).toBe(false);
+    expect(createAppTestHost(createWorkspace()).state.settings).toMatchObject({
+      gameShowDiagonalGuide: false, gameAlwaysShowGridLines: false,
+    });
   });
 
   it("writes always-show-power-range into AppSettings storage", () => {

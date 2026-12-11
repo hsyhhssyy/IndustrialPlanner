@@ -1,7 +1,10 @@
 {
   "manifest": "data/v1.7/derived/buildings/renders/formation-projections/manifest.json",
-  "sha256": "9de13f9830ddbd2f94acdb5d4d14b1f4631104fe5336ff72ca7a0b65064854f5",
-  "profile": "endfield-formation-topic-v4",
+  "sha256": "dfb1deafb4cbf71f2342ebfdd1ba6c62f6158666a434974fddf2f3b2e9c58055",
+  "integritySha256": "6a5928307743d31ef46ccc676e49dde9c379b09ddec884d1efc15691385b4ad3",
+  "releaseId": "static-v1.7",
+  "sourceVersion": "v1.7",
+  "profile": "endfield-formation-topic-v6",
   "formations": ["ming", "hui", "heng"],
   "sharedFullFrameFallbacks": ["ming"]
 }

@@ -1,5 +1,5 @@
 import { Reaction, reaction } from "mobx"
-import type { SceneViewInput } from "@/domain/document/scene-view-input"
+import type { ScenePresentation, SceneViewInput } from "@/domain/document/scene-view-input"
 import { EntityCollectionType } from "@/domain/editor/types/editor-types"
 import type { SimulationDeviceRuntimeStatusReadModel, SimulationDocumentRuntimeReadModel } from "@/domain/simulation/types/simulation-types"
 import { CONSUMPTION_RECIPE_CHANNEL_TYPE } from "@/shared/consumption-channel"
@@ -85,6 +85,11 @@ function resolveObservedWallTimeScale(observations: readonly PlaybackObservation
 // const settlementOffsetSeconds = period > 0 && instance.tier > 0
 //   ? (settled && phase < period / 2 ? phase : phase - period) : null
 // return { ...instance, elapsedSeconds: running ? seconds + delta : nowMs / 1000, settlementOffsetSeconds, secondsSinceSettlement: settled ? phase : null }
+
+export function showsFormationDraft({ activeTool, moveKind }: ScenePresentation): boolean {
+  return activeTool === "single-placement" || activeTool === "blueprint-placement"
+    || (activeTool === "move" && moveKind === "ordinary")
+}
 
 function collectLayouts(source: SceneViewInput["source"], previewIds: readonly string[], ghostIds: readonly string[]): RegionLayout[] {
   let document = source.snapshot.getSnapshot().document
@@ -187,10 +192,7 @@ export class FormationPresentation {
       )
     }
     const presentation = input.presentation.getSnapshot()
-    const { activeTool, moveKind } = presentation
-    const showDraft = activeTool === "single-placement" || activeTool === "blueprint-placement"
-      || (activeTool === "move" && moveKind === "ordinary")
-    const collections = showDraft ? sourceSnapshot.interaction?.collections : undefined
+    const collections = showsFormationDraft(presentation) ? sourceSnapshot.interaction?.collections : undefined
     const previewIds = collections?.[EntityCollectionType.preview] ?? []
     const ghostIds = collections?.[EntityCollectionType.ghost] ?? []
     const layoutDraftKey = previewIds.length === 0 ? "" : JSON.stringify([previewIds, ghostIds])

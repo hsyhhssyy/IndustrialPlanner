@@ -280,11 +280,11 @@ export function resolvePlacementValidations(options: {
   applyScenePlacementReasons({ ...options, entries, reasonsByEntityId: mutableReasonsByEntityId });
 
   if (options.state !== undefined) {
-    const coreReplacingPreviewIds = resolveCoreReplacingPreviewIds({
+    const blueprintPreview = resolveBlueprintPlacementPreview({
       ...options, state: options.state, drafts, reasonsByEntityId: mutableReasonsByEntityId,
     });
     applyCachedOverlapReasons({
-      ...options, state: options.state, entries, coreReplacingPreviewIds, reasonsByEntityId: mutableReasonsByEntityId,
+      ...options, state: options.state, entries, definitionMap, blueprintPreview, reasonsByEntityId: mutableReasonsByEntityId,
     });
   } else {
     applyOverlapReasons({ entries, registry: options.workspace.registry, reasonsByEntityId: mutableReasonsByEntityId });
@@ -295,7 +295,10 @@ export function resolvePlacementValidations(options: {
         rangeIndex: new GridRectIndex(ranges, (range) => range.gridRect),
         entryIndex: new GridRectIndex(entries, (entry) => entry.gridRect),
         registryQueries: options.workspace.registry.queries,
-        reasonsByEntityId: mutableReasonsByEntityId,
+        reportConflict: (leftId, rightId, code) => {
+          appendReason(mutableReasonsByEntityId, leftId, code);
+          appendReason(mutableReasonsByEntityId, rightId, code);
+        },
       });
     }
   }
@@ -324,33 +327,52 @@ export function resolvePlacementValidations(options: {
   );
 }
 
-function resolveCoreReplacingPreviewIds(options: {
+interface BlueprintPlacementPreview {
+  readonly previewIds: ReadonlySet<string>;
+  readonly skippedDraftIds: ReadonlySet<string>;
+  readonly replacesCore: boolean;
+  readonly singleCommittableDraft: WorldEntity | undefined;
+}
+
+function resolveBlueprintPlacementPreview(options: {
   document: WorldDocument;
   workspace: EditorServices;
   state: EditorStateReadWrite;
   drafts: readonly WorldEntity[];
   reasonsByEntityId: ReadonlyMap<string, readonly EntityPlacementValidationReason[]>;
-}): ReadonlySet<string> | undefined {
+}): BlueprintPlacementPreview | undefined {
   const { document, workspace, state, drafts, reasonsByEntityId } = options;
   if (state.internalTransientState.placementHistoryAction?.type !== "blueprint.place") {
     return undefined;
   }
 
-  const previewIds = state.collections[EntityCollectionType.preview];
-  const hasCommittableCore = drafts.some((draft) =>
-    shouldReplaceProtocolCore(draft, document, workspace)
-    && previewIds.includes(draft.id)
-    && isPlacementDraftCommittable({
+  const previewIds = new Set(state.collections[EntityCollectionType.preview]);
+  const skippedDraftIds = new Set<string>();
+  let replacesCore = false;
+  let previewDraftCount = 0;
+  let committableDraft: WorldEntity | undefined;
+  for (const draft of drafts) {
+    if (!previewIds.has(draft.id)) continue;
+    previewDraftCount += 1;
+    if (!isPlacementDraftCommittable({
       document,
       workspace,
       draft,
       outsideBase: reasonsByEntityId.get(draft.id)?.some((reason) => reason.code === "outside-base") ?? false,
-    }));
-  if (!hasCommittableCore) {
-    return undefined;
+    })) {
+      skippedDraftIds.add(draft.id);
+      continue;
+    }
+    committableDraft = draft;
+    replacesCore ||= shouldReplaceProtocolCore(draft, document, workspace);
   }
 
-  return new Set(previewIds);
+  return {
+    previewIds,
+    skippedDraftIds,
+    replacesCore,
+    singleCommittableDraft: previewDraftCount === 1 ? committableDraft : undefined,
+  };
 }
 
 function resolveValidationEntries(options: {
@@ -1238,21 +1260,28 @@ function resolvePlacementRanges(entries: readonly PlacementValidationEntry[]): P
   return ranges;
 }
 
+type RangeConflictCode = "range-partial-overlap" | "range-forbidden-entity";
+
+type ReportRangeConflict = (
+  leftId: string,
+  rightId: string,
+  code: RangeConflictCode,
+) => void;
+
 function applyRangePlacementReasons(options: {
   ranges: readonly PlacementRangeEntry[];
   rangeIndex: GridRectIndex<PlacementRangeEntry> | null;
   entryIndex: GridRectIndex<PlacementValidationEntry>;
   registryQueries: RegistryQuery;
-  reasonsByEntityId: Map<string, EntityPlacementValidationReason[]>;
+  reportConflict: ReportRangeConflict;
 }): void {
   for (const range of options.ranges) {
     for (const other of options.rangeIndex?.intersecting(range.gridRect) ?? []) {
       if (range.rule.groupId !== other.rule.groupId || areGridRectsEqual(range.gridRect, other.gridRect)) continue;
-      appendReason(options.reasonsByEntityId, range.entityId, "range-partial-overlap");
-      appendReason(options.reasonsByEntityId, other.entityId, "range-partial-overlap");
+      options.reportConflict(range.entityId, other.entityId, "range-partial-overlap");
     }
     for (const entry of options.entryIndex.intersecting(range.gridRect)) {
-      applyRangeOccupancyReason(range, entry, options.registryQueries, options.reasonsByEntityId);
+      applyRangeOccupancyReason(range, entry, options.registryQueries, options.reportConflict);
     }
   }
 }
@@ -1261,14 +1290,13 @@ function applyRangeOccupancyReason(
   range: PlacementRangeEntry,
   entry: PlacementValidationEntry,
   registryQueries: RegistryQuery,
-  reasonsByEntityId: Map<string, EntityPlacementValidationReason[]>,
+  reportConflict: ReportRangeConflict,
 ): void {
   if (entry.entity.id === range.entityId) return;
   const definitionId = entry.definition.id;
   if (range.rule.allowedSegments.includes(LOGISTICS_KIND.belt) && registryQueries.isBelt(definitionId)) return;
   if (range.rule.allowedSegments.includes(LOGISTICS_KIND.pipe) && registryQueries.isPipe(definitionId)) return;
-  appendReason(reasonsByEntityId, range.entityId, "range-forbidden-entity");
-  appendReason(reasonsByEntityId, entry.entity.id, "range-forbidden-entity");
+  reportConflict(range.entityId, entry.entity.id, "range-forbidden-entity");
 }
 
 function hasPlacementBehavior(
@@ -1422,6 +1450,68 @@ function isAllowedLogisticsPlacementReplacement(options: {
   return areGridRectsEqual(options.left.gridRect, options.right.gridRect);
 }
 
+/**
+ * 找出应被放置替换的现有文档实体。
+ *
+ * 仅单设备 placement draft 参与替换：
+ *   - previewDrafts 必须恰好有 1 个，且其 id 以 "placement-draft:" 开头
+ *   - 该 draft 覆盖的文档实体与之属于同一物流族（BeltFamily / PipeFamily）
+ *     AI-CORRECTION 2026-07-27: 同族关系由 isBeltFamily / isPipeFamily Query 判定。
+ *   - 两者占据的 grid rect 完全相同
+ *
+ * 蓝图放置（多个 previewDrafts）不会被此函数处理，避免批量误删。
+ * AI-CORRECTION 2026-12-11: 单成员蓝图同样可替换。提交匹配锚点与物流族，足印相等只用于碰撞规则。
+ * 调用方在传入唯一预览草稿前已检查成员数。
+ */
+export function resolvePlacementReplacementTargets(options: {
+  previewDraft: WorldEntity | undefined;
+  candidates: () => Iterable<readonly [string, WorldEntity]>;
+  definitionMap: ReadonlyMap<string, EntityDefinition>;
+  registryQueries: RegistryQuery;
+}): Record<string, WorldEntity> {
+  // 仅单设备放置参与替换。
+  // AI-CORRECTION 2026-12-11: 调用方负责选择恰好有一个预览成员的情形。
+  const draft = options.previewDraft;
+  if (draft === undefined || !draft.id.startsWith("placement-draft:")) {
+    return {};
+  }
+
+  const draftDef = options.definitionMap.get(draft.definitionId);
+  if (draftDef === undefined) {
+    return {};
+  }
+
+  const draftFamily = resolveLogisticsKind(draftDef, options.registryQueries);
+  if (draftFamily === null) {
+    return {};
+  }
+
+  const result: Record<string, WorldEntity> = {};
+
+  for (const [entityId, entity] of options.candidates()) {
+    // 与 draft 位置不同，跳过。
+    if (
+      entity.position.x !== draft.position.x
+      || entity.position.y !== draft.position.y
+    ) {
+      continue;
+    }
+
+    const entityDef = options.definitionMap.get(entity.definitionId);
+    if (entityDef === undefined) {
+      continue;
+    }
+
+    if (resolveLogisticsKind(entityDef, options.registryQueries) !== draftFamily) {
+      continue;
+    }
+
+    result[entityId] = entity;
+  }
+
+  return result;
+}
+
 function areGridRectsEqual(left: GridRect, right: GridRect): boolean {
   return (
     left.x === right.x
@@ -1442,7 +1532,12 @@ interface PlacementOverlapCache {
   ids: ReadonlySet<string>;
   index: GridRectIndex<PlacementValidationEntry>;
   rangeIndex: GridRectIndex<PlacementRangeEntry> | null;
+  documentCoreIds: ReadonlySet<string>;
   reasons: Map<string, EntityPlacementValidationReason[]>;
+  rangeConflictsByEntityId: Map<string, {
+    codes: RangeConflictCode[];
+    reports: { otherId: string; code: RangeConflictCode }[];
+  }>;
 }
 
 const placementOverlapCaches = new WeakMap<EditorStateReadWrite, PlacementOverlapCache>();
@@ -1451,7 +1546,8 @@ const placementOverlapCaches = new WeakMap<EditorStateReadWrite, PlacementOverla
 function applyCachedOverlapReasons(options: {
   document: WorldDocument; state: EditorStateReadWrite; workspace: EditorServices;
   entries: readonly PlacementValidationEntry[];
-  coreReplacingPreviewIds?: ReadonlySet<string>;
+  definitionMap: ReadonlyMap<string, EntityDefinition>;
+  blueprintPreview?: BlueprintPlacementPreview;
   reasonsByEntityId: Map<string, EntityPlacementValidationReason[]>;
   ignoredEntityIds?: ReadonlySet<string>;
 }): void {
@@ -1474,43 +1570,104 @@ function applyCachedOverlapReasons(options: {
     const index = new GridRectIndex(entries, (entry) => entry.gridRect);
     const ranges = resolvePlacementRanges(entries);
     const rangeIndex = ranges.length === 0 ? null : new GridRectIndex(ranges, (range) => range.gridRect);
-    applyRangePlacementReasons({ ranges, rangeIndex, entryIndex: index, registryQueries: registry.queries, reasonsByEntityId: reasons });
+    const documentCoreIds = new Set(entries.filter(({ entity }) =>
+      document.entities[entity.id] === entity && registry.queries.isProtocolCore(entity.definitionId),
+    ).map(({ entity }) => entity.id));
+    // 保留阵列冲突的检测顺序，只有受到替换影响的设备需要重放原始记录。
+    const rangeConflictsByEntityId: PlacementOverlapCache["rangeConflictsByEntityId"] = new Map();
+    applyRangePlacementReasons({
+      ranges, rangeIndex, entryIndex: index, registryQueries: registry.queries,
+      reportConflict: (leftId, rightId, code) => {
+        for (const [id, otherId] of [[leftId, rightId], [rightId, leftId]] as const) {
+          let conflicts = rangeConflictsByEntityId.get(id);
+          if (!conflicts) {
+            conflicts = { codes: [], reports: [] };
+            rangeConflictsByEntityId.set(id, conflicts);
+          }
+          if (!conflicts.codes.includes(code)) conflicts.codes.push(code);
+          conflicts.reports.push({ otherId, code });
+        }
+      },
+    });
     cached = { entities: document.entities, entityOrder: document.entityOrder, baseId: document.baseId,
       definitions: registry.entityDefinitions, bases: registry.baseDefinitions, ghostKey, includeBaseBuiltins,
-      ids: new Set(entries.map((entry) => entry.entity.id)), index, rangeIndex, reasons };
+      ids: new Set(entries.map((entry) => entry.entity.id)), index, rangeIndex, documentCoreIds, reasons, rangeConflictsByEntityId };
     placementOverlapCaches.set(state, cached);
   }
-  for (const [id, reasons] of cached.reasons) {
-    for (const reason of reasons) appendReason(options.reasonsByEntityId, id, reason.code);
+
+  const { blueprintPreview, reasonsByEntityId } = options;
+  const replacedCoreIds = blueprintPreview?.replacesCore ? cached.documentCoreIds : undefined;
+  const replacedRangeIds = new Set(replacedCoreIds);
+  const singleDraft = blueprintPreview?.singleCommittableDraft;
+  if (singleDraft) {
+    const targets = resolvePlacementReplacementTargets({
+      previewDraft: singleDraft,
+      candidates: () => cached.index.at(singleDraft.position).flatMap(({ entity }) =>
+        document.entities[entity.id] === entity ? [[entity.id, entity] as const] : [],
+      ),
+      definitionMap: options.definitionMap,
+      registryQueries: registry.queries,
+    });
+    for (const id of Object.keys(targets)) replacedRangeIds.add(id);
   }
+  for (const [id, reasons] of cached.reasons) {
+    for (const reason of reasons) appendReason(reasonsByEntityId, id, reason.code);
+  }
+  const affectedRangeIds = new Set<string>();
+  for (const id of replacedRangeIds) {
+    const conflicts = cached.rangeConflictsByEntityId.get(id);
+    if (!conflicts) continue;
+    for (const { otherId } of conflicts.reports) affectedRangeIds.add(otherId);
+  }
+  for (const [id, conflicts] of cached.rangeConflictsByEntityId) {
+    if (replacedRangeIds.has(id)) continue;
+    if (!affectedRangeIds.has(id)) {
+      for (const code of conflicts.codes) appendReason(reasonsByEntityId, id, code);
+      continue;
+    }
+    for (const { otherId, code } of conflicts.reports) {
+      if (!replacedRangeIds.has(otherId)) appendReason(reasonsByEntityId, id, code);
+    }
+  }
+
+  const reportConflict: ReportRangeConflict = (leftId, rightId, code) => {
+    if (replacedRangeIds.has(leftId) || replacedRangeIds.has(rightId)) return;
+    appendReason(reasonsByEntityId, leftId, code);
+    appendReason(reasonsByEntityId, rightId, code);
+  };
   const drafts = options.entries.filter((entry) => !cached.ids.has(entry.entity.id));
-  const draftRanges = resolvePlacementRanges(drafts);
+  const rangeDrafts = blueprintPreview
+    ? drafts.filter((entry) => !blueprintPreview.skippedDraftIds.has(entry.entity.id))
+    : drafts;
+  const draftRanges = resolvePlacementRanges(rangeDrafts);
   if (draftRanges.length > 0) {
     const rangeIndex = new GridRectIndex(draftRanges, (range) => range.gridRect);
     applyRangePlacementReasons({
-      ranges: draftRanges, rangeIndex, entryIndex: new GridRectIndex(drafts, (entry) => entry.gridRect),
-      registryQueries: registry.queries, reasonsByEntityId: options.reasonsByEntityId,
+      ranges: draftRanges, rangeIndex, entryIndex: new GridRectIndex(rangeDrafts, (entry) => entry.gridRect),
+      registryQueries: registry.queries, reportConflict,
     });
     applyRangePlacementReasons({
       ranges: draftRanges, rangeIndex: cached.rangeIndex, entryIndex: cached.index,
-      registryQueries: registry.queries, reasonsByEntityId: options.reasonsByEntityId,
+      registryQueries: registry.queries, reportConflict,
     });
   }
   for (let i = 0; i < drafts.length; i++) {
     const draft = drafts[i]!;
-    for (const range of cached.rangeIndex?.intersecting(draft.gridRect) ?? []) {
-      applyRangeOccupancyReason(range, draft, registry.queries, options.reasonsByEntityId);
+    if (cached.rangeIndex && !blueprintPreview?.skippedDraftIds.has(draft.entity.id)) {
+      for (const range of cached.rangeIndex.intersecting(draft.gridRect)) {
+        applyRangeOccupancyReason(range, draft, registry.queries, reportConflict);
+      }
     }
     const candidates = cached.index.intersecting(draft.gridRect);
     for (let j = 0; j < i; j++) {
       if (areGridRectsIntersecting(drafts[j]!.gridRect, draft.gridRect)) candidates.push(drafts[j]!);
     }
-    const replacesCore = options.coreReplacingPreviewIds?.has(draft.entity.id) === true
+    const ignoresReplacedCore = replacedCoreIds !== undefined
+      && blueprintPreview?.previewIds.has(draft.entity.id) === true
       && isDraftEntity(draft.entity);
     for (const other of candidates) {
       // 只忽略此次蓝图与待移除文档核心之间的重叠。
-      if (replacesCore && document.entities[other.entity.id] === other.entity
-        && registry.queries.isProtocolCore(other.entity.definitionId)) {
+      if (ignoresReplacedCore && replacedCoreIds.has(other.entity.id)) {
         continue;
       }
       applyOverlapReasons({ entries: [other, draft], registry, reasonsByEntityId: options.reasonsByEntityId });

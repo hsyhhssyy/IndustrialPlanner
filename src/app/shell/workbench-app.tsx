@@ -612,6 +612,14 @@ export const WorkbenchApp = observer(function WorkbenchApp({
           appHost.internalState.settings.gameAlwaysShowGridLines = value;
         }),
       },
+      "game-show-diagonal-guide": {
+        readValue: () => appHost.state.settings.gameShowDiagonalGuide,
+        writeValue: action((value) => {
+          if (typeof value === "boolean") {
+            appHost.internalState.settings.gameShowDiagonalGuide = value;
+          }
+        }),
+      },
       "game-always-show-power-range": {
         readValue: () => appHost.state.settings.gameAlwaysShowPowerRange,
         writeValue: action((value) => {

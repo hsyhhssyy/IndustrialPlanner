@@ -18,6 +18,7 @@ import type { GestureDiagnosticsSnapshot } from "@/app/input/gesture/diagnostics
 import { useViewportResizeAdapter } from "@/app/shell/canvas/viewport-resize-adapter";
 import { SyncSaveIndicator } from "@/app/shell/layout/sync-save-indicator";
 import { isTouchLandscapeScreenProfile } from "@/shared/browser/screen-profile";
+import { resolveViewportRectFromWorldGridRect } from "@/shared/geometry/viewport-transform";
 import { getRenderDiagnosticChannel, type RenderMemoryUsage } from "@/shared/render-diagnostics";
 import { observer } from "mobx-react-lite";
 import { useEffect, useId, useRef, useState } from "react";
@@ -177,6 +178,7 @@ export const CanvasPanel = observer(function CanvasPanel({ appHost, canvas = app
     view: canvas.view,
     viewportSurfaceRef,
   });
+  useEffect(() => () => canvas.clearProblemFocus(), [canvas]);
 
   useEffect(() => {
     if (scene === undefined || appHost.workspace.render === null) return;
@@ -339,6 +341,7 @@ export const CanvasPanel = observer(function CanvasPanel({ appHost, canvas = app
         <div className={cm(styles, "canvas-viewport-surface")} ref={viewportSurfaceRef}>
           {renderContainer ? <div className={cm(styles, "renderer-host")} ref={rendererHostRef} /> : null}
           {renderContainer ? null : <div className={cm(styles, "canvas-placeholder")}>{t("status.ready")}</div>}
+          {renderContainer ? <CanvasProblemFocusHighlight canvas={canvas} /> : null}
           <CanvasTouchHoldIndicator state={longPressState} />
           {sceneError === null ? null : <div role="alert">{sceneError}</div>}
           {canvas.canUseWorkbenchActions && appHost.state.settings.regionalMultiBaseEnabled
@@ -374,6 +377,34 @@ export const CanvasPanel = observer(function CanvasPanel({ appHost, canvas = app
         </div>
       </div>
     </main>
+  );
+});
+
+const CanvasProblemFocusHighlight = observer(function CanvasProblemFocusHighlight({
+  canvas,
+}: { canvas: CanvasInteractionController }) {
+  const highlight = canvas.problemFocusHighlight;
+  if (highlight === null) return null;
+  const { clientRect, center, gridCellPixelSize, displayRotation } = canvas.view.state;
+  if (clientRect.width === 0 || clientRect.height === 0) return null;
+  const rect = resolveViewportRectFromWorldGridRect({
+    gridRect: highlight.bounds,
+    viewportBounds: { left: 0, top: 0, width: clientRect.width, height: clientRect.height },
+    viewportCenter: center,
+    gridCellPixelSize,
+    displayRotation,
+  });
+  if (rect === null) return null;
+
+  return (
+    <div className={cm(styles, "canvas-problem-focus-overlay")} aria-hidden="true">
+      <div
+        key={highlight.sequence}
+        className={cm(styles, "canvas-problem-focus-outline")}
+        data-focus-entity-id={highlight.entityId}
+        style={{ ...rect, animationDuration: `${highlight.durationMs}ms` }}
+      />
+    </div>
   );
 });
 

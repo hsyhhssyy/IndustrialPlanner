@@ -276,7 +276,7 @@ describe("official blueprint export UI & base problem integration", () => {
   });
 
   describe("BasePanel 问题面板实时刷新、去重与点击定位", () => {
-    it("双协议储存箱对照：仅关闭无线提交的箱体标黄并精确 focusOnEntity，开启后立即消失且不重复", async () => {
+    it("仅关闭无线提交的协议储存箱显示问题，点击精确定位，重启无线提交后问题消失", async () => {
       const workspace = createWorkspace();
       const editor = createEditorHost(workspace);
       await editor.internalDocuments.ready();
@@ -294,7 +294,7 @@ describe("official blueprint export UI & base problem integration", () => {
       });
 
       const appHost = createAppHost(workspace);
-      const focusSpy = vi.spyOn(appHost.mainCanvas, "focusOnEntity");
+      const focusSpy = vi.spyOn(appHost.mainCanvas, "focusOnProblemEntity");
 
       await act(async () => {
         root.render(<BasePanel appHost={appHost} active />);
@@ -337,6 +337,64 @@ describe("official blueprint export UI & base problem integration", () => {
       rows = container.querySelectorAll(".base-problem-row");
       expect(rows).toHaveLength(1);
       expect(rows[0]?.getAttribute("data-problem-entity-id")).toBe("box-on");
+    });
+
+    it.each([
+      { rowTop: 157, overlapsFocus: true },
+      { rowTop: 12, overlapsFocus: false },
+    ])("问题详情仅在遮挡 1×1 聚焦目标时移开（行顶 $rowTop）", async ({ rowTop, overlapsFocus }) => {
+      vi.stubGlobal("innerWidth", 764);
+      vi.stubGlobal("innerHeight", 345);
+      const measureElement = HTMLElement.prototype.getBoundingClientRect;
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        if (this.matches(".base-problem-row, .base-problem-button")) {
+          return new DOMRect(60, rowTop, 149, 32);
+        }
+        if (this.matches(".base-problem-popover")) {
+          return new DOMRect(Number.parseFloat(this.style.left), Number.parseFloat(this.style.top), 300, 115.59);
+        }
+        return measureElement.call(this);
+      });
+      const workspace = createWorkspace();
+      const editor = createEditorHost(workspace);
+      await editor.internalDocuments.ready();
+      editor.internalDocument.setSnapshot({
+        ...createWorldDocument({ baseId: "wuling_protocol_core" }),
+        entities: {
+          "pipe-fast": makeEntity("pipe-fast", "pipe_admission", 25, 16, {
+            "portGroups[0].ports[0].admissionRule": {
+              itemId: "item_liquid_water", limit: null, perMinuteLimit: 90,
+            },
+          }),
+        },
+        entityOrder: ["pipe-fast"],
+      });
+      const appHost = createAppHost(workspace);
+      const canvas = appHost.mainCanvas;
+      canvas.view.actions.setViewportClientRect({ left: 230, top: 20, width: 534, height: 325 });
+      await act(async () => {
+        root.render(<BasePanel appHost={appHost} active />);
+        await flushAsync();
+      });
+
+      const button = container.querySelector<HTMLButtonElement>('[data-problem-entity-id="pipe-fast"] button')!;
+      await act(async () => { button.click(); });
+      const popup = document.body.querySelector<HTMLDivElement>(".base-problem-popover")!;
+      expect(popup.style.top).toBe(`${rowTop}px`);
+      expect(popup.textContent).toContain("60");
+
+      await act(async () => { canvas.view.actions.advance(750); });
+      expect(canvas.problemFocusHighlight?.entityId).toBe("pipe-fast");
+      const placed = popup.getBoundingClientRect();
+      const halfCell = canvas.view.state.gridCellPixelSize / 2;
+      expect(placed.right <= 497 - halfCell || placed.left >= 497 + halfCell
+        || placed.bottom <= 182.5 - halfCell || placed.top >= 182.5 + halfCell).toBe(true);
+      expect(popup.style.top !== `${rowTop}px` || popup.style.left !== "215px").toBe(overlapsFocus);
+
+      await act(async () => { canvas.clearProblemFocus(); });
+      expect(popup.getBoundingClientRect().toJSON()).toEqual(placed.toJSON());
+      await act(async () => { button.click(); });
+      expect(document.body.querySelector(".base-problem-popover")).toBeNull();
     });
 
     it("既有黄色提示（自定义端口优先级、作弊设备、无限槽位、管道超速）去重并全部支持点击定位，且保留停电运行态", async () => {
@@ -391,7 +449,7 @@ describe("official blueprint export UI & base problem integration", () => {
       } as unknown as NonNullable<WorkspaceContract["simulation"]>;
 
       const appHost = createAppHost(workspace);
-      const focusSpy = vi.spyOn(appHost.mainCanvas, "focusOnEntity");
+      const focusSpy = vi.spyOn(appHost.mainCanvas, "focusOnProblemEntity");
 
       await act(async () => {
         root.render(<BasePanel appHost={appHost} active />);

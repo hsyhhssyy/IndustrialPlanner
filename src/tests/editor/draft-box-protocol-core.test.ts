@@ -8,6 +8,7 @@ import { type EditorHost } from "@/editor/editor-host";
 import { createEditorTestHost } from "@/tests/helpers/app-test-workspace";
 import { createRegistryContract } from "@/registry";
 import { createFakeIndexedDbFactory } from "../shared/fake-indexed-db";
+import { loadBlueprintFromFile } from "../simulation/blueprint-test-helpers";
 
 const hosts = new Set<EditorHost>();
 beforeEach(() => { localStorage.clear(); vi.stubGlobal("indexedDB", createFakeIndexedDbFactory()); });
@@ -156,6 +157,77 @@ describe("草稿箱协议核心", () => {
 });
 
 describe("协议核心蓝图放置预览", () => {
+  it.each([
+    { scenario: "原位放置时替换旧核心", offsetY: 0 },
+    { scenario: "新核心移出边界时保留旧核心", offsetY: -1 },
+  ])("旧水坝系统蓝图$scenario，按落位结果校验分影明晦炉阵列", async ({ offsetY }) => {
+    const host = createHost();
+    const blueprint = loadBlueprintFromFile("public/blueprints/v1.7-wuling-ultimate-old-dam.json");
+    await loadPreviewBase(host, blueprint.baseId);
+    const oldCoreId = coreIds(host)[0]!;
+    expect(host.queries.getEntityById(oldCoreId)).toMatchObject({
+      definitionId: "sp_sub_hub_1",
+      position: { x: 0, y: 0 },
+    });
+
+    host.actions.createBlueprintPlacementDraft!(blueprint, blueprint.initialGridPoint);
+    const previewIds = new Set(host.state.collections[EntityCollectionType.preview]);
+    const preview = host.queries.listEntities().filter(({ id }) => previewIds.has(id));
+    const newCore = preview.find((entry) => entry.definitionId === "sp_sub_hub_1");
+    const furnacePositions = [{ x: 8, y: 17 }, { x: 17, y: 8 }];
+    const furnaceIds = furnacePositions.map(({ x, y }) => {
+      const furnace = preview.find((entry) => entry.definitionId === "magic_spawner_2"
+        && entry.position.x === x && entry.position.y === y);
+      expect(furnace).toBeDefined();
+      return furnace!.id;
+    });
+    const forbidden = "range-forbidden-entity";
+    expect(newCore).toMatchObject({ position: { x: 56, y: 0 } });
+    expect(coreIds(host)).toEqual([oldCoreId]);
+    const participants = [oldCoreId, ...furnaceIds];
+    for (const id of participants) {
+      expect(host.queries.getEntityPlacementValidation(id).canPlace).toBe(true);
+      expect(host.state.collections[EntityCollectionType.invalidPlacement]).not.toContain(id);
+    }
+
+    if (offsetY !== 0) {
+      host.actions.moveCollectionTo({
+        collectionType: EntityCollectionType.preview,
+        startGridPoint: { x: 0, y: 0 },
+        endGridPoint: { x: 0, y: offsetY },
+      });
+      expect(placementReasonCodes(host, newCore!.id)).toContain("outside-base");
+      for (const id of participants) {
+        expect(placementReasonCodes(host, id)).toContain(forbidden);
+        expect(host.state.collections[EntityCollectionType.invalidPlacement]).toContain(id);
+      }
+    }
+
+    expect(host.actions.applyPlacementDraft()).toBe(true);
+    const committedCoreIds = coreIds(host);
+    expect(committedCoreIds).toHaveLength(1);
+    const committedCoreId = committedCoreIds[0]!;
+    if (offsetY !== 0) {
+      expect(committedCoreId).toBe(oldCoreId);
+      expect(placementReasonCodes(host, oldCoreId)).toContain(forbidden);
+    } else {
+      expect(committedCoreId).not.toBe(oldCoreId);
+      expect(host.queries.getEntityById(committedCoreId)).toMatchObject({ position: { x: 56, y: 0 } });
+    }
+
+    const committedEntities = Object.values(host.document.getSnapshot().entities);
+    for (const { x, y } of furnacePositions) {
+      const committed = committedEntities.find((entity) => entity.definitionId === "magic_spawner_2"
+        && entity.position.x === x && entity.position.y === y + offsetY);
+      expect(committed).toBeDefined();
+      if (offsetY !== 0) {
+        expect(placementReasonCodes(host, committed!.id)).toContain(forbidden);
+      } else {
+        expect(host.queries.getEntityPlacementValidation(committed!.id).canPlace).toBe(true);
+      }
+    }
+  });
+
   it("允许核心和蓝图成员占用即将腾出的核心格，移动后仍报告已有设备的碰撞", async () => {
     const host = createHost();
     await loadPreviewBase(host, "valley4_protocol_core");

@@ -8,16 +8,27 @@ import type { DraftEntity } from "../draft-entity";
 import { EntityCollectionType } from "@/domain/editor/types/editor-types";
 import type { GridPoint, GridRectSize } from "@/domain/shared/grid";
 import { createUuid } from "@/domain/shared/uuid";
-import type { EntityDefinition, EntityPlacementDefaults } from "@/domain/registry/types/entity-definition";
-import type { RegistryQuery } from "@/domain/registry/registry-query";
-import {
-  LOGISTICS_KIND,
-  type LogisticsKind,
-} from "@/domain/shared/logistics";
+import type { EntityPlacementDefaults } from "@/domain/registry/types/entity-definition";
+// AI-REMOVED 2026-12-11:
+// Reason: 物流替换移至共用校验文件。
+// Trigger: 单成员蓝图阵列预览需要跟随提交的替换目标。
+// Evidence: 预览和提交共享 resolvePlacementReplacementTargets。
+// Replacement: placement-validation.ts。
+// Risk: Low。
+// Human Review: Required
+//
+// Original code:
+// import type { EntityDefinition, EntityPlacementDefaults } from "@/domain/registry/types/entity-definition";
+// import type { RegistryQuery } from "@/domain/registry/registry-query";
+// import {
+//   LOGISTICS_KIND,
+//   type LogisticsKind,
+// } from "@/domain/shared/logistics";
 
 import {
   isPlacementDraftCommittable,
   resolveOutsideBasePlacementEntityIds,
+  resolvePlacementReplacementTargets,
   shouldReplaceProtocolCore,
   syncPlacementValidationState,
 } from "../placement-validation";
@@ -308,8 +319,8 @@ export function createEditorPlacementActions({
 
       // 找出被同一物流族设备放置替换的文档实体（仅单设备放置参与替换）。
       const replacementTargets = resolvePlacementReplacementTargets({
-        previewDrafts,
-        currentEntities: currentDocument.entities,
+        previewDraft: previewDrafts.length === 1 ? previewDrafts[0] : undefined,
+        candidates: () => Object.entries(currentDocument.entities),
         definitionMap,
         registryQueries: workspace.registry.queries,
       });
@@ -750,87 +761,96 @@ function resolveSlotLinkEntityIdForPlacement(
   return null;
 }
 
-/**
- * 解析物流族标签，返回 "belt" | "pipe" | null。
- * 与 placement-validation.ts 中的同名函数保持语义一致。
- * AI-CORRECTION 2026-07-27: 当前返回 registry 物流族类型，不再解析 tag；
- * 字面值由 LOGISTICS_KIND 统一提供。
- */
-function resolveLogisticsKind(
-  definition: EntityDefinition,
-  registryQueries: RegistryQuery,
-): LogisticsKind | null {
-  // AI-CORRECTION 2026-07-27: 物流族由 RegistryQuery 判定，不再读取 BeltFamily / PipeFamily tag。
-  if (registryQueries.isBeltFamily(definition.id)) {
-    return LOGISTICS_KIND.belt;
-  }
-
-  if (registryQueries.isPipeFamily(definition.id)) {
-    return LOGISTICS_KIND.pipe;
-  }
-
-  return null;
-}
-
-/**
- * 找出应被放置替换的现有文档实体。
- *
- * 仅单设备 placement draft 参与替换：
- *   - previewDrafts 必须恰好有 1 个，且其 id 以 "placement-draft:" 开头
- *   - 该 draft 覆盖的文档实体与之属于同一物流族（BeltFamily / PipeFamily）
- *     AI-CORRECTION 2026-07-27: 同族关系由 isBeltFamily / isPipeFamily Query 判定。
- *   - 两者占据的 grid rect 完全相同
- *
- * 蓝图放置（多个 previewDrafts）不会被此函数处理，避免批量误删。
- */
-function resolvePlacementReplacementTargets(options: {
-  previewDrafts: readonly DraftEntity[];
-  currentEntities: Record<string, WorldEntity>;
-  definitionMap: ReadonlyMap<string, EntityDefinition>;
-  registryQueries: RegistryQuery;
-}): Record<string, WorldEntity> {
-  // 仅单设备放置参与替换。
-  if (options.previewDrafts.length !== 1) {
-    return {};
-  }
-
-  const draft = options.previewDrafts[0];
-  if (draft === undefined || !draft.id.startsWith("placement-draft:")) {
-    return {};
-  }
-
-  const draftDef = options.definitionMap.get(draft.definitionId);
-  if (draftDef === undefined) {
-    return {};
-  }
-
-  const draftFamily = resolveLogisticsKind(draftDef, options.registryQueries);
-  if (draftFamily === null) {
-    return {};
-  }
-
-  const result: Record<string, WorldEntity> = {};
-
-  for (const [entityId, entity] of Object.entries(options.currentEntities)) {
-    // 与 draft 位置不同，跳过。
-    if (
-      entity.position.x !== draft.position.x
-      || entity.position.y !== draft.position.y
-    ) {
-      continue;
-    }
-
-    const entityDef = options.definitionMap.get(entity.definitionId);
-    if (entityDef === undefined) {
-      continue;
-    }
-
-    if (resolveLogisticsKind(entityDef, options.registryQueries) !== draftFamily) {
-      continue;
-    }
-
-    result[entityId] = entity;
-  }
-
-  return result;
-}
+// AI-REMOVED 2026-12-11:
+// Reason: 将物流替换目标解析迁到预览与提交均可调用的位置，复用同文件物流族判断。
+// Trigger: 单成员蓝图阵列校验需反映同锚点、同物流族的实际替换。
+// Evidence: applyPlacementDraft 与 createBlueprintPlacementDraft 的 ID 和成员数约束。
+// Replacement: placement-validation.ts 中的 resolvePlacementReplacementTargets 和 resolveLogisticsKind。
+// Risk: Low，提交仍在原文档实体中查找。
+// Human Review: Required
+//
+// Original code:
+// /**
+//  * 解析物流族标签，返回 "belt" | "pipe" | null。
+//  * 与 placement-validation.ts 中的同名函数保持语义一致。
+//  * AI-CORRECTION 2026-07-27: 当前返回 registry 物流族类型，不再解析 tag；
+//  * 字面值由 LOGISTICS_KIND 统一提供。
+//  */
+// function resolveLogisticsKind(
+//   definition: EntityDefinition,
+//   registryQueries: RegistryQuery,
+// ): LogisticsKind | null {
+//   // AI-CORRECTION 2026-07-27: 物流族由 RegistryQuery 判定，不再读取 BeltFamily / PipeFamily tag。
+//   if (registryQueries.isBeltFamily(definition.id)) {
+//     return LOGISTICS_KIND.belt;
+//   }
+//
+//   if (registryQueries.isPipeFamily(definition.id)) {
+//     return LOGISTICS_KIND.pipe;
+//   }
+//
+//   return null;
+// }
+//
+// /**
+//  * 找出应被放置替换的现有文档实体。
+//  *
+//  * 仅单设备 placement draft 参与替换：
+//  *   - previewDrafts 必须恰好有 1 个，且其 id 以 "placement-draft:" 开头
+//  *   - 该 draft 覆盖的文档实体与之属于同一物流族（BeltFamily / PipeFamily）
+//  *     AI-CORRECTION 2026-07-27: 同族关系由 isBeltFamily / isPipeFamily Query 判定。
+//  *   - 两者占据的 grid rect 完全相同
+//  *
+//  * 蓝图放置（多个 previewDrafts）不会被此函数处理，避免批量误删。
+//  */
+// function resolvePlacementReplacementTargets(options: {
+//   previewDrafts: readonly DraftEntity[];
+//   currentEntities: Record<string, WorldEntity>;
+//   definitionMap: ReadonlyMap<string, EntityDefinition>;
+//   registryQueries: RegistryQuery;
+// }): Record<string, WorldEntity> {
+//   // 仅单设备放置参与替换。
+//   if (options.previewDrafts.length !== 1) {
+//     return {};
+//   }
+//
+//   const draft = options.previewDrafts[0];
+//   if (draft === undefined || !draft.id.startsWith("placement-draft:")) {
+//     return {};
+//   }
+//
+//   const draftDef = options.definitionMap.get(draft.definitionId);
+//   if (draftDef === undefined) {
+//     return {};
+//   }
+//
+//   const draftFamily = resolveLogisticsKind(draftDef, options.registryQueries);
+//   if (draftFamily === null) {
+//     return {};
+//   }
+//
+//   const result: Record<string, WorldEntity> = {};
+//
+//   for (const [entityId, entity] of Object.entries(options.currentEntities)) {
+//     // 与 draft 位置不同，跳过。
+//     if (
+//       entity.position.x !== draft.position.x
+//       || entity.position.y !== draft.position.y
+//     ) {
+//       continue;
+//     }
+//
+//     const entityDef = options.definitionMap.get(entity.definitionId);
+//     if (entityDef === undefined) {
+//       continue;
+//     }
+//
+//     if (resolveLogisticsKind(entityDef, options.registryQueries) !== draftFamily) {
+//       continue;
+//     }
+//
+//     result[entityId] = entity;
+//   }
+//
+//   return result;
+// }

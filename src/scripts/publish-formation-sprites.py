@@ -32,23 +32,46 @@ class Topic:
     def __init__(self, site, stage):
         self.site = site.rstrip("/") + "/"
         self.stage = stage
+        self.release_anchor, index_data, index_hash = source["fixed_release"](self.site)
+        require(index_hash == config["integritySha256"], "Root integrity index differs from pinned release")
+        index = json.loads(index_data)
+        require(index["releaseId"] == config["releaseId"]
+                and index["sourceVersion"] == config["sourceVersion"], "Unexpected release")
+        self.root_entries = {entry["path"]: entry for entry in index["files"]}
+        require(len(self.root_entries) == len(index["files"]), "Duplicate root indexed path")
+        index_manifest = source["fetch"]("assets-manifest.json", self.site)
+        source["verify"](index_manifest, self.root_entries["assets-manifest.json"])
+        assets = json.loads(index_manifest)
+        require(assets["schemaVersion"] == 2
+                and assets["releaseId"] == config["releaseId"]
+                and assets["sourceVersion"] == config["sourceVersion"]
+                and assets["defaultPixelsPerCell"] == assets["preview"]["pixelsPerCell"] == 64
+                and assets["preview"]["root"] == "./", "Expected the 64px split-file delivery")
         self.manifest = json.loads(self.anchor())
-        require(self.manifest["profile"] == config["profile"] and self.manifest["schemaVersion"] == 4,
+        require(self.manifest["profile"] == config["profile"] and self.manifest["schemaVersion"] == 6
+                and self.manifest["sourceVersion"] == config["sourceVersion"],
                 "Unexpected topic protocol")
         self.entries = {item["path"]: item for item in self.manifest["files"]}
         require(len(self.entries) == len(self.manifest["files"]), "Duplicate indexed path")
-        self.base = urljoin(self.site, posixpath.dirname(config["manifest"]) + "/")
+        self.prefix = posixpath.dirname(config["manifest"]) + "/"
+        self.base = urljoin(self.site, self.prefix)
+        self.verified = set()
 
     def anchor(self):
         data = source["fetch"](config["manifest"], self.site)
+        source["verify"](data, self.root_entries[config["manifest"]])
         require(source["digest"](data) == config["sha256"], "Topic manifest hash mismatch")
         return data
 
     def read(self, path):
         source["validate_path"](path)
+        require(path == self.manifest["geometry"] or path.startswith("sizes/64/"), path)
         entry = self.entries[path]
+        root_entry = self.root_entries[self.prefix + path]
+        require(all(entry[key] == root_entry[key] for key in ("sha256", "bytes")), path)
         data = source["fetch"](path, self.base)
         source["verify"](data, entry)
+        self.verified.add(path)
         return data
 
     def metadata(self, path):
@@ -65,19 +88,25 @@ class Topic:
         (self.stage / target).write_bytes(data)
         return target
 
-    def clip(self, animation_path, phase):
+    def clip(self, animation_path, timing_spec, required_frames=None):
         animation = self.metadata(animation_path)
         parent = posixpath.dirname(animation_path)
         sheet = self.metadata(posixpath.join(parent, animation["spritesheetMetadata"]))
         for meta in [animation, sheet]:
             source["validate_texture_profile"](meta["textureProfile"], animation_path)
+        required_pages = set()
+        if required_frames is not None:
+            for index in required_frames:
+                require(type(index) is int and 0 <= index < len(sheet["frames"]), animation_path)
+                required_pages.add(sheet["frames"][index]["page"])
         pages = []
         for index, page in enumerate(sheet["pages"]):
             path = posixpath.join(parent, page["image"])
             entry = self.entries[path]
             require(page["index"] == index and page["sha256"] == entry["sha256"]
                     and page["bytes"] == entry["bytes"], path)
-            pages.append(self.picture(path, [page["width"], page["height"]], phase["clip"] == "idle"))
+            optional = required_frames is not None and index not in required_pages
+            pages.append(self.picture(path, [page["width"], page["height"]], optional))
         frames = []
         for index, (frame, timing) in enumerate(zip(sheet["frames"], animation["frames"], strict=True)):
             page = frame["page"]
@@ -86,8 +115,9 @@ class Topic:
             rect = source["validate_physical_rect"](frame["physicalRect"], sheet["pages"][page], animation_path)
             require(all(int(v) == v for v in rect) and rect[2:] == [384, 384], animation_path)
             frames.append([page, *map(int, rect), timing["durationMs"]])
-        require(len(frames) == phase["frameCount"] and sum(f[-1] for f in frames) == phase["durationMs"],
-                animation_path)
+        require(animation["fps"] == timing_spec["fps"]
+                and len(frames) == timing_spec["frameCount"]
+                and sum(f[-1] for f in frames) == timing_spec["durationMs"], animation_path)
         return {"pages": pages, "frames": frames}
 
     def profile(self, p, geometry):
@@ -98,10 +128,31 @@ class Topic:
         source["validate_texture_profile"](package["textureProfile"], formation)
         require(package["canvasCells"] == geometry["canvasCells"] == [6, 6]
                 and [spatial["footprintRectCells"][k] for k in ("left", "top", "width", "height")]
-                == geometry["regionRectCells"] and p["transitionComposition"] == "full-body", formation)
+                == geometry["regionRectCells"], formation)
         states = seq["stateMachine"]["states"]
         require(states["transition"]["next"] == "idle" and states["idle"]["playback"] == "loop", formation)
         phases = {phase["clip"]: phase for phase in seq["phases"]}
+        item_layers = p["itemLayers"]
+        sequence_layers = seq["itemLayers"]
+        require(item_layers["fps"] == 30 and item_layers["frameCount"] == 60
+                and item_layers["durationMs"] == 2000 and item_layers["loop"] is False
+                and item_layers["canvasCells"] == geometry["canvasCells"]
+                and item_layers["anchorNormalized"] == [0.5, 0.5]
+                and item_layers["blend"] == "source-over"
+                and item_layers["drawOrder"] == ["belowItems", "items", "aboveItems"]
+                and item_layers["afterEnd"] == "resume-idle-and-hide-above", formation)
+        sequence_parent = posixpath.dirname(p["sequence"])
+        for field, value in sequence_layers.items():
+            if field in ("belowItems", "aboveItems"):
+                for key in ("animation", "webp"):
+                    require(item_layers[field][key] == posixpath.join(sequence_parent, value[key]), formation)
+            else:
+                require(value == item_layers[field], formation)
+        below = item_layers["belowItems"]
+        require(below["animation"] == p["idle"] and below["frameIndices"] == sequence_layers["belowItems"]["frameIndices"]
+                and len(below["frameIndices"]) == item_layers["frameCount"]
+                and all(type(index) is int for index in below["frameIndices"])
+                and set(below["frameIndices"]) == set(range(24)), formation)
         result = {"levels": p["levels"], "fullAtLevel": p["fullAtLevel"],
                   "placementsByLevel": geometry["deviceMarkers"]["placementsByFormationLevel"][formation],
                   "resumeIdleMs": states["transition"]["resumeAtSeconds"] * 1000,
@@ -112,8 +163,22 @@ class Topic:
         if p["fullAtLevel"] is not None:
             for field in ["fullBody", "fullFrameOverlay"]:
                 result[field] = self.picture(p[field], [384, 384])
-        for name in ["idle", "transition"]:
-            result[name] = self.clip(p[name], phases[name])
+        # AI-REMOVED 2026-12-11:
+        # Reason: 旧结算图集把物品上下层合为一张图。
+        # Trigger: 接入阵列专题 v6。
+        # Evidence: 正式 itemLayers 声明 idle 帧索引和独立上层逐帧图集。
+        # Replacement: 下方复用 idle 页，上方独立发布。
+        # Risk: 历史清单在替换完成后才可清理。
+        # Human Review: Required
+        #
+        # Original code:
+        # for name in ["idle", "transition"]:
+        #     result[name] = self.clip(p[name], phases[name])
+        result["idle"] = self.clip(p["idle"], phases["idle"], below["frameIndices"])
+        result["itemLayers"] = {
+            "belowItems": below["frameIndices"],
+            "aboveItems": self.clip(item_layers["aboveItems"]["animation"], item_layers),
+        }
         return result
 
     def build(self):
@@ -129,23 +194,31 @@ class Topic:
                 require(len(shared_frames) == 1, "No unique shared full frame graphic")
                 profile["fullAtLevel"] = profile["levels"]
                 profile["fullFrameOverlay"] = next(iter(shared_frames))
-        manifest = {"schemaVersion": 1, "canvasCells": g["canvasCells"], "regionRectCells": g["regionRectCells"],
+        manifest = {"schemaVersion": 2, "canvasCells": g["canvasCells"], "regionRectCells": g["regionRectCells"],
                     "levelBackingRectCells": g["levelBacking"]["rectCells"],
                     "levelText": {k: g["levelText"][k] for k in ("centerCells", "fontSizeCells", "maxWidthCells",
                                                                "fontFamily", "color")}, "profiles": profiles}
         (self.stage / "manifest.json").write_text(json.dumps(manifest, separators=(",", ":")) + "\n")
         self.anchor()
+        require(source["fetch"]("integrity.json.sha256", self.site) == self.release_anchor,
+                "Release changed during formation download")
+        print(f"Verified {len(self.verified)} files in {config['releaseId']} ({config['integritySha256']})")
 
 
 def managed_pages(manifest):
     refs = set()
-    require(manifest["schemaVersion"] == 1, "Unsupported runtime formation manifest")
+    version = manifest["schemaVersion"]
+    require(version in (1, 2), "Unsupported runtime formation manifest")
     for p in manifest["profiles"].values():
         for key in ("static", "fullBody", "fullFrameOverlay", "deviceMarker", "levelBacking"):
             if p[key] is not None:
                 refs.add(p[key])
-        for clip in ("idle", "transition"):
-            refs.update(p[clip]["pages"])
+        refs.update(p["idle"]["pages"])
+        if version == 1:
+            # 旧清单仅用于计算首次切换时的退役文件。
+            refs.update(p["transition"]["pages"])
+        else:
+            refs.update(p["itemLayers"]["aboveItems"]["pages"])
     for ref in refs:
         require(re.fullmatch(r"(?:animations/)?formations/[0-9a-f]{64}\.webp", ref), ref)
     return refs

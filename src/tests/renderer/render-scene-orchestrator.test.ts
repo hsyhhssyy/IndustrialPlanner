@@ -1,6 +1,6 @@
 import { loadBlueprintFromFile, getBlueprintEntityArray } from "@/tests/simulation/blueprint-test-helpers";
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { Text } from "pixi.js"
+import { Container, Text } from "pixi.js"
 
 import { createDummyWorldDocument } from "@/tests/helpers/dummy-document"
 import { AYU_DARK_THEME, AYU_LIGHT_THEME } from "@/app/theme"
@@ -17,6 +17,7 @@ import { AYU_DARK_THEME, AYU_LIGHT_THEME } from "@/app/theme"
 import { createRegistryContract } from "@/registry"
 import {
   applyViewportSize,
+  createEntitySpriteScene,
   resolveWorldEntitySelectionOverlayLayouts,
   resolveWorldEntitySelectionStrokeStyle,
   resolveWorldEntitySelectionStrokeWidth,
@@ -69,6 +70,51 @@ import type { RenderSurfaceContext } from "@/renderer/render-surface-context"
 import { createRenderTestScene } from "@/tests/helpers/render-test-scene"
 const cleanups: Array<() => void> = []
 afterEach(() => { for (const dispose of cleanups.splice(0).reverse()) dispose() })
+
+it("离屏设备场景迁移顶层容器并释放按需申请的阵列挂点", () => {
+  const fixture = createRenderTestScene()
+  const scene = createEntitySpriteScene({ input: fixture.input } as RenderSurfaceContext)
+  const first = new Container()
+  const second = new Container()
+  cleanups.push(() => {
+    scene.destroy()
+    first.destroy()
+    second.destroy()
+    fixture.dispose()
+  })
+
+  scene.attach(first)
+  expect(first.children).toHaveLength(8)
+  const ground = scene.layers.groundProjection!()
+  const blueprint = scene.layers.blueprintProjection!()
+  const foreground = scene.layers.aboveBeltCargo!()
+  const projectedRoot = new Container()
+  ground.addChild(projectedRoot)
+  blueprint.addChild(new Container())
+  foreground.addChild(new Container())
+  expect(ground.parent).toBe(scene.layers.background)
+  expect(blueprint.parent).toBe(scene.layers.logisticsBelt)
+  expect(foreground.parent).toBe(scene.layers.logisticsBelt)
+
+  ground.removeChild(projectedRoot)
+  projectedRoot.destroy()
+  expect(ground.destroyed).toBe(true)
+  expect(ground.parent).toBeNull()
+  const restoredGround = scene.layers.groundProjection!()
+  restoredGround.addChild(new Container())
+  expect(restoredGround).not.toBe(ground)
+
+  scene.attach(second)
+  expect(first.children).toHaveLength(0)
+  expect(second.children).toHaveLength(8)
+  expect(restoredGround.parent?.parent).toBe(second)
+  expect(blueprint.parent?.parent).toBe(second)
+  expect(foreground.parent?.parent).toBe(second)
+
+  scene.destroy()
+  expect(second.children).toHaveLength(0)
+  expect([restoredGround, blueprint, foreground].every(slot => slot.destroyed)).toBe(true)
+})
 
 describe("applyViewportSize", () => {
   it("resizes the renderer when device pixel ratio changes", () => {

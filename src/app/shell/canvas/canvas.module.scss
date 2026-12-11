@@ -49,6 +49,33 @@
   overflow: visible;
 }
 
+.canvas-problem-focus-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.canvas-problem-focus-outline {
+  position: absolute;
+  box-sizing: border-box;
+  border: 3px solid var(--warn);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.8);
+  animation: canvas-problem-focus-pulse ease-in-out both;
+}
+
+@keyframes canvas-problem-focus-pulse {
+  0%, 40%, 80% { opacity: 1; }
+  20%, 60%, 100% { opacity: 0.54; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-problem-focus-outline {
+    animation-name: none;
+  }
+}
+
 .canvas-marquee-box {
   position: absolute;
   pointer-events: none;

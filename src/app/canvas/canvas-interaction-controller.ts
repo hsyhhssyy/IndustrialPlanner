@@ -1,4 +1,4 @@
-import { runInAction } from "mobx";
+import { observable, reaction, runInAction } from "mobx";
 import type { EditorContract } from "@/domain/editor/editor-contract";
 import type { EditorViewContract } from "@/domain/editor/editor-view-contract";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
@@ -15,7 +15,7 @@ import { WorkbenchOverlapEntityMenuController } from "../shell";
 import type { GestureActionRouter } from "../input/gesture/actions";
 import { createDemandFrameDriver } from "@/shared/timing/demand-frame-driver";
 import type { SinglePlacementRequest } from "@/domain/editor/types/editor-session-types";
-import type { GridPoint } from "@/domain/shared/grid";
+import type { GridPoint, GridRect } from "@/domain/shared/grid";
 import type { ClientPixelPoint } from "@/domain/shared/client-pixel";
 
 export interface PlacementPaletteEntry {
@@ -26,6 +26,10 @@ export interface PlacementPaletteEntry {
 }
 
 const editingOwners = new WeakMap<EditorContract, CanvasInteractionController>();
+
+// 252% 档的下一档，沿用每翻倍六档的缩放比例。
+const PROBLEM_FOCUS_GRID_SIZE = 2 ** (9 / 6);
+const PROBLEM_FOCUS_HIGHLIGHT_MS = 3000;
 
 /** 每个交互画布显式绑定相机和所属会话；主工作台通过 getter 等待 Editor 装配。 */
 export class CanvasInteractionController {
@@ -41,6 +45,14 @@ export class CanvasInteractionController {
   private inputAdapter: GestureAdapter | null = null;
   private inputRouter: GestureActionRouter<AppHost> | null = null;
   private inputDriver: ReturnType<typeof createDemandFrameDriver> | null = null;
+  private readonly problemFocus = observable.box<{
+    readonly entityId: string;
+    readonly bounds: GridRect;
+    readonly sequence: number;
+    readonly durationMs: number;
+  } | null>(null, { deep: false });
+  private problemFocusSequence = 0;
+  private releaseProblemFocus: (() => void) | null = null;
   private readonly inputFrame = {
     needsFrame: () => !this.isInputSuspended
       && (this.inputAdapter?.needsFrame() === true || this.inputRouter?.needsFrame() === true),
@@ -107,6 +119,7 @@ export class CanvasInteractionController {
   }) { this.view = options.view; }
 
   public get editor(): EditorContract | null { return this.options.readEditor(); }
+  public get problemFocusHighlight() { return this.problemFocus.get(); }
   public acquireInput(): void {
     const editor = this.editor;
     if (editor === null || this.isInputSuspended || editingOwners.get(editor) === this) return;
@@ -243,6 +256,7 @@ export class CanvasInteractionController {
     this.pendingPlacementEnter = null;
     this.selectedPaletteEntryId = null;
     this.overlapEntityMenu.dispose();
+    this.clearProblemFocus();
     this.view.actions.cancelMotion();
     this.renderBinding?.dispose();
     this.renderBinding = null;
@@ -285,6 +299,63 @@ export class CanvasInteractionController {
     const definition = this.options.registry.queries.findEntityDefinition(entity.definitionId);
     if (definition == null) return;
     this.view.actions.focusOnBounds(resolveEntityGridRect({ entity, definition }), { durationMs: options?.duration });
+  }
+
+  public focusOnProblemEntity(entityId: string): void {
+    const editor = this.editor;
+    if (this.disposed || editor === null) return;
+    const document = editor.document.getSnapshot();
+    const entity = document.entities[entityId];
+    if (entity === undefined) return;
+    const definition = this.registry.queries.findEntityDefinition(entity.definitionId);
+    if (definition == null) return;
+
+    this.clearProblemFocus();
+    const sequence = ++this.problemFocusSequence;
+    const bounds = resolveEntityGridRect({ entity, definition });
+    const { state, actions, queries } = this.view;
+    const isAtTarget = () => Math.abs(state.center.x - (bounds.x + bounds.width / 2)) < 1e-6
+      && Math.abs(state.center.y - (bounds.y + bounds.height / 2)) < 1e-6
+      && Math.abs(state.gridSize - PROBLEM_FOCUS_GRID_SIZE) < 1e-6;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const stopDocument = editor.document.subscribe(next => {
+      const current = next.entities[entityId];
+      if (next.documentKey !== document.documentKey || next.baseId !== document.baseId
+        || current === undefined || current.definitionId !== entity.definitionId
+        || current.rotation !== entity.rotation || current.position.x !== entity.position.x
+        || current.position.y !== entity.position.y) {
+        this.clearProblemFocus();
+      }
+    });
+    actions.focusOnBounds(bounds, { gridSize: PROBLEM_FOCUS_GRID_SIZE, durationMs: isAtTarget() ? 0 : undefined });
+    const finishFocus = (): void => {
+      stopMotion();
+      if (this.editor !== editor || !isAtTarget()) {
+        this.clearProblemFocus();
+        return;
+      }
+      timeout = setTimeout(() => {
+        if (sequence === this.problemFocusSequence) this.clearProblemFocus();
+      }, PROBLEM_FOCUS_HIGHLIGHT_MS);
+      runInAction(() => this.problemFocus.set({ entityId, bounds, sequence, durationMs: PROBLEM_FOCUS_HIGHLIGHT_MS }));
+    };
+    const stopMotion = reaction(() => queries.hasPendingMotion(), pending => {
+      if (!pending) finishFocus();
+    });
+    this.releaseProblemFocus = () => {
+      stopMotion();
+      stopDocument();
+      clearTimeout(timeout);
+    };
+
+    // 同一目标已在视口中心时没有相机过渡，等清理回调就绪后直接重播标记。
+    if (!queries.hasPendingMotion()) finishFocus();
+  }
+
+  public clearProblemFocus(): void {
+    this.releaseProblemFocus?.();
+    this.releaseProblemFocus = null;
+    runInAction(() => this.problemFocus.set(null));
   }
 
   public focusOnRegion(regionId: string): void {

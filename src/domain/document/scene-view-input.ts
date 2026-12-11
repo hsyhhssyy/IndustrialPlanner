@@ -10,7 +10,7 @@ import type { SceneSource } from "./scene-source";
 
 export type ScenePresentationSettings = Pick<AppSettings,
   | "locale" | "themeId" | "gameUseBlueprintStyleDeviceImages" | "gamePlayDeviceAnimations"
-  | "gameShowDeviceNames" | "gameShowDeviceIcons" | "gameAlwaysShowGridLines"
+  | "gameShowDeviceNames" | "gameShowDeviceIcons" | "gameAlwaysShowGridLines" | "gameShowDiagonalGuide"
   | "gameAlwaysShowPowerRange" | "gamePipeWallReflection" | "gameShowPipeExactFluidPosition"
   | "showGrassBackground" | "showRegionAnnotations" | "debugDisableCargoEntryAnimation"
   | "debugMode" | "regionalMultiBaseEnabled"

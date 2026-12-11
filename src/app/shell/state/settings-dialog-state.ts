@@ -546,6 +546,13 @@ export const WORKBENCH_SETTINGS_GROUPS: readonly WorkbenchSettingsGroupDefinitio
         },
       },
       {
+        id: "game-show-diagonal-guide",
+        kind: "switch",
+        labelKey: "settingsField.game-show-diagonal-guide",
+        descriptionKey: "settingsField.game-show-diagonal-guideDescription",
+        defaultValue: false,
+      },
+      {
         id: "game-always-show-power-range",
         kind: "switch",
         labelKey: "settingsField.game-always-show-power-range",

@@ -46,7 +46,7 @@ for (const profile of Object.values(manifest.profiles)) {
   for (const name of ['static', 'fullBody', 'fullFrameOverlay', 'deviceMarker', 'levelBacking']) {
     if (profile[name]) profile[name] = await resizePage(profile[name]);
   }
-  for (const clip of [profile.idle, profile.transition]) {
+  for (const clip of [profile.idle, profile.itemLayers.aboveItems]) {
     for (const [index, file] of clip.pages.entries()) {
       const regions = clip.frames.filter(frame => frame[0] === index).map(frame => frame.slice(1, 5));
       clip.pages[index] = await resizePage(file, regions);

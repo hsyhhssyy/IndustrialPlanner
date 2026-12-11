@@ -456,6 +456,7 @@ async function mountWorkbench(
   const mainSource = createEditableSceneSource("workbench", editorHost);
   retainMainScene(mainSource.dispose);
   const mainPresentation = createScenePresentation({ app: appHost, showBaseBoundary: true,
+    useWorkbenchDiagonalGuide: true,
     readTools: () => ({ activeTool: appHost.mainCanvas.state.activeTool, moveKind: appHost.mainCanvas.state.moveKind, toolInfo: appHost.mainCanvas.state.toolInfo }) });
   retainMainScene(mainPresentation.dispose);
   const mainInput: SceneViewInput = { id: mainView.id, source: mainSource.source, camera: mainView,

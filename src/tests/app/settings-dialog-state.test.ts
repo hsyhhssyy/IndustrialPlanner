@@ -138,6 +138,7 @@ describe("WorkbenchSettingsDialogController", () => {
     ]);
     expect(resolveGroupSettingIds("auxiliary-display")).toEqual([
       "game-always-show-grid-lines",
+      "game-show-diagonal-guide",
       "game-always-show-power-range",
       // AI-REMOVED 2026-09-23:
       // Reason: 随设置迁入 display 更新分组约束。
@@ -241,6 +242,7 @@ describe("WorkbenchSettingsDialogController", () => {
         "game-show-pipe-exact-fluid-position": false,
         "game-collapse-device-modes": true,
         "game-always-show-grid-lines": true,
+        "game-show-diagonal-guide": false,
         "game-always-show-power-range": false,
         "game-show-grass-background": false,
         "game-use-inspector-panel": false,
@@ -755,6 +757,7 @@ describe("WorkbenchSettingsDialogController", () => {
         "game-show-pipe-exact-fluid-position": false,
         "game-collapse-device-modes": true,
         "game-always-show-grid-lines": true,
+        "game-show-diagonal-guide": false,
         "game-always-show-power-range": false,
         "game-show-grass-background": false,
         "game-use-inspector-panel": false,

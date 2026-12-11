@@ -15,7 +15,7 @@ import type { AppTheme } from "@/domain/app/types/theme";
 import type { RangeInteractionVisualState } from "../ranges";
 import type { GridRotation } from "@/shared/geometry/grid"
 
-export type RenderLayerId = "background" | "entityLow" | "entity" | "entityHigh" | "logisticsBelt" | "logisticsPipe" | "draft" | "overlay";
+export type RenderLayerId = keyof RenderLayerMap;
 
 /** 传送带节绘图资源 ID；这是 sprite 协议，不是 registry 分类事实源。 */
 export type BeltRenderSpriteId = "belt_straight_1x1" | "belt_turn_cw_1x1" | "belt_turn_ccw_1x1";
@@ -34,6 +34,10 @@ export interface RenderLayerMap {
   logisticsPipe: Container;
   draft: Container;
   overlay: Container;
+  /** 完整场景在首次申请时建立这些位置，离屏实体快照可以省略。 */
+  groundProjection?: () => Container;
+  blueprintProjection?: () => Container;
+  aboveBeltCargo?: () => Container;
 }
 
 export interface RenderSpriteLayout {
