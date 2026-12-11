@@ -1,4 +1,8 @@
 import { createRenderTestScene } from "@/tests/helpers/render-test-scene";
+import { createEditorTestHost } from "@/tests/helpers/app-test-workspace";
+import { createFakeIndexedDbFactory } from "@/tests/shared/fake-indexed-db";
+import { createEditableSceneSource } from "@/editor/scene-source";
+import { SIMULATION_MODE } from "@/domain/shared/simulation-mode";
 import { createSimulationHost } from "@/simulation/simulation-host";
 import {
   createWorldDocumentFromBlueprint,
@@ -232,6 +236,62 @@ import { ITEM_ICON_TEXTURE_INSET_PX } from "@/renderer/texture"
 
 
 describe("createBeltCargoDecoration", () => {
+  it("区域内同 tick 切到暂停文档时读取真实交接并显示入口货物", async () => {
+    const getTexture = vi.fn().mockResolvedValue({ id: "unused" })
+    vi.stubGlobal("indexedDB", createFakeIndexedDbFactory())
+    cleanups.push(() => { localStorage.clear(); vi.unstubAllGlobals() })
+    const previousDocument = createWorldDocumentFromBlueprint(loadBlueprintFromFile(
+      "src/tests/fixtures/blueprints/collections/req048/cargo-08.schema7.json",
+    ))
+    const targetDocument = createWorldDocumentFromBlueprint(loadBlueprintFromFile(
+      "src/tests/fixtures/blueprints/simulation/belt-transport/scene-01-belt-transport-56e0e3f4.schema7.json",
+    ))
+    targetDocument.baseId = "wuling_tianwangping_aid"
+    // 保留蓝图内部几何，把场景移入目标基地的建造区。
+    for (const entity of Object.values(targetDocument.entities)) {
+      entity.position = { x: entity.position.x + 25, y: entity.position.y + 20 }
+    }
+    const context = await createContext({
+      getTexture, document: targetDocument, regionalPreviousDocument: previousDocument, simulationPhaseMs: "initial",
+    })
+    const { simulation, regionalEditor } = context
+    if (regionalEditor === null) throw new Error("Expected a regional Editor host.")
+    expect(simulation.state.simulationMode).toBe(SIMULATION_MODE.regionalMultiBase)
+    const transfer = { sourceDeviceId: "belt", targetDeviceId: "sink-storage", itemId: "item_iron_ore", amount: 1 }
+    const rate = simulation.queries.getDocumentRuntimeStatus()!.standardTickRate
+    let handoffTick = 0
+    for (let tick = 1; tick <= rate * 5; tick++) {
+      expect((await simulation.internalActions.syncToTick(tick)).status).toBe("ready")
+      if (simulation.queries.getCurrentTickItemTransfers().some(record =>
+        record.sourceDeviceId === transfer.sourceDeviceId && record.targetDeviceId === transfer.targetDeviceId)) {
+        handoffTick = tick
+        break
+      }
+    }
+    expect(handoffTick).toBeGreaterThan(0)
+    expect(simulation.queries.getCurrentTickItemTransfers()).toContainEqual(transfer)
+    simulation.actions.pause()
+    expect(await regionalEditor.actions.loadLatestBaseDocument(previousDocument.baseId)).toBe(true)
+    expect(simulation.queries.getDocumentRuntimeStatus()?.tickNumber).toBe(handoffTick)
+    expect(simulation.queries.getCurrentTickItemTransfers()).not.toContainEqual(transfer)
+
+    const decoration = createBeltCargoDecoration()
+    cleanups.push(() => decoration.destroy())
+    const count = vi.fn()
+    const profiler = { count, measure: (_name: string, run: () => unknown) => run() }
+    const viewportState = { ...context.viewportState, centerX: 25, centerY: 19 }
+    decoration.sync({ ...context, viewportState, profiler } as never)
+    expect(count).toHaveBeenLastCalledWith("beltCargo.entries-collected", 0)
+    count.mockClear()
+    expect(await regionalEditor.actions.loadLatestBaseDocument(targetDocument.baseId)).toBe(true)
+    expect(simulation.state.runningState).toBe("pause")
+    expect(simulation.queries.getDocumentRuntimeStatus()?.tickNumber).toBe(handoffTick)
+    expect(simulation.queries.getCurrentTickItemTransfers()).toContainEqual(transfer)
+    decoration.sync({ ...context, viewportState, profiler, nowMs: context.nowMs + 10 } as never)
+    expect(count).toHaveBeenCalledWith("beltCargo.entryAnimationEntries", 1)
+    expect(decoration.container.visible).toBe(true)
+  })
+
   it("presents recipe progress continuously and resets the phase after pause", async () => {
     const decoration = createBeltCargoDecoration()
     // AI-REMOVED 2026-11-12:
@@ -1410,16 +1470,33 @@ describe("createBeltCargoDecoration", () => {
 // }
 async function createContext(options: {
   getTexture: (key: string) => Promise<unknown>;
-  fixture: string;
   simulationPhaseMs: number | "initial";
   simplifiedDeviceIcons?: boolean;
   nowMs?: number;
-}) {
-  const scene = createRenderTestScene({ document: createWorldDocumentFromBlueprint(loadBlueprintFromFile(
-    `src/tests/fixtures/blueprints/collections/req048/${options.fixture}.schema7.json`)) });
+} & ({ fixture: string; document?: never; regionalPreviousDocument?: never } | {
+  document: ReturnType<typeof createWorldDocumentFromBlueprint>;
+  regionalPreviousDocument: ReturnType<typeof createWorldDocumentFromBlueprint>;
+  fixture?: never;
+})) {
+  const document = options.document ?? createWorldDocumentFromBlueprint(loadBlueprintFromFile(
+    `src/tests/fixtures/blueprints/collections/req048/${options.fixture}.schema7.json`));
+  const scene = createRenderTestScene({ document });
   cleanups.push(scene.dispose);
   scene.app.internalState.settings.gameUseBlueprintStyleDeviceImages = options.simplifiedDeviceIcons ?? false;
-  scene.workspace.editor = scene.editor;
+  let regionalEditor: ReturnType<typeof createEditorTestHost> | null = null;
+  let source = scene.input.source;
+  if (options.regionalPreviousDocument !== undefined) {
+    await scene.app.regionalSettings.hydrate();
+    scene.app.regionalSettings.setMultiBaseEnabled(true);
+    regionalEditor = createEditorTestHost(scene.workspace, { persistence: "browser", initialDocument: document });
+    cleanups.push(regionalEditor.dispose);
+    await regionalEditor.actions.applySynchronizedDocument(options.regionalPreviousDocument);
+    const binding = createEditableSceneSource("regional-cargo-test", regionalEditor);
+    cleanups.push(binding.dispose);
+    source = binding.source;
+  } else {
+    scene.workspace.editor = scene.editor;
+  }
   const simulation = createSimulationHost(scene.workspace, { workerMode: "runtime" });
   cleanups.push(simulation.dispose);
   await simulation.actions.start();
@@ -1437,12 +1514,12 @@ async function createContext(options: {
     : resolveFirstTickNumberAtSimulationMilliseconds(standardTickRate, tickPhaseMs);
   expect((await simulation.internalActions.syncToTick(tickNumber)).status).toBe("ready");
   return {
-    scene, simulation,
+    scene, simulation, regionalEditor,
     renderOffsetMs: (phaseMs - tickPhaseMs) / simulation.state.simulationSpeed,
     viewportState: { width: 200, height: 200, resolution: 1, centerX: 0.5, centerY: 0.5, gridCellPixelSize: 100 },
     viewportBounds: { left: 0, top: 0, width: 200, height: 200 },
     renderHost: {
-      input: { ...scene.input, simulation }, resources: scene.resources, invalidate: vi.fn(),
+      input: { ...scene.input, source, simulation }, resources: scene.resources, invalidate: vi.fn(),
       app: { renderer: {
         render: vi.fn(),
         generateTexture: vi.fn().mockImplementation((source: { clearCalls: number; drawCommands: unknown[] }) => new Texture({

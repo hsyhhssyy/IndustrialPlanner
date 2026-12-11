@@ -19,9 +19,7 @@
       },
       "rotation": 0,
       "config": {
-        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_bottle",
-        "storageSlotGroups[1].slots[0].initialCount": 50,
-        "storageSlotGroups[1].slots[0].ignoreStock": true
+        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_bottle"
       },
       "tags": []
     },
@@ -34,9 +32,7 @@
       },
       "rotation": 0,
       "config": {
-        "storageSlotGroups[1].slots[0].initialItemType": "item_iron_bottle",
-        "storageSlotGroups[1].slots[0].initialCount": 0,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "storageSlotGroups[1].slots[0].initialItemType": null
       },
       "tags": []
     },
@@ -49,9 +45,7 @@
       },
       "rotation": 0,
       "config": {
-        "storageSlotGroups[1].slots[0].initialItemType": "item_glass_bottle",
-        "storageSlotGroups[1].slots[0].initialCount": 50,
-        "storageSlotGroups[1].slots[0].ignoreStock": true
+        "storageSlotGroups[1].slots[0].initialItemType": "item_glass_bottle"
       },
       "tags": []
     },

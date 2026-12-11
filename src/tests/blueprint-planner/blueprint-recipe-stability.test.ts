@@ -7,6 +7,7 @@ import type { SimulationRuntimeSlotPatch } from "@/domain/simulation/types/simul
 import { createRegistryContract } from "@/registry";
 import { createSimulationHost } from "@/simulation/simulation-host";
 import { assertBlueprintRecognition, blueprintMaterialGraph } from "@/blueprint-planner/blueprint-analysis";
+import { blueprintRecognitionScene } from "@/blueprint-planner/blueprint-scene";
 import { loadBlueprintFromFile } from "../simulation/blueprint-test-helpers";
 
 const directory = "src/tests/fixtures/blueprints/blueprint-planner/recipe-stability/";
@@ -30,13 +31,33 @@ function setup(path = `${directory}gas-purifier.schema7.json`) {
   return { registry, host, request, input: { blueprint, boundaries: [], activeActivityIds: [] } };
 }
 
+it("EDA 识别保留作弊产物源的分钟产量，边界夹具只选择物品", () => {
+  const registry = createRegistryContract();
+  const blueprint = loadBlueprintFromFile(
+    "src/tests/fixtures/blueprints/simulation/cheat-minute-flow/cheat-minute-belt-quota.schema7.json",
+  );
+  const request = blueprintRecognitionScene(registry, {
+    blueprint,
+    activeActivityIds: [],
+    boundaries: [{
+      entityId: "source", kind: "facility", direction: "input",
+      portGroupId: "", portId: "", itemId: "item_iron_ore",
+    }],
+  });
+  expect(request.blueprint.entities.source?.config["cheatSource.itemsPerMinute"]).toBe(119);
+  expect(request.scene.initialSlots).toEqual([{
+    entityId: "source", storageGroupId: "infinite_output_buffer", slotId: "infinite_output_slot_1",
+    itemType: "item_iron_ore", count: 0, ignoreStock: false,
+  }]);
+});
+
 describe("蓝图配方稳定性以正式观察期的设备整体组合为准", () => {
   it("配方在真实生产通道之间交换，整体组合相同且允许暂时空闲", async () => {
     const env = setup(`${directory}multichannel-auto.schema7.json`);
     try {
       const report = await env.host.actions.runBlueprint({ ...env.request, warmupSeconds: 0, observationSeconds: 16,
         scene: { ...env.request.scene, scheduledSlots: [{ simulationSeconds: 3, patch: {
-          entityId: "source-1", storageGroupId: "infinite_output_buffer", slotId: "infinite_output_slot_1",
+          entityId: "source-1", storageGroupId: "storage_slot_1", slotId: "slot_1",
           itemType: "item_plant_grass_powder_1", count: 50, ignoreStock: false } }] } });
       expect(report.status).toBe("completed");
       const channels = report.analysis!.channels.filter(channel => channel.entityId === "reactor");

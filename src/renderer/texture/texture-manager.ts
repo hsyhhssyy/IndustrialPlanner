@@ -75,6 +75,8 @@ export function isFallbackTexture(texture: Texture): boolean {
  */
 interface TextureActions {
   readonly performanceDiagnostics: TexturePerfDiagnostics;
+  getReadyTexture(key: string): Texture | undefined;
+  getReadyLogisticsStatic(key: string): Texture | undefined;
   getTexture(unifiedResourceKey: string, requirement?: "required" | "optional"): Promise<Texture>;
   watchTextureRecovery(unifiedResourceKey: string, onRecovered: (texture: Texture) => void): () => void;
   getDeviceAnimation(spriteId: string, definition: DeviceSpriteAnimationDefinition): Promise<DeviceAnimationTextures | null>;
@@ -90,6 +92,7 @@ class TextureActionsImpl implements TextureActions {
   public readonly performanceDiagnostics = new TexturePerfDiagnostics(() => this.deviceAnimations.getStats())
   private textureConfig: RenderTextureConfig
 
+  private readonly readyTextures = new Map<string, Texture>()
   private readonly texturePromisesByKey = new Map<string, Promise<Texture>>()
   private readonly textureRecoveryListenersByKey = new Map<string, Set<(texture: Texture) => void>>()
   private readonly textureRetryTimersByKey = new Map<string, ReturnType<typeof setTimeout>>()
@@ -221,6 +224,14 @@ class TextureActionsImpl implements TextureActions {
 //     return promise
 //   }
 //
+  public getReadyTexture(key: string): Texture | undefined {
+    return this.readyTextures.get(key)
+  }
+
+  public getReadyLogisticsStatic(key: string): Texture | undefined {
+    return this.logisticsMaterials.getReadyStatic(key)
+  }
+
   public getTexture(unifiedResourceKey: string, requirement: "required" | "optional" = "required"): Promise<Texture> {
     let promise = this.texturePromisesByKey.get(unifiedResourceKey)
     if (promise === undefined) {
@@ -230,6 +241,9 @@ class TextureActionsImpl implements TextureActions {
           console.warn("Texture path resolution failed; retrying while visible", { key: unifiedResourceKey, error })
         }
         return this.createFallbackTexture()
+      }).then(texture => {
+        if (!this.destroyed && !isFallbackTexture(texture)) this.readyTextures.set(unifiedResourceKey, texture)
+        return texture
       })
       this.texturePromisesByKey.set(unifiedResourceKey, promise)
     }
@@ -304,6 +318,7 @@ class TextureActionsImpl implements TextureActions {
     for (const texture of this.ownedFallbackTextures) texture.destroy(true)
     this.ownedFallbackTextures.clear()
     this.disposeResolutionReaction?.()
+    this.readyTextures.clear()
     this.texturePromisesByKey.clear()
     for (const timer of this.textureRetryTimersByKey.values()) clearTimeout(timer)
     this.textureRetryTimersByKey.clear()

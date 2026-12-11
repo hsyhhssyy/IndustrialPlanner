@@ -71,9 +71,20 @@ function createValley4ProtocolCoreBuiltinEntities(): readonly BaseBuiltinEntityD
   return entities;
 }
 
+const WULING_CITY_FACILITY_MAP = { id: "map02_lv002", name: "武陵城", deviceCount: 608, pressure: 1280 };
+const YUANYUAN_FACILITY_MAP = { id: "map02_lv010", name: "祀的画" };
+const WULING_REGION_FACILITIES = { xiranite_oven_1: [1, 2, 4, 8, 12, 16] };
+const WULING_OUTPOST_FACILITIES = { log_hongs_bus: 12, log_hongs_bus_source: 2 };
+const VALLEY4_BUILTIN_BUS_DEFINITION_IDS = ["log_hongs_bus", "log_hongs_bus_source"];
+
 export const BASE_DEFINITIONS: BaseDefinition[] = [
   {
     id: "wuling_protocol_core",
+    facilityLimits: {
+      maps: [WULING_CITY_FACILITY_MAP],
+      areas: { wuling_protocol_core: { mapId: "map02_lv002", facilities: { log_hongs_bus: 25, log_hongs_bus_source: 2 } } },
+      regionFacilities: WULING_REGION_FACILITIES,
+    },
     name: "协议核心区",
     // AI-REMOVED 2026-11-12:
     // Reason: 主区域和分区统一使用世界坐标 SceneAreaDefinition。
@@ -118,6 +129,11 @@ export const BASE_DEFINITIONS: BaseDefinition[] = [
   },
   {
     id: "wuling_tianwangping_aid",
+    facilityLimits: {
+      maps: [{ id: "map02_lv001", name: "景玉谷", deviceCount: 288, pressure: 544 }],
+      areas: { wuling_tianwangping_aid: { mapId: "map02_lv001", facilities: WULING_OUTPOST_FACILITIES } },
+      regionFacilities: WULING_REGION_FACILITIES,
+    },
     name: "天王坪援建点",
     // AI-REMOVED 2026-11-12:
     // Reason: 主区域和分区统一使用世界坐标 SceneAreaDefinition。
@@ -162,6 +178,11 @@ export const BASE_DEFINITIONS: BaseDefinition[] = [
   },
   {
     id: "wuling_heart_repair_station",
+    facilityLimits: {
+      maps: [{ id: "map02_lv004", name: "首墩", deviceCount: 288, pressure: 544 }],
+      areas: { wuling_heart_repair_station: { mapId: "map02_lv004", facilities: WULING_OUTPOST_FACILITIES } },
+      regionFacilities: WULING_REGION_FACILITIES,
+    },
     name: "心脏修缮站",
     // AI-REMOVED 2026-11-12:
     // Reason: 主区域和分区统一使用世界坐标 SceneAreaDefinition。
@@ -206,6 +227,11 @@ export const BASE_DEFINITIONS: BaseDefinition[] = [
   },
   {
     id: "stm_hongs_3",
+    facilityLimits: {
+      maps: [{ id: "map02_lv007", name: "应龙关", deviceCount: 288, pressure: 768 }],
+      areas: { stm_hongs_3: { mapId: "map02_lv007", facilities: WULING_OUTPOST_FACILITIES } },
+      regionFacilities: WULING_REGION_FACILITIES,
+    },
     name: "盈天台建设站",
     // AI-REMOVED 2026-11-12:
     // Reason: 主区域和分区统一使用世界坐标 SceneAreaDefinition。
@@ -250,6 +276,11 @@ export const BASE_DEFINITIONS: BaseDefinition[] = [
   },
   {
     id: "wuling_old_dam_construction_site",
+    facilityLimits: {
+      maps: [{ id: "map02_lv011", name: "旧水坝", deviceCount: 288, pressure: 768 }],
+      areas: { wuling_old_dam_construction_site: { mapId: "map02_lv011", facilities: { log_hongs_bus: 35, log_hongs_bus_source: 3 } } },
+      regionFacilities: WULING_REGION_FACILITIES,
+    },
     name: "旧水坝建设点",
     // 旧水坝位于武陵南部；尺寸与外圈对齐天王坪援建点、心脏修缮站、盈天台建设站等武陵子基地。
     // AI-CORRECTION 2026-11-25: 用户要求旧水坝基地面积改为 65×65，尺寸不再与 50×50 的武陵子基地对齐；外圈保持 10。
@@ -268,6 +299,14 @@ export const BASE_DEFINITIONS: BaseDefinition[] = [
   },
   {
     id: "wuling_agricultural_land",
+    facilityLimits: {
+      maps: [WULING_CITY_FACILITY_MAP, YUANYUAN_FACILITY_MAP],
+      areas: {
+        wuling_agricultural_land: { mapId: WULING_CITY_FACILITY_MAP.id },
+        wuling_yuanyuan_zhuang: { mapId: YUANYUAN_FACILITY_MAP.id },
+      },
+      regionFacilities: WULING_REGION_FACILITIES,
+    },
     name: "农牧用地",
     // AI-REMOVED 2026-11-12:
     // Reason: 主区域和分区统一使用世界坐标 SceneAreaDefinition。
@@ -344,6 +383,17 @@ export const BASE_DEFINITIONS: BaseDefinition[] = [
   },
   {
     id: "valley4_protocol_core",
+    facilityLimits: {
+      maps: [{ id: "map01_lv001", name: "枢纽区", deviceCount: 512, pressure: 768 }],
+      areas: {
+        valley4_protocol_core: {
+          mapId: "map01_lv001",
+          // 按仓库访问线满级扩建次数计入，预置可视基段和源桩不重复计入。
+          fixedDeviceCount: 6,
+          ignoredBuiltinDefinitionIds: VALLEY4_BUILTIN_BUS_DEFINITION_IDS,
+        },
+      },
+    },
     name: "协议核心区",
     // AI-REMOVED 2026-11-12:
     // Reason: 主区域和分区统一使用世界坐标 SceneAreaDefinition。
@@ -389,6 +439,17 @@ export const BASE_DEFINITIONS: BaseDefinition[] = [
   },
   {
     id: "valley4_refugee_shelter",
+    facilityLimits: {
+      maps: [{ id: "map01_lv002", name: "谷地通道", deviceCount: 192, pressure: 256 }],
+      areas: {
+        valley4_refugee_shelter: {
+          mapId: "map01_lv002",
+          // 按仓库访问线满级扩建次数计入，预置可视基段和源桩不重复计入。
+          fixedDeviceCount: 3,
+          ignoredBuiltinDefinitionIds: VALLEY4_BUILTIN_BUS_DEFINITION_IDS,
+        },
+      },
+    },
     name: "难民暂居处",
     // AI-REMOVED 2026-11-12:
     // Reason: 主区域和分区统一使用世界坐标 SceneAreaDefinition。
@@ -434,6 +495,17 @@ export const BASE_DEFINITIONS: BaseDefinition[] = [
   },
   {
     id: "valley4_infra_outpost",
+    facilityLimits: {
+      maps: [{ id: "map01_lv005", name: "源石研究园", deviceCount: 288, pressure: 384 }],
+      areas: {
+        valley4_infra_outpost: {
+          mapId: "map01_lv005",
+          // 按仓库访问线满级扩建次数计入，预置可视基段和源桩不重复计入。
+          fixedDeviceCount: 3,
+          ignoredBuiltinDefinitionIds: VALLEY4_BUILTIN_BUS_DEFINITION_IDS,
+        },
+      },
+    },
     name: "基建前站",
     // AI-REMOVED 2026-11-12:
     // Reason: 主区域和分区统一使用世界坐标 SceneAreaDefinition。
@@ -479,6 +551,17 @@ export const BASE_DEFINITIONS: BaseDefinition[] = [
   },
   {
     id: "valley4_rebuilt_command",
+    facilityLimits: {
+      maps: [{ id: "map01_lv007", name: "供能高地", deviceCount: 288, pressure: 384 }],
+      areas: {
+        valley4_rebuilt_command: {
+          mapId: "map01_lv007",
+          // 按仓库访问线满级扩建次数计入，预置可视基段和源桩不重复计入。
+          fixedDeviceCount: 3,
+          ignoredBuiltinDefinitionIds: VALLEY4_BUILTIN_BUS_DEFINITION_IDS,
+        },
+      },
+    },
     name: "重建指挥部",
     // AI-REMOVED 2026-11-12:
     // Reason: 主区域和分区统一使用世界坐标 SceneAreaDefinition。

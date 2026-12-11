@@ -1,3 +1,4 @@
+import { CHEAT_SOURCE_STORAGE_GROUP_ID, getCheatSourceBatchLimit } from "@/shared/cheat-source";
 import type { BlueprintDocument } from "@/domain/document/blueprint-document";
 import type { WorldEntity } from "@/domain/document/world-document";
 import type { BlueprintPlannerBlueprintInput } from "@/domain/blueprint-planner";
@@ -116,8 +117,11 @@ export function blueprintRecognitionScene(registry: RegistryContract, input: Blu
       const groups = definition.portStorageBindings.filter(binding => outputs.includes(binding.portGroupId)).map(binding => binding.storageSlotGroupId);
       for (const group of definition.storageSlotGroups.filter(group => groups.includes(group.id))) {
         const slot = group.slots[0];
-        if (slot) scene.initialSlots.push({ entityId: entity.id, storageGroupId: group.id, slotId: slot.id,
-          itemType: itemId, count: slot.capacity, ignoreStock: true });
+        if (!slot) continue;
+        const isCheatOutput = group.id === CHEAT_SOURCE_STORAGE_GROUP_ID
+          && getCheatSourceBatchLimit(definition.id) !== undefined;
+        scene.initialSlots.push({ entityId: entity.id, storageGroupId: group.id, slotId: slot.id,
+          itemType: itemId, count: isCheatOutput ? 0 : slot.capacity, ignoreStock: !isCheatOutput });
       }
     } else {
       sinks.set(itemId, [...sinks.get(itemId) ?? [], entity.id]);

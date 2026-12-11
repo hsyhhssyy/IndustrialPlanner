@@ -1,3 +1,4 @@
+import { CHEAT_SOURCE_STORAGE_GROUP_ID } from "@/shared/cheat-source";
 import type { WorldEntity } from "@/domain/document/world-document";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import type { SimulationRuntimeSlotPatch } from "@/domain/simulation/types/simulation-types";
@@ -10,7 +11,7 @@ const DEFINITIONS_BY_DOMAIN = new Map<ItemDomainFlag, string>([
 ]);
 
 export type FluidSupplyDomain = typeof ItemDomainFlag.Liquid | typeof ItemDomainFlag.Gas;
-const SOURCE_GROUP = "infinite_output_buffer";
+const SOURCE_GROUP = CHEAT_SOURCE_STORAGE_GROUP_ID;
 
 export class FluidSupplyLayoutError extends Error {}
 
@@ -51,6 +52,7 @@ export function createInfiniteFluidSource(
         outputCount += 1;
       } else {
         // 无限设备的四个进料口会销毁来料；嵌入场景只允许指定的出料边接触现有管网。
+        // AI-CORRECTION 2026-12-10: 玩家设备改名为产物源，四路销毁及场景接入规则继续适用。
         config[`portGroups[${groupIndex}].ports[${portIndex}].acceptRule`] = { base: { kind: "none" }, exclude: [] };
       }
     }
@@ -65,13 +67,13 @@ export function createInfiniteFluidSource(
       return { id, definitionId, position, rotation: 0, tags: [], config: {
         ...config,
         [`${slotPath}.initialItemType`]: itemId,
-        [`${slotPath}.initialCount`]: itemId === null ? 0 : slot.capacity,
-        [`${slotPath}.ignoreStock`]: itemId !== null,
+        [`${slotPath}.initialCount`]: 0,
+        [`${slotPath}.ignoreStock`]: false,
       } };
     },
     patch(itemType: string | null): SimulationRuntimeSlotPatch {
       return { entityId: id, storageGroupId: SOURCE_GROUP, slotId: slot.id,
-        itemType, count: itemType === null ? 0 : slot.capacity, ignoreStock: itemType !== null };
+        itemType, count: itemType === null ? 0 : slot.capacity, ignoreStock: false };
     },
   };
 }

@@ -331,6 +331,44 @@ describe("GenericDeviceSprite", () => {
   const LIQUID_INPUT_KEY = "texture-liquid-port-chevron-input"
   const LIQUID_OUTPUT_KEY = "texture-liquid-port-chevron-output"
 
+  it.each(["device", "belt"] as const)("同步首帧使用已就绪的 %s 本体", async kind => {
+    const body = createLoadedTextureMock("resident-body")
+    const mask = createPendingItemTexture()
+    const isDevice = kind === "device"
+    const host = createRenderHostStub({}, { gameShowDeviceNames: false },
+      isDevice ? "generic-sprite-01" : "generic-sprite-19")
+    host.textureManager.getReadyTexture.mockImplementation(key => key === BODY_KEY ? body : undefined)
+    host.textureManager.getReadyLogisticsStatic.mockImplementation(key => key === "belt/straight" ? body : undefined)
+    host.textureManager.getTexture.mockImplementation(key => {
+      if (key === BODY_KEY) return Promise.resolve(body)
+      if (key === MASK_KEY) return mask.promise
+      return Promise.reject(new Error(`Unexpected texture: ${key}`))
+    })
+    const sprite = isDevice
+      ? new GenericDeviceSprite("dummy-entity-1", createEntityDefinitionStub(), host as never)
+      : new BeltSprite("belt-entity-1", createBeltEntityDefinitionStub(), host as never)
+    const entityLayer = createLayerStub()
+    sprite.attach({
+      background: {} as never, entityLow: {} as never, entityHigh: {} as never,
+      logisticsBelt: {} as never, logisticsPipe: {} as never, draft: {} as never,
+      entity: entityLayer as never, overlay: createLayerStub() as never,
+    })
+    const context = createRenderContextStub(host, { selectionIds: [], previewIds: [] })
+    sprite.syncLayout({ x: 10, y: 20, width: 32, height: 32, rotation: 0 }, context)
+
+    const renderedBody = resolveEntitySprite(entityLayer)
+    expect(renderedBody).toMatchObject({ visible: true, x: 26, y: 36 })
+    expect(renderedBody?.texture).toBe(body)
+    expect(host.textureManager.getLogisticsStatic).not.toHaveBeenCalled()
+    if (isDevice) expect(host.textureManager.getTexture).toHaveBeenCalledWith(MASK_KEY)
+
+    sprite.destroy()
+    host.invalidate.mockClear()
+    mask.resolve(createLoadedTextureMock("late-mask"))
+    await flushMicrotasks(8)
+    expect(host.invalidate).not.toHaveBeenCalled()
+  })
+
   it("loads the sprite texture before making the device visible", async () => {
     const resolvedTexture = createLoadedTextureMock("device-texture")
     const resolvedMaskTexture = createLoadedTextureMock("device-mask-texture")
@@ -412,6 +450,7 @@ describe("GenericDeviceSprite", () => {
 
     expect(renderHost.textureManager.getTexture).toHaveBeenCalledWith(BODY_KEY)
     expect(renderHost.textureManager.getTexture).toHaveBeenCalledWith(MASK_KEY)
+    expect(resolveEntitySprite(entityLayer)).toMatchObject({ texture: Texture.EMPTY, visible: false })
 
     await flushMicrotasks(8)
 
@@ -1673,6 +1712,7 @@ describe("GenericDeviceSprite", () => {
 
     expect(renderHost.textureManager.getLogisticsStatic).toHaveBeenCalledWith("belt/straight")
     expect(renderHost.textureManager.getTexture).not.toHaveBeenCalledWith(beltMaskKey)
+    expect(resolveEntitySprite(entityLayer)).toMatchObject({ texture: Texture.EMPTY, visible: false })
 
     await flushMicrotasks(8)
 
@@ -4323,6 +4363,8 @@ function createRenderHostStub(textureByKey: Record<string, object>, options?: {
     scene, input: scene.input, resources: scene.resources, invalidate: vi.fn(),
     app: { ticker: { lastTime: 1000 } },
     textureManager: {
+      getReadyTexture: vi.fn<(key: string) => ReturnType<typeof createLoadedTextureMock> | undefined>(),
+      getReadyLogisticsStatic: vi.fn<(key: string) => ReturnType<typeof createLoadedTextureMock> | undefined>(),
       getLogisticsStatic: vi.fn((key: string) => {
         const [kind, colorOrShape, pipeShape] = key.split("/");
         const shape = kind === "belt" ? colorOrShape : pipeShape;

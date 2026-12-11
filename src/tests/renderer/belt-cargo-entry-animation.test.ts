@@ -40,6 +40,23 @@ describe("货物交接后的入口展示", () => {
     expect(animation.update({ ...input, tick: 1, nowMs: 10000 })).toEqual(point);
     expect(animation.update({ ...input, tick: 1, nowMs: 20000 })[0]?.x).toBe(1.25);
   });
+  it("同 tick 在暂停相位恢复目标交接，并清除旧文档货物", () => {
+    const { animation, input, reads } = setup();
+    animation.update({ ...input, tick: 1, nowMs: 500 });
+    animation.update({ ...input, tick: 1, nowMs: 750 });
+    animation.update({ ...input, tick: 1, nowMs: 900, running: false });
+    const targetExtension = { ...extension, beltEntityId: "target-belt", boundary: { x: 3, y: 0.5 } };
+    const target = {
+      ...input, tick: 1, nowMs: 5000, running: false,
+      extensions: new Map([["belt", extension], ["target-belt", targetExtension]]),
+      readTransfers: () => [{ sourceDeviceId: "target-belt", targetDeviceId: "device", itemId: "target-ore", amount: 1 }],
+    };
+    const restored = animation.update({ ...target, restoreDocument: true });
+    expect(restored).toEqual([{ entityId: "target-belt", itemId: "target-ore", x: 3.125, y: 0.5, angleRadians: 0 }]);
+    expect(animation.update({ ...target, nowMs: 10000 })).toEqual(restored);
+    expect(animation.update({ ...target, reset: true, restoreDocument: true })).toEqual([]);
+    expect(reads()).toBe(1);
+  });
   it("关闭后立即清理且不读交接；重新开启不重播当前 tick", () => {
     const { animation, input, reads } = setup();
     animation.update({ ...input, tick: 1, nowMs: 500 });

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBlueprintDocument } from "@/domain/document/blueprint-document";
 import type { WorkspaceContract } from "@/domain/document/workspace-contract";
+import type { WorldEntity } from "@/domain/document/world-document";
 import { createWorkspaceState } from "@/domain/document/workspace-state";
 import { EntityCollectionType } from "@/domain/editor/types/editor-types";
 import { type EditorHost } from "@/editor/editor-host";
@@ -31,6 +32,35 @@ function createHost(): EditorHost {
 function coreIds(host: EditorHost): string[] {
   return Object.values(host.document.getSnapshot().entities)
     .filter((entity) => host.workspace.registry.queries.isProtocolCore(entity.definitionId)).map((entity) => entity.id);
+}
+
+function createBlueprintPreview(
+  host: EditorHost,
+  positions: readonly Pick<WorldEntity, "id" | "definitionId" | "position">[],
+) {
+  const entities: WorldEntity[] = positions.map((entity) => ({
+    ...entity, rotation: 0, config: {}, tags: [],
+  }));
+  const origin = { x: 0, y: 0 };
+  const blueprint = createBlueprintDocument({
+    name: "协议核心放置预览",
+    baseId: host.document.getSnapshot().baseId,
+    initialGridPoint: origin,
+    entities: Object.fromEntries(entities.map((entity) => [entity.id, entity])),
+    entityOrder: entities.map((entity) => entity.id),
+    slotLinks: [],
+  });
+  host.actions.createBlueprintPlacementDraft!(blueprint, origin);
+  return host.state.collections.preview;
+}
+
+function placementReasonCodes(host: EditorHost, id: string) {
+  return host.queries.getEntityPlacementValidation(id).reasons.map((reason) => reason.code);
+}
+
+async function loadPreviewBase(host: EditorHost, baseId: string) {
+  await host.internalDocuments.ready();
+  expect(await host.actions.loadLatestBaseDocument(baseId)).toBe(true);
 }
 
 describe("草稿箱协议核心", () => {
@@ -122,5 +152,106 @@ describe("草稿箱协议核心", () => {
     expect(host.actions.applyPlacementDraft()).toBe(true);
     expect(coreIds(host)).toHaveLength(1);
     expect(coreIds(host)).not.toContain(originalId);
+  });
+});
+
+describe("协议核心蓝图放置预览", () => {
+  it("允许核心和蓝图成员占用即将腾出的核心格，移动后仍报告已有设备的碰撞", async () => {
+    const host = createHost();
+    await loadPreviewBase(host, "valley4_protocol_core");
+    const originalId = coreIds(host)[0]!;
+    host.actions.createSinglePlacementDraft({
+      definitionId: "storager_1", centerGridPoint: { x: 1, y: 10 },
+    });
+    expect(host.actions.applyPlacementDraft()).toBe(true);
+    const [coreDraftId, beltDraftId] = createBlueprintPreview(host, [
+      { id: "core", definitionId: "sp_hub_1", position: { x: 3, y: 0 } },
+      { id: "belt", definitionId: "belt_straight_1x1", position: { x: 1, y: 8 } },
+    ]);
+
+    expect(placementReasonCodes(host, coreDraftId!)).not.toContain("overlap");
+    expect(placementReasonCodes(host, beltDraftId!)).not.toContain("overlap");
+    expect(coreIds(host)).toEqual([originalId]);
+
+    host.actions.moveCollectionTo({
+      collectionType: EntityCollectionType.preview,
+      startGridPoint: { x: 0, y: 0 },
+      endGridPoint: { x: 0, y: 1 },
+    });
+    expect(placementReasonCodes(host, beltDraftId!)).toContain("overlap");
+    expect(placementReasonCodes(host, coreDraftId!)).not.toContain("overlap");
+
+    host.actions.moveCollectionTo({
+      collectionType: EntityCollectionType.preview,
+      startGridPoint: { x: 0, y: 1 },
+      endGridPoint: { x: 0, y: 0 },
+    });
+    expect(placementReasonCodes(host, beltDraftId!)).not.toContain("overlap");
+    expect(host.actions.applyPlacementDraft()).toBe(true);
+    expect(coreIds(host)).toHaveLength(1);
+    expect(coreIds(host)).not.toContain(originalId);
+    expect(Object.values(host.document.getSnapshot().entities)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ definitionId: "sp_hub_1", position: { x: 3, y: 0 } }),
+      expect.objectContaining({ definitionId: "belt_straight_1x1", position: { x: 1, y: 8 } }),
+    ]));
+  });
+
+  it("报告新核心与蓝图成员之间的实际碰撞", async () => {
+    const host = createHost();
+    await loadPreviewBase(host, "valley4_protocol_core");
+    const [coreDraftId, beltDraftId] = createBlueprintPreview(host, [
+      { id: "core", definitionId: "sp_hub_1", position: { x: 2, y: 0 } },
+      { id: "belt", definitionId: "belt_straight_1x1", position: { x: 3, y: 0 } },
+    ]);
+
+    expect(placementReasonCodes(host, coreDraftId!)).toContain("overlap");
+    expect(placementReasonCodes(host, beltDraftId!)).toContain("overlap");
+  });
+
+  it("蓝图不含核心时报告普通成员与现有核心的碰撞", async () => {
+    const host = createHost();
+    await loadPreviewBase(host, "valley4_protocol_core");
+    const [beltDraftId] = createBlueprintPreview(host, [
+      { id: "belt", definitionId: "belt_straight_1x1", position: { x: 1, y: 8 } },
+    ]);
+
+    expect(placementReasonCodes(host, beltDraftId!)).toContain("overlap");
+  });
+
+  it("草稿箱新增核心时保留已有核心的占地碰撞", async () => {
+    const host = createHost();
+    await loadPreviewBase(host, "draft_box");
+    const originalId = coreIds(host)[0]!;
+    const [coreDraftId, beltDraftId] = createBlueprintPreview(host, [
+      { id: "core", definitionId: "sp_hub_1", position: { x: 2, y: 0 } },
+      { id: "belt", definitionId: "belt_straight_1x1", position: { x: 1, y: 8 } },
+    ]);
+
+    expect(placementReasonCodes(host, coreDraftId!)).toContain("overlap");
+    expect(placementReasonCodes(host, beltDraftId!)).toContain("overlap");
+    expect(coreIds(host)).toEqual([originalId]);
+  });
+
+  it("蓝图核心移到基地外时恢复旧核心的占地碰撞，提交时保留旧核心", async () => {
+    const host = createHost();
+    await loadPreviewBase(host, "valley4_protocol_core");
+    const originalId = coreIds(host)[0]!;
+    const [coreDraftId, beltDraftId] = createBlueprintPreview(host, [
+      { id: "core", definitionId: "sp_hub_1", position: { x: 0, y: 4 } },
+      { id: "belt", definitionId: "belt_straight_1x1", position: { x: 4, y: 2 } },
+    ]);
+
+    expect(placementReasonCodes(host, coreDraftId!)).not.toContain("outside-base");
+    expect(placementReasonCodes(host, beltDraftId!)).not.toContain("overlap");
+    host.actions.moveCollectionTo({
+      collectionType: EntityCollectionType.preview,
+      startGridPoint: { x: 0, y: 0 },
+      endGridPoint: { x: -1, y: 0 },
+    });
+    expect(placementReasonCodes(host, coreDraftId!)).toContain("outside-base");
+    expect(placementReasonCodes(host, beltDraftId!)).toContain("overlap");
+
+    expect(host.actions.applyPlacementDraft()).toBe(true);
+    expect(coreIds(host)).toEqual([originalId]);
   });
 });

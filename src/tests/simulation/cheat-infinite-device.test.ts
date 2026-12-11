@@ -35,18 +35,21 @@ import { SIMULATION_ENGINE_MATRIX } from "./simulation-engine-matrix";
 const DEVICE_CASES = [
   {
     entityId: "solid",
+    defaultBatchSize: 120,
     definitionId: "cheat_infinite_solid",
     itemId: "item_iron_ore",
     recipeId: "r_cheat_infinite_solid_void_any_internal",
   },
   {
     entityId: "liquid",
+    defaultBatchSize: 480,
     definitionId: "cheat_infinite_liquid",
     itemId: "item_liquid_water",
     recipeId: "r_cheat_infinite_liquid_void_any_internal",
   },
   {
     entityId: "gas",
+    defaultBatchSize: 480,
     definitionId: "cheat_infinite_gas",
     itemId: "item_gas_inert",
     recipeId: "r_cheat_infinite_gas_void_any_internal",
@@ -61,7 +64,7 @@ const DESTROY_BUFFER_IDS = [
 ] as const;
 
 describe.each(SIMULATION_ENGINE_MATRIX)("cheat infinite device simulation [%s]", (engineKind) => {
-  it("destroys four isolated strict-domain inputs in parallel while retaining a 50-item infinite output slot", async () => {
+  it("destroys four isolated strict-domain inputs in parallel while retaining the finite default source batch for legacy blueprints", async () => {
     // AI-REMOVED 2026-09-08:
     // Reason: finalTick 的 45 只表示约两秒后的观察点，无法跨引擎复用。
     // Trigger: cheat infinite device 纳入全引擎矩阵。
@@ -104,6 +107,8 @@ describe.each(SIMULATION_ENGINE_MATRIX)("cheat infinite device simulation [%s]",
 
     const finalTick = getLastTick(report).tickNumber;
     for (const deviceCase of DEVICE_CASES) {
+      expect(findSlot(report, 0, deviceCase.entityId, "infinite_output_buffer", "infinite_output_slot_1"))
+        .toMatchObject({ count: 0, ignoreStock: false });
       const started = findFirstTick(report, (tick) =>
         Object.values(tick.devices[deviceCase.entityId]?.channelRecipes ?? {})
           .some((recipe) => recipe?.recipeId === deviceCase.recipeId)
@@ -129,8 +134,8 @@ describe.each(SIMULATION_ENGINE_MATRIX)("cheat infinite device simulation [%s]",
         "infinite_output_slot_1",
       )).toMatchObject({
         itemType: deviceCase.itemId,
-        count: 50,
-        ignoreStock: true,
+        count: deviceCase.defaultBatchSize,
+        ignoreStock: false,
       });
     }
   });

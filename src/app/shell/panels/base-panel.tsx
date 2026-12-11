@@ -25,7 +25,7 @@ import { WorkbenchIcon } from "@/app/shell/shared/workbench-icons";
 import { NumberInput } from "@/app/shell/shared/number-input";
 import LucideTrash2 from "~icons/lucide/trash-2";
 import type { AppHost } from "@/app/host/app-host";
-import { DEFAULT_WORLD_BASE_ID } from "@/domain/document/world-document";
+import { DEFAULT_WORLD_BASE_ID, type WorldDocument } from "@/domain/document/world-document";
 import {
   buildWarehouseStatsEntries,
   // AI-REMOVED 2026-12-06:
@@ -70,6 +70,10 @@ import { EntityCollectionType } from "@/domain/editor/types/editor-types";
 // } from "@/shared/port-priority-groups";
 import { resolveBaseMaxPipeLogistics } from "@/shared/base-tags";
 import {
+  collectBaseFacilityUsage,
+  resolveBaseFacilityScopeBaseIds,
+} from "@/shared/base-facility-limits";
+import {
   collectUnknownWorldEntityDefinitionIssues,
   type UnknownWorldEntityDefinitionIssue,
 } from "@/shared/world-document-unknown-entities";
@@ -97,6 +101,7 @@ import { createPublicAssetUrl } from "@/shared/browser/public-asset-url";
 //   collectRuntimeInfiniteStorageEntityIds,
 // } from "@/app/shell/panels/base-configuration-problems";
 import {
+  collectBaseFacilityLimitViolations,
   collectMergedBaseProblems,
   collectRuntimeInfiniteStorageEntityIds,
   type BasePanelDiagnosticProblem,
@@ -208,17 +213,23 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
     hasStats: warehouseStats !== null,
   });
 
-  const deviceStats = useMemo(() => {
-    if (currentDocument === null) {
-      return { totalDevices: 0, pipeLogisticsDevices: 0 };
-    }
+  const pipeLogisticsDeviceCount = useMemo(() => {
+    // AI-REMOVED 2026-12-10:
+    // Reason: 地图设备数量以游戏计数口径为准，不使用文档实体总数。
+    // Trigger: Issue #48 将设备数量和设备压力作为独立指标。
+    // Evidence: 普通传送带和管道实体不占游戏设备数量额度。
+    // Replacement: collectBaseFacilityUsage 的 deviceCount。
+    // Risk: Low
+    // Human Review: Required
+    // Original code:
+    // const totalDevices = entities.length;
+    // AI-CORRECTION 2026-12-10: 管道物流设备统计和专项诊断共用当前基地计数。
+    if (currentDocument === null) return 0;
     const entities = Object.values(currentDocument.entities);
-    const totalDevices = entities.length;
     // 管道物流设备仅包含四种物流角色，明确不包括管道节。
-    const pipeLogisticsDevices = entities.filter((e) =>
-      appHost.workspace.registry.queries.isPipeLogistics(e.definitionId),
+    return entities.filter((entity) =>
+      appHost.workspace.registry.queries.isPipeLogistics(entity.definitionId),
     ).length;
-    return { totalDevices, pipeLogisticsDevices };
   }, [appHost.workspace.registry.queries, currentDocument]);
 
   // -------------------------------------------------------------------------
@@ -329,64 +340,206 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
     currentBaseName,
     currentDocument,
   ]);
-  const [siblingUnknownEntityProblems, setSiblingUnknownEntityProblems] = useState<
-    readonly RegionalUnknownEntityProblem[]
-  >([]);
-  useEffect(() => {
-    if (
-      !multiBaseEnabled
-      || activeDocumentBaseId === null
-      || currentBase === null
-      || editor === null
-    ) {
-      setSiblingUnknownEntityProblems([]);
-      return;
-    }
-
-    const siblingBases = appHost.workspace.registry.baseDefinitions.filter((definition) =>
-      definition.tag === currentBase.tag
-      && definition.id !== activeDocumentBaseId
+  // AI-REMOVED 2026-12-10:
+  // Reason: 未知设备和建造用量共用其他基地文档，订阅变更获取最新内存态。
+  // Trigger: Issue #48 需要布局切换和其他基地变化后刷新计数。
+  // Evidence: readLatestBaseDocuments 和 subscribeBaseDocuments 已支持 Editor 最新内存文档。
+  // Replacement: relatedBaseIds 与 relatedDocuments。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // const [siblingUnknownEntityProblems, setSiblingUnknownEntityProblems] = useState<
+  //   readonly RegionalUnknownEntityProblem[]
+  // >([]);
+  // useEffect(() => {
+  //   if (
+  //     !multiBaseEnabled
+  //     || activeDocumentBaseId === null
+  //     || currentBase === null
+  //     || editor === null
+  //   ) {
+  //     setSiblingUnknownEntityProblems([]);
+  //     return;
+  //   }
+  //
+  //   const siblingBases = appHost.workspace.registry.baseDefinitions.filter((definition) =>
+  //     definition.tag === currentBase.tag
+  //     && definition.id !== activeDocumentBaseId
+  //   );
+  //   if (siblingBases.length === 0) {
+  //     setSiblingUnknownEntityProblems([]);
+  //     return;
+  //   }
+  //
+  //   let cancelled = false;
+  //   void editor.queries.readLatestBaseDocuments(
+  //     siblingBases.map((definition) => definition.id),
+  //   ).then((documents) => {
+  //     if (cancelled) return;
+  //     const problems = siblingBases.flatMap((definition, index) => {
+  //       const document = documents[index];
+  //       if (document === undefined) return [];
+  //       return collectUnknownWorldEntityDefinitionIssues({
+  //         document,
+  //         entityDefinitions: appHost.workspace.registry.entityDefinitions,
+  //       })
+  //         .filter((issue) => issue.origin === "document")
+  //         .map((issue) => ({
+  //           baseId: definition.id,
+  //           baseName: definition.name,
+  //           issue,
+  //         }));
+  //     });
+  //     setSiblingUnknownEntityProblems(problems);
+  //   }).catch(() => {
+  //     if (!cancelled) setSiblingUnknownEntityProblems([]);
+  //   });
+  //
+  //   return () => {
+  //     cancelled = true;
+  //   };
+  // }, [
+  //   appHost.workspace.registry.baseDefinitions,
+  //   appHost.workspace.registry.entityDefinitions,
+  //   activeDocumentBaseId,
+  //   currentBase,
+  //   editor,
+  //   multiBaseEnabled,
+  // ]);
+  const registry = appHost.workspace.registry;
+  const siblingBases = useMemo(() => {
+    if (!multiBaseEnabled || activeDocumentBaseId === null || currentBase === null) return [];
+    return registry.baseDefinitions.filter((definition) =>
+      definition.tag === currentBase.tag && definition.id !== activeDocumentBaseId
     );
-    if (siblingBases.length === 0) {
-      setSiblingUnknownEntityProblems([]);
-      return;
-    }
+  }, [activeDocumentBaseId, currentBase, multiBaseEnabled, registry.baseDefinitions]);
 
-    let cancelled = false;
-    void editor.queries.readLatestBaseDocuments(
-      siblingBases.map((definition) => definition.id),
-    ).then((documents) => {
-      if (cancelled) return;
-      const problems = siblingBases.flatMap((definition, index) => {
-        const document = documents[index];
-        if (document === undefined) return [];
-        return collectUnknownWorldEntityDefinitionIssues({
-          document,
-          entityDefinitions: appHost.workspace.registry.entityDefinitions,
-        })
-          .filter((issue) => issue.origin === "document")
-          .map((issue) => ({
-            baseId: definition.id,
-            baseName: definition.name,
-            issue,
-          }));
+  const relatedBaseIds = useMemo(() => {
+    if (!multiBaseEnabled || activeDocumentBaseId === null) return [];
+    return [...new Set([
+      ...resolveBaseFacilityScopeBaseIds(registry, activeDocumentBaseId),
+      ...siblingBases.map((base) => base.id),
+    ])];
+  }, [activeDocumentBaseId, multiBaseEnabled, registry, siblingBases]);
+
+  const [relatedSnapshot, setRelatedSnapshot] = useState<{
+    readonly editor: typeof editor;
+    readonly baseIds: readonly string[];
+    readonly documents: readonly WorldDocument[];
+  } | null>(null);
+  useEffect(() => {
+    if (editor === null || relatedBaseIds.length === 0) return;
+
+    let requestId = 0;
+    let disposed = false;
+    const refresh = () => {
+      const pendingRequestId = ++requestId;
+      void editor.queries.readLatestBaseDocuments(relatedBaseIds).then((documents) => {
+        if (!disposed && requestId === pendingRequestId) {
+          setRelatedSnapshot({ editor, baseIds: relatedBaseIds, documents });
+        }
+      }).catch(() => {
+        if (!disposed && requestId === pendingRequestId) {
+          setRelatedSnapshot(null);
+        }
       });
-      setSiblingUnknownEntityProblems(problems);
-    }).catch(() => {
-      if (!cancelled) setSiblingUnknownEntityProblems([]);
-    });
-
-    return () => {
-      cancelled = true;
     };
-  }, [
-    appHost.workspace.registry.baseDefinitions,
-    appHost.workspace.registry.entityDefinitions,
-    activeDocumentBaseId,
-    currentBase,
-    editor,
-    multiBaseEnabled,
-  ]);
+    const relevantBaseIds = new Set(relatedBaseIds);
+    const unsubscribe = editor.queries.subscribeBaseDocuments((changedBaseIds) => {
+      if (changedBaseIds.some((id) => relevantBaseIds.has(id))) refresh();
+    });
+    refresh();
+    return () => {
+      disposed = true;
+      unsubscribe();
+    };
+  }, [editor, relatedBaseIds]);
+
+  const relatedDocuments = relatedSnapshot !== null
+    && relatedSnapshot.editor === editor
+    && relatedSnapshot.baseIds === relatedBaseIds
+    ? relatedSnapshot.documents
+    : undefined;
+  const siblingUnknownEntityProblems = useMemo<readonly RegionalUnknownEntityProblem[]>(() => {
+    if (relatedDocuments === undefined) return [];
+    const basesById = new Map(siblingBases.map((base) => [base.id, base]));
+    return relatedDocuments.flatMap((document) => {
+      const base = basesById.get(document.baseId);
+      if (base === undefined) return [];
+      return collectUnknownWorldEntityDefinitionIssues({
+        document,
+        entityDefinitions: registry.entityDefinitions,
+      })
+        .filter((issue) => issue.origin === "document")
+        .map((issue) => ({
+          baseId: base.id,
+          baseName: base.name,
+          issue,
+        }));
+    });
+  }, [registry.entityDefinitions, relatedDocuments, siblingBases]);
+
+  const facilityUsage = useMemo(() => {
+    if (currentDocument === null) return null;
+    return collectBaseFacilityUsage({
+      registry,
+      document: currentDocument,
+      relatedDocuments: relatedDocuments ?? [],
+    });
+  }, [currentDocument, registry, relatedDocuments]);
+
+  const resolveMapName = useCallback((map: { readonly id: string; readonly name: string }) => {
+    const key = `deviceStats.map.${map.id}`;
+    const translated = t(key);
+    return translated === key ? map.name : translated;
+  }, [t]);
+  const facilityLimitProblems = useMemo<BasePanelDiagnosticProblem[]>(() => {
+    if (facilityUsage === null) return [];
+    const baseNames = new Map(registry.baseDefinitions.map((base) => {
+      const key = `baseProblems.baseName.${base.id}`;
+      const translated = t(key);
+      return [base.id, translated === key ? base.name : translated];
+    }));
+    const baseListFormatter = new Intl.ListFormat(locale);
+    return collectBaseFacilityLimitViolations(facilityUsage).map((violation) => {
+      const { code, scope, scopeId, scopeName, count, limit, excess, contributingBaseIds, definitionId } = violation;
+      const name = definitionId === undefined
+        ? t(code === "facility-device-count-limit" ? "deviceStats.totalDevices" : "deviceStats.pressure")
+        : resolveDeviceName(definitionId);
+      let scopeLabel: string | undefined;
+      if (scope === "map" && facilityUsage.maps.length > 1 && scopeId !== undefined && scopeName !== undefined) {
+        scopeLabel = resolveMapName({ id: scopeId, name: scopeName });
+      }
+      if (scope === "area" && facilityUsage.areas.length > 1) {
+        scopeLabel = scopeName;
+      }
+      const location = scopeLabel;
+      const label = location === undefined
+        ? name
+        : t("deviceStats.scopedLabel").replace("{name}", () => location).replace("{label}", () => name);
+      const baseList = contributingBaseIds.map((id) => baseNames.get(id) ?? id);
+      const message = t("baseProblems.facilityLimit")
+        .replace("{label}", () => label)
+        .replace("{count}", String(count))
+        .replace("{limit}", String(limit))
+        .replace("{excess}", String(excess))
+        .replace("{bases}", () => baseListFormatter.format(baseList));
+      return { code, message, tooltip: message, severity: "error", definitionId };
+    });
+  }, [facilityUsage, locale, registry.baseDefinitions, resolveDeviceName, resolveMapName, t]);
+
+  const facilityMaps = facilityUsage?.maps ?? [];
+  const deviceStatMaps = facilityMaps.length > 0
+    ? facilityMaps
+    : [{
+      id: currentBaseId,
+      name: currentBaseName,
+      deviceCount: 0,
+      deviceCountLimit: null,
+      pressure: 0,
+      pressureLimit: null,
+    }];
+  const unlimited = t("deviceStats.unlimited");
 
   const invalidDocumentEntityIds = JSON.stringify(
     editor?.state.collections[EntityCollectionType.invalidPlacement]
@@ -434,7 +587,8 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
       unknownEntityProblems: unknownProblems,
       invalidPlacementEntityIds: invalidIds,
       defaultPortPriorities,
-      pipeLogisticsDeviceCount: deviceStats.pipeLogisticsDevices,
+      pipeLogisticsDeviceCount,
+      facilityLimitProblems,
       maxPipeLogisticsDevices: maxPipe,
       resolveDeviceName,
     });
@@ -531,7 +685,8 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
     currentDocument,
     currentBase,
     currentUnknownEntityProblems,
-    deviceStats.pipeLogisticsDevices,
+    pipeLogisticsDeviceCount,
+    facilityLimitProblems,
     defaultPortPriorities,
     editor,
     multiBaseEnabled,
@@ -947,18 +1102,29 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
         <div className={cm(styles, "card-header")}>
           <h3>{t("deviceStats.title")}</h3>
         </div>
-        <div className={cm(styles, "device-stats-row")}>
-          <span>{t("deviceStats.totalDevices")}</span>
-          <span>{deviceStats.totalDevices}</span>
-        </div>
-        <div className={cm(styles, "device-stats-row")}>
+        {deviceStatMaps.map((map) => (
+          <div key={map.id} data-device-stat-map={map.id}>
+            {deviceStatMaps.length > 1 && (
+              <div className={cm(styles, "device-stats-row")}>{resolveMapName(map)}</div>
+            )}
+            <div className={cm(styles, "device-stats-row")} data-device-stat="deviceCount">
+              <span>{t("deviceStats.totalDevices")}</span>
+              <span>{map.deviceCount} / {map.deviceCountLimit ?? unlimited}</span>
+            </div>
+            <div className={cm(styles, "device-stats-row")} data-device-stat="pressure">
+              <span>{t("deviceStats.pressure")}</span>
+              <span>{map.pressure} / {map.pressureLimit ?? unlimited}</span>
+            </div>
+          </div>
+        ))}
+        <div className={cm(styles, "device-stats-row")} data-device-stat="pipeLogisticsCount">
           <span>{t("deviceStats.pipeLogisticsDevices")}</span>
-          <span>{deviceStats.pipeLogisticsDevices}</span>
+          <span>{pipeLogisticsDeviceCount}</span>
         </div>
       </article>
       <article className={cm(styles, "inspector-card")}>
         <div className={cm(styles, "card-header")}>
-          <h3>问题</h3>
+          <h3>{t("baseProblems.title")}</h3>
         </div>
         <div className={cm(panelStyles, "base-problem-list")} role="list">
           {baseProblems.length > 0 ? (
@@ -966,6 +1132,7 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
               <div
                 className={cm(panelStyles, "base-problem-row")}
                 data-problem-code={problem.code}
+                data-problem-definition-id={problem.definitionId}
                 data-problem-entity-id={problem.entityId}
                 data-problem-severity={problem.severity}
                 key={index}
@@ -1019,7 +1186,7 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
               </div>
             ))
           ) : (
-            <div className={cm(panelStyles, "base-problem-empty")}>无</div>
+            <div className={cm(panelStyles, "base-problem-empty")}>{t("baseProblems.empty")}</div>
           )}
         </div>
         {activeProblemTooltip !== null && popoverRect !== null

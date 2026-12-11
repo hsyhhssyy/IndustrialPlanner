@@ -104,6 +104,11 @@ export interface EntityDefinition {
   readonly placementWhitelist?: readonly EntityPlacementWhitelistEntry[];
   /** 区域附属设备的派生来源设备；仅用于业务识别与配方范围反查，不进入仿真设备集合。 */
   readonly derivedFromDeviceIds?: readonly string[];
+  /** 每项缺省为 1；纯物流节的贡献按连续线路应用。 */
+  readonly facilityUsage?: {
+    readonly deviceCount?: number;
+    readonly pressure?: number;
+  };
 
   // ---- 电力 ----
   /**

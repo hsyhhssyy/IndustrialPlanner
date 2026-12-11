@@ -1,3 +1,4 @@
+import { CHEAT_SOURCE_STORAGE_GROUP_ID, getCheatSourceBatchLimit } from "@/shared/cheat-source";
 import type { BlueprintDocument } from "@/domain/document/blueprint-document";
 import type { BlueprintPlannerBlueprintBoundary, BlueprintPlannerBlueprintInput } from "@/domain/blueprint-planner";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
@@ -39,7 +40,9 @@ export function blueprintMaterialGraph(registry: RegistryContract, blueprint: Bl
         edges.push({ from: port.id, to: output.id });
       }
     }
-    for (const slot of analysis.slots) if (slot.entityId === entity.id && slot.itemId && (slot.infinite || slot.count > 0)
+    const isCheatSource = getCheatSourceBatchLimit(entity.definitionId) !== undefined;
+    for (const slot of analysis.slots) if (slot.entityId === entity.id && slot.itemId
+      && (slot.infinite || slot.count > 0 || isCheatSource && slot.groupId === CHEAT_SOURCE_STORAGE_GROUP_ID)
       && port.nodeIds.includes(slot.nodeId)) add(port.id, slot.itemId);
     for (const boundary of boundaries) if (boundary.entityId === entity.id && boundary.direction === "input" && boundary.itemId
       && (boundary.kind === "facility" || boundary.portGroupId === port.groupId && boundary.portId === port.portId)) add(port.id, boundary.itemId);
@@ -107,12 +110,16 @@ export function inspectBlueprintBoundaries(registry: RegistryContract, blueprint
     const definition = registry.queries.findEntityDefinition(entity.definitionId)!;
     const inputs = ports.filter(port => port.direction === "input"), outputs = ports.filter(port => port.direction === "output");
     const inUse = inputs.some(port => connected.has(port.id)), outUse = outputs.some(port => connected.has(port.id));
+    const isCheatFacility = definition.uiGroup === "cheat"
+      && !registry.queries.isGeneralLogisticsDevice(definition.id);
+    const configuredCheatSource = getCheatSourceBatchLimit(definition.id) !== undefined
+      && analysis.slots.some(slot => slot.entityId === entityId && slot.groupId === CHEAT_SOURCE_STORAGE_GROUP_ID && slot.itemId !== null);
     const source = ["unloader_1", "udpipe_unloader_1", "udpipe_unloader_2"].includes(entity.definitionId)
       || entity.definitionId === "storager_1" && outUse && !inUse
-      || definition.uiGroup === "cheat" && outUse && !inUse;
+      || isCheatFacility && (outUse || configuredCheatSource) && !inUse;
     const sink = ["loader_1", "udpipe_loader_1", "udpipe_loader_2"].includes(entity.definitionId)
       || entity.definitionId === "storager_1" && inUse && !outUse
-      || definition.uiGroup === "cheat" && inUse && !outUse;
+      || isCheatFacility && inUse && !outUse;
     if (source || sink) {
       const direction = source ? "input" : "output";
       result.push({ entityId, portGroupId: "", portId: "", direction, kind: "facility", itemId: infer(source ? outputs : inputs) });
@@ -206,6 +213,13 @@ export function assertBlueprintRecognition(registry: RegistryContract, input: Bl
     }
   }
   const allowedSources = new Set(input.boundaries.filter(boundary => boundary.direction === "input").map(boundary => boundary.entityId));
+  if (report.analysis.slots.some(slot => {
+    const entity = input.blueprint.entities[slot.entityId];
+    return entity !== undefined && !allowedSources.has(entity.id) && slot.itemId !== null
+      && slot.groupId === CHEAT_SOURCE_STORAGE_GROUP_ID && getCheatSourceBatchLimit(entity.definitionId) !== undefined;
+  })) {
+    throw new Error("内部设备使用了未声明的产物源，无法建立真实产率基线。");
+  }
   if (report.analysis.slots.some(slot => slot.infinite && input.blueprint.entities[slot.entityId] && !allowedSources.has(slot.entityId))) {
     throw new Error("内部设备使用了未声明的无限库存，无法建立真实产率基线。");
   }

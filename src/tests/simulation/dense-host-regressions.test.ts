@@ -789,6 +789,107 @@ describe("ST2-RQ-023 dense host regressions", () => {
     }
   });
 
+  it.each(["paused", "advancing"] as const)(
+    "同地区快切的同步首帧按基地投影同 ID 的设备和传送带（%s）",
+    async (playback) => {
+      const registry = createRegistryContract();
+      const firstBaseId = "wuling_protocol_core";
+      const secondBaseId = "wuling_tianwangping_aid";
+      const blueprint = loadBlueprintFromFile(
+        "src/tests/fixtures/blueprints/simulation/belt-transport/scene-01-belt-transport-56e0e3f4.schema7.json",
+      );
+      const firstDocument = createWorldDocumentFromBlueprint(blueprint);
+      const secondDocument = {
+        ...createWorldDocumentFromBlueprint(blueprint),
+        baseId: secondBaseId,
+        documentKey: `dense-regional-hot-switch-${secondBaseId}`,
+      };
+      const documentStore = createSnapshotStore(firstDocument);
+      const readLatestBaseDocuments = vi.fn(async (baseIds: readonly string[]) =>
+        baseIds.map((baseId) => baseId === secondBaseId
+          ? secondDocument
+          : createWorldDocument({ baseId })),
+      );
+      const workspace = createDenseTestWorkspace({
+        currentDocument: firstDocument,
+        documentStore,
+        registry,
+        readLatestBaseDocuments,
+      });
+      setRegionalMultiBaseSetting(workspace, true);
+      const host = createSimulationHost(workspace, {
+        engineKind: "factorio-dense",
+        workerMode: "runtime",
+      });
+
+      const expectLocalFrame = (
+        baseId: string,
+        backgroundBaseId: string,
+        tick: number,
+        itemType: string,
+      ) => {
+        expect(readSimulationSnapshot(host)?.tickNumber).toBe(tick);
+        expect(host.topology.getSnapshot()?.ordering.deviceOrder).toContain(
+          `device:warehouse:${baseId}`,
+        );
+        expect(host.queries.getDeviceRuntimeStatus("source-storage")?.slotItems).toContainEqual(
+          expect.objectContaining({ itemType, count: expect.any(Number) }),
+        );
+        expect(host.queries.getDeviceRuntimeStatus("belt")?.slotItems).toContainEqual(
+          expect.objectContaining({ itemType, count: 1 }),
+        );
+        expect(host.queries.getDeviceRuntimeStatus(
+          `dense-base:${encodeURIComponent(backgroundBaseId)}:source-storage`,
+        )).toBeNull();
+        expect(host.queries.getWarehouseStats()?.items["item_copper_ore"]?.warehouseCount).toBe(7);
+      };
+
+      try {
+        await host.actions.start();
+        await host.actions.patchRuntimeSlot({
+          entityId: `dense-base:${encodeURIComponent(secondBaseId)}:source-storage`,
+          storageGroupId: "storage_slot_1",
+          slotId: "slot_1",
+          itemType: "item_copper_ore",
+          count: 11,
+          ignoreStock: false,
+        });
+        await host.actions.patchRuntimeSlot({
+          entityId: `warehouse:${firstBaseId}`,
+          storageGroupId: "warehouse",
+          slotId: "item_copper_ore",
+          itemType: "item_copper_ore",
+          count: 7,
+          ignoreStock: false,
+        });
+        if (playback === "paused") host.actions.pause();
+        const firstBeltTick = 1;
+        expect((await host.internalActions.syncToTick(firstBeltTick)).status).toBe("ready");
+        expectLocalFrame(firstBaseId, secondBaseId, firstBeltTick, "item_iron_ore");
+
+        const pendingAdvance = playback === "advancing"
+          ? host.actions.advancePlaybackByDeltaMs(1000 / FACTORIO_DENSE_STANDARD_TICK_RATE_PER_SECOND)
+          : null;
+        documentStore.setSnapshot(secondDocument);
+        expectLocalFrame(secondBaseId, firstBaseId, firstBeltTick, "item_copper_ore");
+        documentStore.setSnapshot(firstDocument);
+        expectLocalFrame(firstBaseId, secondBaseId, firstBeltTick, "item_iron_ore");
+        documentStore.setSnapshot(secondDocument);
+        expectLocalFrame(secondBaseId, firstBaseId, firstBeltTick, "item_copper_ore");
+
+        if (pendingAdvance !== null) {
+          await pendingAdvance;
+          expectLocalFrame(secondBaseId, firstBaseId, firstBeltTick + 1, "item_copper_ore");
+        }
+        expect(host.state.runningState).toBe(playback === "paused" ? "pause" : "start");
+        expect(host.internalState.runtimeStatus.error).toBeNull();
+        expect(readLatestBaseDocuments).toHaveBeenCalledTimes(1);
+      } finally {
+        host.dispose();
+      }
+    },
+  );
+
   it("uses one regional Dense graph with a shared warehouse and base-namespaced devices", async () => {
     const registry = createRegistryContract();
     const currentBaseId = "wuling_protocol_core";

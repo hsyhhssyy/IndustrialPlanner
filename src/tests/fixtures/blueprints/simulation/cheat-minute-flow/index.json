@@ -1,0 +1,43 @@
+{
+  "formatVersion": 1,
+  "fixtureRevision": 1,
+  "schemaVersion": 7,
+  "source": "src/tests/simulation/cheat-minute-flow.test.ts",
+  "createdAt": "2026-12-10",
+  "scenes": {
+    "filtered": [
+      {
+        "parameters": {},
+        "file": "cheat-minute-belt-filtered.schema7.json",
+        "blueprintId": "cheat-minute-belt-filtered",
+        "version": "fixture-v1"
+      }
+    ],
+    "quota": [
+      {
+        "parameters": {
+          "medium": "belt"
+        },
+        "file": "cheat-minute-belt-quota.schema7.json",
+        "blueprintId": "cheat-minute-belt-quota",
+        "version": "fixture-v1"
+      },
+      {
+        "parameters": {
+          "medium": "pipe"
+        },
+        "file": "cheat-minute-pipe-quota.schema7.json",
+        "blueprintId": "cheat-minute-pipe-quota",
+        "version": "fixture-v1"
+      }
+    ],
+    "depleted": [
+      {
+        "parameters": {},
+        "file": "cheat-minute-pipe-depleted.schema7.json",
+        "blueprintId": "cheat-minute-pipe-depleted",
+        "version": "fixture-v1"
+      }
+    ]
+  }
+}

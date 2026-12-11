@@ -21,6 +21,7 @@ interface LoadedImage { texture: Texture; bitmap: ImageBitmap | null }
 export class LogisticsMaterialTextureCache {
   private readonly controller = new AbortController();
   private readonly images: LoadedImage[] = [];
+  private readonly readyFrames = new Map<string, Texture>();
   private readonly frames = new Map<string, Promise<Texture>>();
   private readonly subtextures = new Set<Texture>();
   private readonly staticPages = new Map<string, Promise<Texture>>();
@@ -63,10 +64,18 @@ export class LogisticsMaterialTextureCache {
     const image = { texture, bitmap }; this.images.push(image); return image;
   }
 
+  public getReadyStatic(key: string): Texture | undefined {
+    return this.readyFrames.get(this.normalizeStaticKey(key));
+  }
+
+  private normalizeStaticKey(key: string): string {
+    return key.replace(/^pipe\/[^/]+\//, 'pipe/empty/');
+  }
+
   public getStatic(key: string): Promise<Texture> {
     if (this.destroyed) return Promise.reject(new Error('Logistics texture cache destroyed'));
     // 普通静态回退与虚影只显示空管，流体统一由路线 Mesh 绘制。
-    const normalized = key.replace(/^pipe\/[^/]+\//, 'pipe/empty/');
+    const normalized = this.normalizeStaticKey(key);
     let frame = this.frames.get(normalized);
     if (!frame) { frame = this.loadStatic(normalized); this.frames.set(normalized, frame); }
     return frame;
@@ -87,7 +96,9 @@ export class LogisticsMaterialTextureCache {
     const parent = await image;
     if (this.destroyed) throw new Error('Logistics texture cache destroyed');
     const texture = new Texture({ source: parent.source, frame: new Rectangle(...frame.rect) });
-    this.subtextures.add(texture); return texture;
+    this.subtextures.add(texture);
+    this.readyFrames.set(key, texture);
+    return texture;
   }
 
   public acquireDynamic(): LogisticsDynamicSession {
@@ -142,6 +153,7 @@ export class LogisticsMaterialTextureCache {
     this.destroyed = true; this.controller.abort();
     for (const texture of this.subtextures) texture.destroy();
     for (const image of this.images.splice(0)) { image.texture.destroy(true); image.bitmap?.close(); }
+    this.readyFrames.clear();
     this.subtextures.clear(); this.frames.clear(); this.staticPages.clear(); this.dynamic = null; this.dynamicTextures = 0;
   }
 }

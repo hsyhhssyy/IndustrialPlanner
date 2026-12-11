@@ -19,6 +19,7 @@ export const WULING_FENCE_DEFINITIONS: EntityDefinition[] = [
     blueprint: { x: -1, y: -1, width: width + 2, height: 3 },
   },
   uiGroup: "hidden",
+  facilityUsage: { deviceCount: 0, pressure: 0 },
   displayOrder: 100,
   tags: ["AvatarHidden"],
   placementWhitelist: [{ baseId: "wuling_agricultural_land" }],

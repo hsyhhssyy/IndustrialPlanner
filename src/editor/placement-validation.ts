@@ -26,6 +26,7 @@ import {
 import type { GridEdge, GridRect } from "@/domain/shared/grid";
 import { getRotatedGridFootprint } from "@/shared/geometry/grid";
 import { resolveBaseAreas } from "@/shared/geometry/base-areas";
+import { allowsFreeProtocolCorePlacement, resolveProtocolCoreDefinitionIdForBase } from "@/shared/protocol-core";
 import { intersectsSceneBounds, isRectInSceneBounds, resolveSceneBoundarySegments } from "@/shared/geometry/scene-space";
 // AI-REMOVED 2026-10-12:
 // Reason: 地图和区域标签规则退役。
@@ -154,6 +155,28 @@ export function resolveOutsideBasePlacementEntityIds(options: {
   );
 }
 
+export function isPlacementDraftCommittable(options: {
+  document: WorldDocument;
+  workspace: EditorServices;
+  draft: WorldEntity;
+  outsideBase: boolean;
+}): boolean {
+  const { document, workspace, draft, outsideBase } = options;
+  return !outsideBase
+    && !(resolveProtocolCoreDefinitionIdForBase(document.baseId) === null
+      && !allowsFreeProtocolCorePlacement(document.baseId, workspace.registry.baseDefinitions)
+      && workspace.registry.queries.isProtocolCore(draft.definitionId));
+}
+
+export function shouldReplaceProtocolCore(
+  draft: WorldEntity,
+  document: WorldDocument,
+  workspace: EditorServices,
+): boolean {
+  return workspace.registry.queries.isProtocolCore(draft.definitionId)
+    && !allowsFreeProtocolCorePlacement(document.baseId, workspace.registry.baseDefinitions);
+}
+
 export function resolvePlacementValidations(options: {
   document: WorldDocument;
   state?: EditorStateReadWrite;
@@ -167,10 +190,11 @@ export function resolvePlacementValidations(options: {
       definition,
     ]),
   );
+  const drafts = options.drafts ?? options.state?.drafts ?? [];
   const entries = resolveValidationEntries({
     document: options.document,
     state: options.state,
-    drafts: options.drafts ?? options.state?.drafts ?? [],
+    drafts,
     ignoredEntityIds: options.ignoredEntityIds,
     definitionMap,
     registry: options.workspace.registry,
@@ -256,7 +280,12 @@ export function resolvePlacementValidations(options: {
   applyScenePlacementReasons({ ...options, entries, reasonsByEntityId: mutableReasonsByEntityId });
 
   if (options.state !== undefined) {
-    applyCachedOverlapReasons({ ...options, state: options.state, entries, reasonsByEntityId: mutableReasonsByEntityId });
+    const coreReplacingPreviewIds = resolveCoreReplacingPreviewIds({
+      ...options, state: options.state, drafts, reasonsByEntityId: mutableReasonsByEntityId,
+    });
+    applyCachedOverlapReasons({
+      ...options, state: options.state, entries, coreReplacingPreviewIds, reasonsByEntityId: mutableReasonsByEntityId,
+    });
   } else {
     applyOverlapReasons({ entries, registry: options.workspace.registry, reasonsByEntityId: mutableReasonsByEntityId });
     const ranges = resolvePlacementRanges(entries);
@@ -293,6 +322,35 @@ export function resolvePlacementValidations(options: {
       ];
     }),
   );
+}
+
+function resolveCoreReplacingPreviewIds(options: {
+  document: WorldDocument;
+  workspace: EditorServices;
+  state: EditorStateReadWrite;
+  drafts: readonly WorldEntity[];
+  reasonsByEntityId: ReadonlyMap<string, readonly EntityPlacementValidationReason[]>;
+}): ReadonlySet<string> | undefined {
+  const { document, workspace, state, drafts, reasonsByEntityId } = options;
+  if (state.internalTransientState.placementHistoryAction?.type !== "blueprint.place") {
+    return undefined;
+  }
+
+  const previewIds = state.collections[EntityCollectionType.preview];
+  const hasCommittableCore = drafts.some((draft) =>
+    shouldReplaceProtocolCore(draft, document, workspace)
+    && previewIds.includes(draft.id)
+    && isPlacementDraftCommittable({
+      document,
+      workspace,
+      draft,
+      outsideBase: reasonsByEntityId.get(draft.id)?.some((reason) => reason.code === "outside-base") ?? false,
+    }));
+  if (!hasCommittableCore) {
+    return undefined;
+  }
+
+  return new Set(previewIds);
 }
 
 function resolveValidationEntries(options: {
@@ -1393,6 +1451,7 @@ const placementOverlapCaches = new WeakMap<EditorStateReadWrite, PlacementOverla
 function applyCachedOverlapReasons(options: {
   document: WorldDocument; state: EditorStateReadWrite; workspace: EditorServices;
   entries: readonly PlacementValidationEntry[];
+  coreReplacingPreviewIds?: ReadonlySet<string>;
   reasonsByEntityId: Map<string, EntityPlacementValidationReason[]>;
   ignoredEntityIds?: ReadonlySet<string>;
 }): void {
@@ -1446,7 +1505,14 @@ function applyCachedOverlapReasons(options: {
     for (let j = 0; j < i; j++) {
       if (areGridRectsIntersecting(drafts[j]!.gridRect, draft.gridRect)) candidates.push(drafts[j]!);
     }
+    const replacesCore = options.coreReplacingPreviewIds?.has(draft.entity.id) === true
+      && isDraftEntity(draft.entity);
     for (const other of candidates) {
+      // 只忽略此次蓝图与待移除文档核心之间的重叠。
+      if (replacesCore && document.entities[other.entity.id] === other.entity
+        && registry.queries.isProtocolCore(other.entity.definitionId)) {
+        continue;
+      }
       applyOverlapReasons({ entries: [other, draft], registry, reasonsByEntityId: options.reasonsByEntityId });
     }
   }

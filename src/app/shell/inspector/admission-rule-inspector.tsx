@@ -18,7 +18,15 @@ import LucideTrash2 from "~icons/lucide/trash-2";
 
 import type { AppHost } from "@/app/host/app-host";
 import type { WorldEntity } from "@/domain/document/world-document";
-import { ADMISSION_RATE_WINDOWS_PER_MINUTE } from "@/domain/registry";
+// AI-REMOVED 2026-12-10:
+// Reason: 步进由设备准入窗口策略计算。
+// Trigger: 作弊口支持每分钟步进 1。
+// Evidence: 固定常量只能表达普通准入口的步进 6。
+// Replacement: resolveAdmissionRateWindow。
+// Risk: Low
+// Human Review: Required
+// Original code:
+// import { ADMISSION_RATE_WINDOWS_PER_MINUTE } from "@/domain/registry";
 import type {
   EntityAcceptRuleDefinition,
   EntityAdmissionRuleDefinition,
@@ -33,14 +41,22 @@ import { useInspectorRenderMode } from "@/app/shell/inspector/selection-inspecto
 import styles from "@/app/shell/app-shell.module.scss";
 import { cm } from "@/app/shell/shared/css-module-class";
 import { createItemIconAssetUrl } from "@/shared/browser/public-asset-url";
-import { readAdmissionRule } from "@/shared/registry/admission-rule";
+import { readAdmissionRule, resolveAdmissionRateWindow } from "@/shared/registry/admission-rule";
 import { matchesItemAcceptRule } from "./item-domain";
 
 type PortGroupDefinition = EntityDefinition["portGroups"][number];
 type PortDefinition = PortGroupDefinition["ports"][number];
 
-const LOG_ADMISSION_RATE_MAX_PER_MINUTE = 30;
-const PIPE_ADMISSION_RATE_MAX_PER_MINUTE = 120;
+// AI-REMOVED 2026-12-10:
+// Reason: 面板与仿真必须共享准入口速率边界。
+// Trigger: 作弊口需要标准化导入的超界速率。
+// Evidence: 原常量只在面板私用。
+// Replacement: resolveAdmissionRateWindow。
+// Risk: Low
+// Human Review: Required
+// Original code:
+// const LOG_ADMISSION_RATE_MAX_PER_MINUTE = 30;
+// const PIPE_ADMISSION_RATE_MAX_PER_MINUTE = 120;
 
 interface AdmissionPortRow {
   readonly portGroup: PortGroupDefinition;
@@ -53,6 +69,8 @@ interface AdmissionPortRow {
   readonly limit: number | null;
   readonly perMinuteLimit: number | null;
   readonly maximumPerMinuteLimit: number;
+  readonly rateStep: number;
+  readonly rateWindowSeconds: 10 | 60;
   readonly runtimeCount: number;
   readonly runtimeRateWindowCount: number;
   readonly runtimeOneMinuteCount: number;
@@ -112,6 +130,7 @@ export function AdmissionRuleInspector({
   const limitEnabled = row.limit !== null;
   const rateEnabled = row.perMinuteLimit !== null;
   const canReset = runtimeStatus !== null && row.selectedItemId !== null;
+  const resetRateWindowLabel = row.rateWindowSeconds === 60 ? "重置本分钟" : "重置本 10 秒";
 
   const patchEntityConfig = (patch: Record<string, unknown>) => {
     appHost.workspace.editor?.actions.patchEntityConfig(entity.id, patch);
@@ -197,7 +216,7 @@ export function AdmissionRuleInspector({
       [row.admissionRulePath]: {
         itemId: row.selectedItemId,
         limit: row.limit,
-        perMinuteLimit: enabled ? ADMISSION_RATE_WINDOWS_PER_MINUTE : null,
+        perMinuteLimit: enabled ? row.rateStep : null,
       } satisfies EntityAdmissionRuleDefinition,
     });
   };
@@ -210,8 +229,8 @@ export function AdmissionRuleInspector({
     const nextRate = Math.min(
       row.maximumPerMinuteLimit,
       Math.max(
-        ADMISSION_RATE_WINDOWS_PER_MINUTE,
-        row.perMinuteLimit + delta * ADMISSION_RATE_WINDOWS_PER_MINUTE,
+        row.rateStep,
+        row.perMinuteLimit + delta * row.rateStep,
       ),
     );
     if (nextRate === row.perMinuteLimit) {
@@ -407,7 +426,7 @@ export function AdmissionRuleInspector({
                 disabled={
                   row.selectedItemId === null
                   || !rateEnabled
-                  || (row.perMinuteLimit ?? 0) <= ADMISSION_RATE_WINDOWS_PER_MINUTE
+                  || (row.perMinuteLimit ?? 0) <= row.rateStep
                 }
                 onClick={() => {
                   stepRate(-1);
@@ -445,12 +464,12 @@ export function AdmissionRuleInspector({
 
           <div className={cm(styles, "admission-rule-actions")}>
             <button
-              aria-label="重置本 10 秒"
+              aria-label={resetRateWindowLabel}
               className={cm(styles, "admission-rule-action-button")}
               data-admission-action="reset-rate-window-count"
               disabled={!canReset}
               onClick={resetRateWindowCounter}
-              title="重置本 10 秒"
+              title={resetRateWindowLabel}
               type="button"
             >
               <LucideRotateCcw aria-hidden="true" />
@@ -483,9 +502,9 @@ function resolveAdmissionPortRow(
 
   const acceptRulePath = `portGroups[${groupIndex}].ports[${portIndex}].acceptRule`;
   const admissionRulePath = `portGroups[${groupIndex}].ports[${portIndex}].admissionRule`;
-  const admissionRule = readAdmissionRule(entity.config[admissionRulePath])
-    ?? port.admissionRule
-    ?? null;
+  const rateWindow = resolveAdmissionRateWindow(definition, registryQueries);
+  const admissionRule = readAdmissionRule(entity.config[admissionRulePath], rateWindow)
+    ?? readAdmissionRule(port.admissionRule, rateWindow);
   const selectedItemId = admissionRule?.itemId
     ?? readAcceptRuleItemId(entity.config[acceptRulePath])
     ?? readAcceptRuleItemId(port.acceptRule)
@@ -503,11 +522,10 @@ function resolveAdmissionPortRow(
     limit: admissionRule?.limit ?? null,
     perMinuteLimit: admissionRule?.perMinuteLimit ?? null,
     // 管道物流设备不包括管道节；这里只对角色为准入口的管道物流设备应用管道上限。
-    maximumPerMinuteLimit:
-      registryQueries.resolveLogisticsRole(definition.id) === "admission"
-      && registryQueries.isPipeLogistics(definition.id)
-      ? PIPE_ADMISSION_RATE_MAX_PER_MINUTE
-      : LOG_ADMISSION_RATE_MAX_PER_MINUTE,
+    // AI-CORRECTION 2026-12-10: 管道准入口判定和速率边界由共享策略计算。
+    maximumPerMinuteLimit: rateWindow.maximumPerMinute,
+    rateStep: rateWindow.windowsPerMinute,
+    rateWindowSeconds: rateWindow.seconds,
     runtimeCount: runtimeCounter?.count ?? 0,
     runtimeRateWindowCount: runtimeCounter?.rateWindowCount ?? 0,
     runtimeOneMinuteCount: runtimeCounter?.oneMinuteCount ?? 0,

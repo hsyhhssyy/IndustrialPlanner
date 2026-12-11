@@ -9,7 +9,15 @@ import type {
   SimulationPerformanceDiagnosticsReadModel,
 } from "@/domain/simulation/types/simulation-types";
 import { PERIODIC_RANGE_TIME_UNITS_PER_SECOND } from "@/shared/periodic-range-conversion";
-import { ADMISSION_RATE_WINDOWS_PER_MINUTE } from "@/domain/registry";
+// AI-REMOVED 2026-12-10:
+// Reason: 滚动分钟计数直接读取实际物品通过时刻。
+// Trigger: 准入口支持 10 秒和 60 秒两种配额窗口。
+// Evidence: 原计数公式假定六个 10 秒窗口。
+// Replacement: 下方 admissionCounters 的 moveTicks 投影。
+// Risk: Low
+// Human Review: Required
+// Original code:
+// import { ADMISSION_RATE_WINDOWS_PER_MINUTE } from "@/domain/registry";
 import {
   convertSimulationTicksToSeconds,
   type CompiledSimulationTopology,
@@ -31,6 +39,7 @@ export interface SimulationQueryContext {
   readonly registryQueries: RegistryQuery;
   getTopology(): CompiledSimulationTopology | null;
   getOperatingStatusTopology(): CompiledSimulationTopology | null;
+  getOperatingExecutionIds?(): ReadonlyMap<string, string> | undefined;
   getPresentation(): SimulationPresentationProjection | null;
   getTotalPowerDemand(topology: CompiledSimulationTopology, presentation: SimulationPresentationProjection): number | null;
   getWarehouseStats(): WarehouseStats | null;
@@ -55,6 +64,7 @@ export function createSimulationQueries(context: SimulationQueryContext): Simula
   const cachedRuntimeSlotLayouts = new Map<string, readonly RuntimeSlotLayoutEntry[]>();
   const cachedRuntimeDeviceIds = new Map<string, string | null>();
   let cachedOperatingTopology: CompiledSimulationTopology | null = null;
+  let cachedOperatingExecutionIds: ReadonlyMap<string, string> | undefined;
   let cachedOperatingPresentation: SimulationPresentationProjection | null = null;
   let cachedOperatingTickNumber: number | null = null;
   let cachedOperatingRunningState: SimulationStateReadWrite["runningState"] | null = null;
@@ -134,14 +144,17 @@ export function createSimulationQueries(context: SimulationQueryContext): Simula
         return runningState === "stop" ? "closed" : null;
       }
 
+      const operatingExecutionIds = context.getOperatingExecutionIds?.();
       const topologyChanged = cachedOperatingTopology !== operatingStatusTopology;
       if (topologyChanged
+        || cachedOperatingExecutionIds !== operatingExecutionIds
         || cachedOperatingPresentation !== presentation
         || cachedOperatingTickNumber !== tickNumber
         || cachedOperatingRunningState !== runningState
         || cachedOperatingPowerOutage !== presentation.isPowerOutage) {
         cachedOperatingStatuses.clear();
         cachedOperatingTopology = operatingStatusTopology;
+        cachedOperatingExecutionIds = operatingExecutionIds;
         cachedOperatingPresentation = presentation;
         cachedOperatingTickNumber = tickNumber;
         cachedOperatingRunningState = runningState;
@@ -153,7 +166,9 @@ export function createSimulationQueries(context: SimulationQueryContext): Simula
         }
       }
 
-      const compiledDeviceId = resolveCompiledDeviceId(operatingStatusTopology, deviceId);
+      const compiledDeviceId = operatingExecutionIds === undefined
+        ? resolveCompiledDeviceId(operatingStatusTopology, deviceId)
+        : operatingExecutionIds.get(deviceId) ?? operatingExecutionIds.get(`device:${deviceId}`) ?? null;
       if (compiledDeviceId === null) return null;
       const statusSourceDeviceId = cachedDarkPipeStatusSourceByDeviceId.get(compiledDeviceId)
         ?? compiledDeviceId;
@@ -495,22 +510,36 @@ function resolveDeviceRuntimeStatus(options: {
     //     },
     admissionCounters: Object.fromEntries(
       Object.entries(deviceSnapshot.admissionCounters ?? {}).map(([portRef, counter]) => {
-        const windowTicks = options.topology!.standardTickRate * 10;
-        // AI-CORRECTION 2026-08-04: 窗口对齐起点复用 resolveCounterWindowStartTick 逻辑（tick 1 相位）。
-        const currentWindowStartTick = options.topology!.standardTickRate > 0
-          ? 1 + Math.floor(Math.max(0, currentTickNumber - 1) / windowTicks) * windowTicks
-          : 1;
+        // AI-REMOVED 2026-12-10:
+        // Reason: 滚动 60 秒计数与固定配额窗口独立。
+        // Trigger: 作弊准入口按对齐的 60 秒窗口执行。
+        // Evidence: moveTicks 已含窗口边界内外每件实际通过的时间。
+        // Replacement: 直接从最近一次物品通过时刻向前数到滚动窗口下界。
+        // Risk: Low
+        // Human Review: Required
+        // Original code:
+        // const windowTicks = options.topology!.standardTickRate * 10;
+        // // AI-CORRECTION 2026-08-04: 窗口对齐起点复用 resolveCounterWindowStartTick 逻辑（tick 1 相位）。
+        // const currentWindowStartTick = options.topology!.standardTickRate > 0
+        // ? 1 + Math.floor(Math.max(0, currentTickNumber - 1) / windowTicks) * windowTicks
+        // : 1;
+        // const cutoff = currentTickNumber - options.topology!.standardTickRate * 60;
+        // // pastWindowCounts 存 6 个已完成窗口：[0]=最旧（可能部分超出 60s）, [1..5]=完整窗口。
+        // // oneMinuteCount = 精算最旧窗口在 cutoff 内的部分 + 累加 [1..5] + 当前窗口。
+        // const oldestWindowStart = currentWindowStartTick - ADMISSION_RATE_WINDOWS_PER_MINUTE * windowTicks;
+        // const earliestFullWindowStart = currentWindowStartTick - (ADMISSION_RATE_WINDOWS_PER_MINUTE - 1) * windowTicks;
+        // const oldestPartial = (counter.moveTicks ?? []).reduce(
+        // (sum, t) => t >= oldestWindowStart && t < earliestFullWindowStart && t > cutoff ? sum + 1 : sum,
+        // 0,
+        // );
+        // const fullWindowsSum = counter.pastWindowCounts.slice(1).reduce((sum, c) => sum + c, 0);
+        // const oneMinuteCount = oldestPartial + fullWindowsSum + counter.rateWindowCount;
         const cutoff = currentTickNumber - options.topology!.standardTickRate * 60;
-        // pastWindowCounts 存 6 个已完成窗口：[0]=最旧（可能部分超出 60s）, [1..5]=完整窗口。
-        // oneMinuteCount = 精算最旧窗口在 cutoff 内的部分 + 累加 [1..5] + 当前窗口。
-        const oldestWindowStart = currentWindowStartTick - ADMISSION_RATE_WINDOWS_PER_MINUTE * windowTicks;
-        const earliestFullWindowStart = currentWindowStartTick - (ADMISSION_RATE_WINDOWS_PER_MINUTE - 1) * windowTicks;
-        const oldestPartial = (counter.moveTicks ?? []).reduce(
-          (sum, t) => t >= oldestWindowStart && t < earliestFullWindowStart && t > cutoff ? sum + 1 : sum,
-          0,
-        );
-        const fullWindowsSum = counter.pastWindowCounts.slice(1).reduce((sum, c) => sum + c, 0);
-        const oneMinuteCount = oldestPartial + fullWindowsSum + counter.rateWindowCount;
+        const moves = counter.moveTicks ?? [];
+        let oneMinuteCount = 0;
+        for (let index = moves.length - 1; index >= 0 && moves[index]! > cutoff; index -= 1) {
+          oneMinuteCount += 1;
+        }
         return [
           portRef,
           {

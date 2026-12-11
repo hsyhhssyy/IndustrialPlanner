@@ -49,6 +49,11 @@ export const LOGISTICS_DEFINITION_ID_BY_KIND_AND_ROLE = {
   Record<LogisticsKind, Readonly<Record<LogisticsRole, string>>>
 >;
 
+export const CHEAT_ADMISSION_DEFINITION_ID_BY_KIND = {
+  [LOGISTICS_KIND.belt]: "cheat_belt_admission",
+  [LOGISTICS_KIND.pipe]: "cheat_pipe_admission",
+} as const satisfies Readonly<Record<LogisticsKind, string>>;
+
 const LOGISTICS_ROLES: readonly LogisticsRole[] = [
   "splitter",
   "converger",
@@ -70,21 +75,24 @@ const SEGMENT_DEFINITION_IDS_BY_KIND: Readonly<
 const LOGISTICS_DEFINITION_IDS_BY_KIND: Readonly<
   Record<LogisticsKind, ReadonlySet<string>>
 > = {
-  [LOGISTICS_KIND.belt]: new Set(
-    Object.values(LOGISTICS_DEFINITION_ID_BY_KIND_AND_ROLE[LOGISTICS_KIND.belt]),
-  ),
-  [LOGISTICS_KIND.pipe]: new Set(
-    Object.values(LOGISTICS_DEFINITION_ID_BY_KIND_AND_ROLE[LOGISTICS_KIND.pipe]),
-  ),
+  [LOGISTICS_KIND.belt]: new Set([
+    ...Object.values(LOGISTICS_DEFINITION_ID_BY_KIND_AND_ROLE[LOGISTICS_KIND.belt]),
+    CHEAT_ADMISSION_DEFINITION_ID_BY_KIND[LOGISTICS_KIND.belt],
+  ]),
+  [LOGISTICS_KIND.pipe]: new Set([
+    ...Object.values(LOGISTICS_DEFINITION_ID_BY_KIND_AND_ROLE[LOGISTICS_KIND.pipe]),
+    CHEAT_ADMISSION_DEFINITION_ID_BY_KIND[LOGISTICS_KIND.pipe],
+  ]),
 };
 
 const LOGISTICS_ROLE_BY_DEFINITION_ID = new Map<string, LogisticsRole>(
-  LOGISTICS_KINDS.flatMap((kind) =>
-    LOGISTICS_ROLES.map((role) => [
+  LOGISTICS_KINDS.flatMap((kind) => [
+    ...LOGISTICS_ROLES.map((role) => [
       LOGISTICS_DEFINITION_ID_BY_KIND_AND_ROLE[kind][role],
       role,
     ] as const),
-  ),
+    [CHEAT_ADMISSION_DEFINITION_ID_BY_KIND[kind], "admission"] as const,
+  ]),
 );
 
 /** registry 内部使用：判定 definition ID 是否为指定族的物流节。 */

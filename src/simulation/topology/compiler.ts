@@ -1,3 +1,4 @@
+import { CHEAT_SOURCE_RATE_CONFIG_KEY, CHEAT_SOURCE_STORAGE_GROUP_ID, getCheatSourceBatchLimit, resolveCheatSourceBatchSize } from "@/shared/cheat-source";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import { resolveBaseDefinitionById } from "@/domain/registry/types/base-definition";
 import type {
@@ -18,6 +19,7 @@ import {
   isItemAvailableByActivity,
   isRecipeAvailableByActivity,
 } from "@/shared/registry/activity-availability";
+import { readAdmissionRule, resolveAdmissionRateWindow } from "@/shared/registry/admission-rule";
 import {
   isCustomPortPriorityGroupsEnabled,
   normalizePortPriorityGroup,
@@ -931,6 +933,26 @@ function compileEntityDevice(options: {
     nodeBindingsByStorageGroupId,
     activeItemIds: options.activeItemIds,
   });
+  const sourceLimit = getCheatSourceBatchLimit(definition.id);
+  let cheatSource: CompiledSimulationDevice["cheatSource"];
+  if (sourceLimit !== undefined) {
+    const groupIndex = definition.storageSlotGroups.findIndex(group => group.id === CHEAT_SOURCE_STORAGE_GROUP_ID);
+    const sourceSlotIndex = slots.findIndex(slot => slot.sourceStorageSlotGroupId === CHEAT_SOURCE_STORAGE_GROUP_ID);
+    const sourceSlot = slots[sourceSlotIndex];
+    if (sourceSlot !== undefined) {
+      const itemTypePath = `storageSlotGroups[${groupIndex}].slots[0].initialItemType`;
+      const configuredItem = options.entity.config[itemTypePath] === null ? null : sourceSlot.initialItemType;
+      const itemDomain = configuredItem === null ? 0 : options.registryQueries.resolveItemDomain(configuredItem) ?? 0;
+      cheatSource = {
+        slotId: sourceSlot.id,
+        itemId: (itemDomain & sourceSlot.domain) !== 0 ? configuredItem : null,
+        itemsPerMinute: resolveCheatSourceBatchSize(options.entity.config[CHEAT_SOURCE_RATE_CONFIG_KEY], sourceLimit),
+      };
+      // 旧蓝图的满槽占位和无限标志仅用来选物品，真实库存从首批开始。
+      slots[sourceSlotIndex] = { ...sourceSlot, capacity: sourceLimit, lock: null,
+        initialItemType: null, initialCount: 0, ignoreStock: false };
+    }
+  }
   compileSyntheticNodesForUnboundPorts({
     deviceId,
     definition,
@@ -952,6 +974,7 @@ function compileEntityDevice(options: {
     deviceId,
     entity: options.entity,
     definition,
+    admissionRateWindow: resolveAdmissionRateWindow(options.definition, options.registryQueries),
     nodeBindingsByStorageGroupId,
     registryQueries: options.registryQueries,
     activeItemIds: options.activeItemIds,
@@ -1035,6 +1058,7 @@ function compileEntityDevice(options: {
       // simulationMode: options.simulationMode,
     }),
     blockageAutoClearance: compileBlockageAutoClearance(definition, options.entity.config),
+    ...(cheatSource === undefined ? {} : { cheatSource }),
     waterPurifierNode: compileWaterPurifierNode(definition.id, options.entity.config),
   };
 
@@ -1516,6 +1540,7 @@ function compilePorts(options: {
   readonly deviceId: string;
   readonly entity: WorldEntity;
   readonly definition: EntityDefinition;
+  readonly admissionRateWindow: ReturnType<typeof resolveAdmissionRateWindow>;
   readonly nodeBindingsByStorageGroupId: ReadonlyMap<string, StorageGroupNodeBinding>;
   readonly registryQueries: RegistryContract["queries"];
   readonly activeItemIds: ReadonlySet<string>;
@@ -1584,7 +1609,9 @@ function compilePorts(options: {
             nodeBindingsByStorageGroupId: options.nodeBindingsByStorageGroupId,
           }),
           acceptRule,
-          admissionRule: direction === "input" ? readPortAdmissionRule(port) : null,
+          admissionRule: direction === "input"
+            ? readPortAdmissionRule(port, options.admissionRateWindow)
+            : null,
           priorityGroup: normalizePortPriorityGroup(port.priorityGroup),
           roundRobinSeed: port.roundRobinSeed,
           order,
@@ -1795,7 +1822,8 @@ function resolveDocumentLinkEndpointSlotIds(options: {
     }
     return node.slotIds.filter((slotId) => {
       const slot = options.slots[slotId];
-      return slot?.sourceSlotId === options.endpoint.slotId;
+      // 产物源始终使用自身的实物输出槽。
+      return slotId !== device.cheatSource?.slotId && slot?.sourceSlotId === options.endpoint.slotId;
     });
   });
 
@@ -2073,23 +2101,47 @@ function readPortAcceptRule(port: PortDefinition): SimulationAcceptRule {
   };
 }
 
-function readPortAdmissionRule(port: PortDefinition): SimulationAdmissionRule | null {
-  const rule = port.admissionRule;
-  if (rule === undefined || rule === null) {
-    return null;
-  }
-
-  const itemId = typeof rule.itemId === "string" && rule.itemId.length > 0
-    ? rule.itemId
-    : null;
-  const limit = typeof rule.limit === "number" && Number.isFinite(rule.limit)
-    ? Math.max(0, Math.floor(rule.limit))
-    : null;
-  const perMinuteLimit = typeof rule.perMinuteLimit === "number" && Number.isFinite(rule.perMinuteLimit)
-    ? Math.max(0, Math.floor(rule.perMinuteLimit))
-    : null;
-
-  return { itemId, limit, perMinuteLimit };
+function readPortAdmissionRule(
+  port: PortDefinition,
+  rateWindow: ReturnType<typeof resolveAdmissionRateWindow>,
+): SimulationAdmissionRule | null {
+  // AI-REMOVED 2026-12-10:
+  // Reason: 面板、嵌入、仿真必须使用相同的准入配置解析。
+  // Trigger: 作弊口需要标准化导入的超界速率。
+  // Evidence: 原实现独立解释 itemId、limit、perMinuteLimit。
+  // Replacement: readAdmissionRule。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // const rule = port.admissionRule;
+  // if (rule === undefined || rule === null) {
+  // return null;
+  // }
+  //
+  // const itemId = typeof rule.itemId === "string" && rule.itemId.length > 0
+  // ? rule.itemId
+  // : null;
+  // const limit = typeof rule.limit === "number" && Number.isFinite(rule.limit)
+  // ? Math.max(0, Math.floor(rule.limit))
+  // : null;
+  // const perMinuteLimit = typeof rule.perMinuteLimit === "number" && Number.isFinite(rule.perMinuteLimit)
+  // ? Math.max(0, Math.floor(rule.perMinuteLimit))
+  // : null;
+  //
+  // return {
+  // itemId,
+  // limit,
+  // perMinuteLimit,
+  // ...(rateWindowSeconds === 60 ? { rateWindowSeconds } : {}),
+  // };
+  const rule = readAdmissionRule(port.admissionRule, rateWindow);
+  if (rule === null) return null;
+  return {
+    itemId: rule.itemId,
+    limit: rule.limit,
+    perMinuteLimit: rule.perMinuteLimit ?? null,
+    ...(rateWindow.seconds === 60 ? { rateWindowSeconds: rateWindow.seconds } : {}),
+  };
 }
 
 function intersectAcceptRules(

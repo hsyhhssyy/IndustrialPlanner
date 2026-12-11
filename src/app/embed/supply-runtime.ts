@@ -178,8 +178,8 @@ export function prepareEmbedSupply(
     return enqueue(async () => {
       const previous = selections.get(key);
       if (previous === selection) return;
-      if (layout !== undefined && await simulationIsRunning(simulation)) {
-        const oldItemId = resolveFluidItem(canonical, previous);
+      const oldItemId = resolveFluidItem(canonical, previous);
+      if (layout !== undefined && itemId !== oldItemId && await simulationIsRunning(simulation)) {
         const oldDomain = resolveFluidSupplyDomain(registry, oldItemId);
         const write = async (targetDomain: typeof domain, value: string | null) => {
           for (const emitter of layout.emitters) {

@@ -14,12 +14,14 @@ export class BeltCargoEntryAnimation {
   private phaseSeconds = 0;
   private lastNowMs = 0;
   private wasRunning = false;
+  private wasEnabled = false;
   private readonly cargo = new Map<string, EntryCargo>();
 
   clear(): void {
     this.tick = null;
     this.phaseSeconds = 0;
     this.wasRunning = false;
+    this.wasEnabled = false;
     this.cargo.clear();
   }
 
@@ -31,6 +33,7 @@ export class BeltCargoEntryAnimation {
     speed: number;
     running: boolean;
     reset: boolean;
+    restoreDocument?: boolean;
     enabled: boolean;
     halfBoxCells: number;
     extensions: ReadonlyMap<string, BeltPortExtensionEntry>;
@@ -48,17 +51,21 @@ export class BeltCargoEntryAnimation {
       this.phaseSeconds = Math.min(1 / input.tickRate,
         this.phaseSeconds + Math.max(0, input.nowMs - this.lastNowMs) / 1000 * input.speed);
     }
+    const restoreDocument = input.restoreDocument === true && this.wasEnabled && !discontinuity;
+    if (restoreDocument) this.cargo.clear();
+    this.wasEnabled = input.enabled;
     this.tick = input.tick;
     this.lastNowMs = input.nowMs;
     this.wasRunning = input.running;
     if (discontinuity || input.tick === null) return [];
 
-    const time = input.tick / input.standardTickRate + this.phaseSeconds;
-    if (tickChanged && input.running) {
+    const acceptedAt = input.tick / input.standardTickRate;
+    const time = acceptedAt + this.phaseSeconds;
+    if ((tickChanged && input.running) || restoreDocument) {
       for (const transfer of input.readTransfers()) {
         const extension = input.extensions.get(transfer.sourceDeviceId);
         if (extension?.deviceEntityId !== transfer.targetDeviceId || transfer.amount <= 0) continue;
-        this.cargo.set(transfer.sourceDeviceId, { extension, itemId: transfer.itemId, acceptedAt: time });
+        this.cargo.set(transfer.sourceDeviceId, { extension, itemId: transfer.itemId, acceptedAt });
       }
     }
     const result = [];

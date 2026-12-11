@@ -20,8 +20,7 @@
       "rotation": 0,
       "config": {
         "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
-        "storageSlotGroups[1].slots[0].initialCount": 3,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "cheatSource.itemsPerMinute": 3
       },
       "tags": []
     },
@@ -46,8 +45,7 @@
       "rotation": 0,
       "config": {
         "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_hui",
-        "storageSlotGroups[1].slots[0].initialCount": 3,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "cheatSource.itemsPerMinute": 3
       },
       "tags": []
     },
@@ -72,8 +70,7 @@
       "rotation": 0,
       "config": {
         "storageSlotGroups[1].slots[0].initialItemType": "item_copper_bright_cube",
-        "storageSlotGroups[1].slots[0].initialCount": 3,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "cheatSource.itemsPerMinute": 3
       },
       "tags": []
     },
@@ -109,8 +106,7 @@
       "rotation": 0,
       "config": {
         "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
-        "storageSlotGroups[1].slots[0].initialCount": 2,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "cheatSource.itemsPerMinute": 2
       },
       "tags": []
     },
@@ -135,8 +131,7 @@
       "rotation": 0,
       "config": {
         "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_hui",
-        "storageSlotGroups[1].slots[0].initialCount": 2,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "cheatSource.itemsPerMinute": 2
       },
       "tags": []
     },
@@ -161,8 +156,7 @@
       "rotation": 0,
       "config": {
         "storageSlotGroups[1].slots[0].initialItemType": "item_copper_bright_cube",
-        "storageSlotGroups[1].slots[0].initialCount": 3,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "cheatSource.itemsPerMinute": 3
       },
       "tags": []
     },
@@ -198,8 +192,7 @@
       "rotation": 0,
       "config": {
         "storageSlotGroups[1].slots[0].initialItemType": "item_copper_bright_cube",
-        "storageSlotGroups[1].slots[0].initialCount": 4,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "cheatSource.itemsPerMinute": 4
       },
       "tags": []
     },

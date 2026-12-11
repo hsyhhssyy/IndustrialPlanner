@@ -1163,6 +1163,17 @@ export class GenericDeviceSprite extends BaseRenderSprite {
     this.body.visible = false
     this.deviceLabelRoot.visible = false
 
+    const readyBody = this.renderHost.textureManager.getReadyTexture?.(bodyTextureKey)
+    if (readyBody !== undefined) {
+      this.staticBodyTexture = readyBody
+      this.staticMaskTexture = this.renderHost.textureManager.getReadyTexture?.(maskTextureKey) ?? null
+      this.applyDevicePresentationTextures()
+      this.isTextureReady = true
+      this.body.visible = this.currentSuppressedAccessoryFamily === null
+      if (this.currentLayout !== null) this.applyLayout(this.currentLayout)
+      if (this.staticMaskTexture !== null) return
+    }
+
     const bodyTextureLoad = this.renderHost.textureManager.getTexture(bodyTextureKey)
     const previewMaskTextureLoad = this.renderHost.textureManager.getTexture(maskTextureKey)
 

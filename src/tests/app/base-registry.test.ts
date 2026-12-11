@@ -262,7 +262,9 @@ describe("createRegistryContract", () => {
     expect(registry.queries.isGeneralLogisticsDevice("pipe_connector")).toBe(true);
 
     expect(registry.queries.isGeneralLogisticsDevice("log_admission")).toBe(true);
+    expect(registry.queries.isGeneralLogisticsDevice("cheat_belt_admission")).toBe(true);
     expect(registry.queries.isGeneralLogisticsDevice("pipe_admission")).toBe(true);
+    expect(registry.queries.isGeneralLogisticsDevice("cheat_pipe_admission")).toBe(true);
     expect(registry.queries.isGeneralLogisticsDevice("ore_miner")).toBe(false);
 
     expect(registry.queries.resolveDedicatedLogisticsKind("belt_straight_1x1")).toBe("belt");
@@ -282,6 +284,7 @@ describe("createRegistryContract", () => {
       "log_converger",
       "log_connector",
       "log_admission",
+      "cheat_belt_admission",
     ];
     const pipeSegments = [
       "pipe_straight_1x1",
@@ -293,6 +296,7 @@ describe("createRegistryContract", () => {
       "pipe_converger",
       "pipe_connector",
       "pipe_admission",
+      "cheat_pipe_admission",
     ];
     const definitionIds = registry.entityDefinitions.map((definition) => definition.id);
     const classifiedIds = (
@@ -336,10 +340,12 @@ describe("createRegistryContract", () => {
       log_converger: "converger",
       log_connector: "connector",
       log_admission: "admission",
+      cheat_belt_admission: "admission",
       pipe_splitter: "splitter",
       pipe_converger: "converger",
       pipe_connector: "connector",
       pipe_admission: "admission",
+      cheat_pipe_admission: "admission",
     } as const;
     for (const [definitionId, role] of Object.entries(roles)) {
       expect(registry.queries.resolveLogisticsRole(definitionId)).toBe(role);
@@ -367,12 +373,16 @@ describe("createRegistryContract", () => {
     expect(
       registry.entityDefinitions
         .filter((definition) => registry.queries.isBeltLogistics(definition.id))
-        .every((definition) => definition.uiGroup === "beltLogistics"),
+        .every((definition) => definition.uiGroup === (
+          definition.id === "cheat_belt_admission" ? "cheat" : "beltLogistics"
+        )),
     ).toBe(true);
     expect(
       registry.entityDefinitions
         .filter((definition) => registry.queries.isPipeLogistics(definition.id))
-        .every((definition) => definition.uiGroup === "pipeLogistics"),
+        .every((definition) => definition.uiGroup === (
+          definition.id === "cheat_pipe_admission" ? "cheat" : "pipeLogistics"
+        )),
     ).toBe(true);
     expect(
       registry.entityDefinitions.some((definition) =>
@@ -398,7 +408,9 @@ describe("createRegistryContract", () => {
       "pipe_converger",
       "pipe_connector",
       "log_admission",
+      "cheat_belt_admission",
       "pipe_admission",
+      "cheat_pipe_admission",
     ].sort();
     const mountedDeviceIds = registry.entityDefinitions
       .filter((definition) => definition.inspectors.some(

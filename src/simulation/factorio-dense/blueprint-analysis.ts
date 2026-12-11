@@ -105,8 +105,10 @@ export class BlueprintAnalysisCollector {
         recipeIds: [...row.recipeIds], windowSampleCounts: [...row.windowSampleCounts] })),
       slots: topology.ordering.slotOrder.flatMap(id => {
         const slot = topology.slots[id]!, node = topology.nodes[slot.nodeId]!, entityId = entity(node.deviceId);
+        const source = topology.devices[node.deviceId]?.cheatSource;
         return entityId ? [{ entityId, nodeId: storageNode(node.id), groupId: slot.sourceStorageSlotGroupId, slotId: slot.sourceSlotId,
-          itemId: slot.initialItemType, count: slot.initialCount, infinite: slot.ignoreStock }] : [];
+          itemId: source?.slotId === id ? source.itemId : slot.initialItemType,
+          count: slot.initialCount, infinite: slot.ignoreStock }] : [];
       }),
       transfers: [...this.transfers.values()].map(row => ({ ...row, windowAmounts: [...row.windowAmounts] })),
     };

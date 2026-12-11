@@ -1,5 +1,14 @@
+import { CHEAT_SOURCE_STORAGE_GROUP_ID, getCheatSourceBatchLimit } from "@/shared/cheat-source";
 import type { WorldDocument, WorldEntity } from "@/domain/document/world-document";
-import { ADMISSION_RATE_WINDOWS_PER_MINUTE } from "@/domain/registry";
+// AI-REMOVED 2026-12-10:
+// Reason: 准入口最小可通行速率由设备窗口策略决定。
+// Trigger: 作弊口每分钟速率 1 即可通行。
+// Evidence: 固定常量仅适用于普通准入口。
+// Replacement: resolveAdmissionRateWindow。
+// Risk: Low
+// Human Review: Required
+// Original code:
+// import { ADMISSION_RATE_WINDOWS_PER_MINUTE } from "@/domain/registry";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import { resolveBaseBuiltinEntities } from "@/domain/registry/types/base-definition";
 import type { EntityAcceptRuleDefinition, EntityDefinition, PortGroupDefinition, StorageSlotDefinition } from "@/domain/registry/types/entity-definition";
@@ -16,7 +25,7 @@ import { resolveEntityGridGeometry } from "@/shared/geometry/entity-grid-geometr
 import { resolveRotatedPortGeometry } from "@/shared/geometry/port";
 import { findDirectPortConnections } from "@/shared/port-connections";
 import { isItemAvailableByActivity, isRecipeAvailableByActivity } from "@/shared/registry/activity-availability";
-import { readAdmissionRule } from "@/shared/registry/admission-rule";
+import { readAdmissionRule, resolveAdmissionRateWindow } from "@/shared/registry/admission-rule";
 import { isManualRecipeChannel, isRecipeAvailableInChannel } from "@/shared/registry/recipe-channel-eligibility";
 import { isAutomaticRecipeChannelMode } from "@/shared/recipe-channel-behavior";
 import { isLocalSlotLink } from "@/shared/slot-link";
@@ -327,6 +336,7 @@ function readPorts(
   entity: WorldEntity, definition: EntityDefinition, itemIds: readonly string[], registry: RegistryContract,
   allowedItemsCache: Map<string, ReadonlySet<string>>, includeSolid: boolean,
 ): SupplyPort[] {
+  const rateWindow = resolveAdmissionRateWindow(definition, registry.queries);
   return definition.portGroups.flatMap((group, groupIndex) => {
     if (!includeSolid && !group.isPipe) return [];
     const groups = definition.portStorageBindings.filter(binding => binding.portGroupId === group.id)
@@ -334,7 +344,10 @@ function readPorts(
     return group.ports.flatMap((port, portIndex) => {
       const path = `portGroups[${groupIndex}].ports[${portIndex}]`;
       const rule = entity.config[`${path}.acceptRule`] as EntityAcceptRuleDefinition | undefined ?? port.acceptRule;
-      const admission = readAdmissionRule(entity.config[`${path}.admissionRule`] ?? port.admissionRule);
+      const admission = readAdmissionRule(
+        entity.config[`${path}.admissionRule`] ?? port.admissionRule,
+        rateWindow,
+      );
       const { cell, edge, delta } = resolveRotatedPortGeometry({ footprint: definition.footprint, port, rotation: entity.rotation });
       const position = { x: entity.position.x + cell.x, y: entity.position.y + cell.y };
       const directions = group.direction === "bidirectional" ? ["input", "output"] as const : [group.direction];
@@ -343,7 +356,7 @@ function readPorts(
         const selectedItemId = admissionItemId ?? (rule.base.kind === "item" ? rule.base.itemId : null);
         const closedSolidAdmission = !group.isPipe && admissionItemId !== null
           && (admission?.limit === 0 || (admission?.perMinuteLimit != null
-            && admission.perMinuteLimit < ADMISSION_RATE_WINDOWS_PER_MINUTE));
+            && admission.perMinuteLimit < rateWindow.windowsPerMinute));
         const filterKey = JSON.stringify([group.kind, rule, admissionItemId, closedSolidAdmission]);
         let allowed = allowedItemsCache.get(filterKey);
         if (allowed === undefined) {
@@ -442,9 +455,12 @@ function configuredStock(device: SupplyDevice, groups: readonly string[], slotId
   return device.definition.storageSlotGroups.flatMap((group, groupIndex) => !groups.includes(group.id) ? []
     : group.slots.flatMap((definition, slotIndex) => {
       if (slotId !== undefined && slotId !== definition.id) return [];
-      const { read } = readSlot(device, groupIndex, slotIndex);
-      const item = read("initialItemType") ?? read("lock");
-      return item !== null && (read("initialCount") > 0 || read("ignoreStock")) ? [item] : [];
+      const { path, read } = readSlot(device, groupIndex, slotIndex);
+      const isCheatOutput = group.id === CHEAT_SOURCE_STORAGE_GROUP_ID
+        && getCheatSourceBatchLimit(device.definition.id) !== undefined;
+      const item = isCheatOutput && device.entity.config[`${path}.initialItemType`] === null
+        ? null : read("initialItemType") ?? read("lock");
+      return item !== null && (isCheatOutput || read("initialCount") > 0 || read("ignoreStock")) ? [item] : [];
     }));
 }
 

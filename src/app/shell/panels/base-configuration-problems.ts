@@ -14,6 +14,7 @@ import {
 import type { ItemDefinition } from "@/domain/registry/types/item-definition";
 import type { RegistryQuery } from "@/domain/registry/registry-query";
 import type { GridPoint } from "@/domain/shared/grid";
+import type { BaseFacilityUsage } from "@/shared/base-facility-limits";
 import type {
   SimulationDeviceRuntimeSlotItemReadModel,
 } from "@/domain/simulation/types/simulation-types";
@@ -149,7 +150,7 @@ export function collectBaseConfigurationProblems(
 
   for (const entity of options.entities) {
     const definition = definitionById.get(entity.definitionId);
-    if (definition === undefined) continue;
+    if (definition === undefined || definition.uiGroup === "cheat") continue;
     if (!isPipeAdmissionDefinition(definition.id, options.registryQueries)) continue;
 
     const exceededRate = resolveExceededAdmissionRate(definition, entity);
@@ -444,6 +445,67 @@ function createWarehouseSourceSlotKey(
   return `${entityId}\u0000${createStorageSlotKey({ storageGroupId, slotId })}`;
 }
 
+export interface BaseFacilityLimitViolation {
+  readonly code: "facility-device-count-limit" | "facility-pressure-limit" | "facility-placement-limit";
+  readonly scope: "map" | "area" | "region";
+  readonly scopeId?: string;
+  readonly scopeName?: string;
+  readonly count: number;
+  readonly limit: number;
+  readonly excess: number;
+  readonly contributingBaseIds: readonly string[];
+  readonly definitionId?: string;
+}
+
+export function collectBaseFacilityLimitViolations(usage: BaseFacilityUsage): BaseFacilityLimitViolation[] {
+  const violations: BaseFacilityLimitViolation[] = [];
+  const addViolation = (
+    details: Omit<BaseFacilityLimitViolation, "limit" | "excess"> & { readonly limit: number | null },
+  ) => {
+    const { count, limit } = details;
+    if (limit === null || count <= limit) return;
+    violations.push({ ...details, limit, excess: count - limit });
+  };
+
+  for (const map of usage.maps) {
+    const scope = {
+      scope: "map" as const,
+      scopeId: map.id,
+      scopeName: map.name,
+    };
+    addViolation({
+      ...scope,
+      code: "facility-device-count-limit",
+      count: map.deviceCount,
+      limit: map.deviceCountLimit,
+      contributingBaseIds: map.deviceCountContributingBaseIds,
+    });
+    addViolation({
+      ...scope,
+      code: "facility-pressure-limit",
+      count: map.pressure,
+      limit: map.pressureLimit,
+      contributingBaseIds: map.pressureContributingBaseIds,
+    });
+  }
+  for (const area of usage.areas) {
+    for (const facility of area.facilities) {
+      addViolation({
+        ...facility,
+        code: "facility-placement-limit",
+        scope: "area",
+        scopeId: area.id,
+        scopeName: area.name,
+      });
+    }
+  }
+  for (const facility of usage.regionFacilities) {
+    addViolation({ ...facility, code: "facility-placement-limit", scope: "region" });
+  }
+
+  return violations;
+}
+
 export interface BasePanelDiagnosticProblem {
   readonly message: string;
   readonly severity: "error" | "warning" | "info";
@@ -451,6 +513,7 @@ export interface BasePanelDiagnosticProblem {
   /** 关联的设备 ID，用于点击聚焦 */
   readonly entityId?: string;
   readonly code?: string;
+  readonly definitionId?: string;
   readonly position?: GridPoint;
   readonly path?: string;
   readonly linkId?: string;
@@ -470,6 +533,7 @@ export interface CollectMergedBaseProblemsOptions {
   readonly defaultPortPriorities?: ReadonlyMap<string, unknown>;
   readonly pipeLogisticsDeviceCount?: number;
   readonly maxPipeLogisticsDevices?: number | null;
+  readonly facilityLimitProblems?: readonly BasePanelDiagnosticProblem[];
   readonly resolveDeviceName?: (definitionId: string) => string;
 }
 
@@ -486,6 +550,7 @@ interface MutableMergedProblem {
   tooltip: string;
   readonly entityId?: string;
   readonly code?: string;
+  readonly definitionId?: string;
   readonly position?: GridPoint;
   readonly path?: string;
   readonly linkId?: string;
@@ -512,6 +577,7 @@ export function collectMergedBaseProblems(
     defaultPortPriorities,
     pipeLogisticsDeviceCount = 0,
     maxPipeLogisticsDevices = null,
+    facilityLimitProblems = [],
   } = options;
   const resolveDeviceName = options.resolveDeviceName
     ?? ((definitionId: string) => definitionId);
@@ -655,7 +721,7 @@ export function collectMergedBaseProblems(
     });
   }
 
-  return problems;
+  return [...problems, ...facilityLimitProblems];
 }
 
 function collectBaseCompatibilityIssues(

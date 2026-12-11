@@ -1,6 +1,5 @@
 import type { RegistryContract } from "@/domain/registry";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { pinyin } from "pinyin-pro";
 
 import type { AppLocale } from "@/domain/app/types/app-types";
 import type {
@@ -19,6 +18,7 @@ import { resolveEntityVariantName } from "@/shared/entity-variants";
 import { isRecipeVisibleInToolbox } from "@/shared/registry/recipe-visibility";
 import { CONSUMPTION_RECIPE_TAG } from "@/shared/consumption-channel";
 import { lookupText } from "@/shared/i18n";
+import { createPinyinSearchTerms } from "@/shared/pinyin-search";
 import styles from "@/app/shell/app-shell.module.scss";
 import { cm } from "@/app/shell/shared/css-module-class";
 
@@ -104,8 +104,7 @@ export function buildEncyclopediaIndex(
   for (const item of items) {
     const zhName = lookupText("zh-CN", item.nameKey);
     if (zhName && zhName.length > 0) {
-      const full = pinyin(zhName, { toneType: "none", separator: "" });
-      const initial = pinyin(zhName, { pattern: "first", toneType: "none", separator: "" });
+      const { full, initial } = createPinyinSearchTerms(zhName);
       if (full.length > 0) {
         itemPinyin.set(item.id, { full, initial });
       }
@@ -116,8 +115,7 @@ export function buildEncyclopediaIndex(
   for (const entity of encyclopediaEntities) {
     const zhName = lookupText("zh-CN", entity.nameKey);
     if (zhName && zhName.length > 0) {
-      const full = pinyin(zhName, { toneType: "none", separator: "" });
-      const initial = pinyin(zhName, { pattern: "first", toneType: "none", separator: "" });
+      const { full, initial } = createPinyinSearchTerms(zhName);
       if (full.length > 0) {
         entityPinyin.set(entity.id, { full, initial });
       }

@@ -545,11 +545,17 @@ describe("game-blueprint-export", () => {
     expect(invalidResult.issues[0]!.code).toBe("INVALID_BLUEPRINT_INPUT");
 
     const onlyCheatDoc = makeBlueprint({
-      entities: [makeEntity("c1", "cheat_infinite_solid", 0, 0, 0)],
+      entities: [
+        makeEntity("c1", "cheat_infinite_solid", 0, 0, 0),
+        makeEntity("c2", "cheat_belt_admission", 1, 0, 0),
+        makeEntity("c3", "cheat_pipe_admission", 2, 0, 0),
+      ],
     });
     const emptyAfterOmit = exportGameBlueprint(onlyCheatDoc, registry);
     expect(emptyAfterOmit.blueprint).toBeNull();
-    expect(emptyAfterOmit.issues.some((i) => i.code === "CHEAT_ENTITY_UNSUPPORTED" && i.severity === "warning")).toBe(true);
+    expect(emptyAfterOmit.issues.filter((issue) =>
+      issue.code === "CHEAT_ENTITY_UNSUPPORTED" && issue.severity === "warning").map((issue) => issue.entityId))
+      .toEqual(expect.arrayContaining(["c1", "c2", "c3"]));
     expect(emptyAfterOmit.issues.some((i) => i.code === "NO_EXPORTABLE_ENTITIES" && i.severity === "error")).toBe(true);
   });
 

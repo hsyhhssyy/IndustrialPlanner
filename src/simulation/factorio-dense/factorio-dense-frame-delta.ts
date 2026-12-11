@@ -347,11 +347,21 @@ export class FactorioDenseFrameDeltaEncoder {
   }
 }
 
+interface FactorioDensePresentationMaps {
+  readonly presentationSlotIndexes: ReadonlyMap<string, number>;
+  readonly presentationDeviceIndexes: ReadonlyMap<string, number>;
+  readonly presentationNodeIndexes: ReadonlyMap<string, number>;
+  readonly presentationDeviceIds: ReadonlySet<string> | null;
+  readonly presentationSlotIds: ReadonlySet<string> | null;
+  readonly presentationNodeIds: ReadonlySet<string> | null;
+  readonly presentationEdgeIds: ReadonlySet<string> | null;
+  readonly presentationComponentIds: ReadonlySet<string> | null;
+}
+
 export class FactorioDenseProjectionStore implements FactorioDenseProjectionReadModel {
   private readonly lookup: FactorioDenseTopologyLookup;
-  private readonly presentationSlotIndexes: ReadonlyMap<string, number>;
-  private readonly presentationDeviceIndexes: ReadonlyMap<string, number>;
-  private readonly presentationNodeIndexes: ReadonlyMap<string, number>;
+  private presentationMaps: FactorioDensePresentationMaps;
+  private readonly regionalMaps = new WeakMap<FactorioDensePresentationIdentity, FactorioDensePresentationMaps>();
   private readonly slots: Array<RuntimeTickSnapshot["slots"][string] | null>;
   private readonly devices: Array<RuntimeDeviceSnapshot | null>;
   private readonly nodes: Array<RuntimeNodeSnapshot | null>;
@@ -365,12 +375,7 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
   private materializedRoutingCursors: RuntimeTickSnapshot["routingCursors"] | null = null;
   private materializedComponentDomain: RuntimeTickSnapshot["transportComponentDomain"] | null = null;
   private readonly transportComponentDomain: Record<string, string | null> = {};
-  private readonly presentationIdentity: FactorioDensePresentationIdentity | null;
-  private readonly presentationDeviceIds: ReadonlySet<string> | null;
-  private readonly presentationSlotIds: ReadonlySet<string> | null;
-  private readonly presentationNodeIds: ReadonlySet<string> | null;
-  private readonly presentationEdgeIds: ReadonlySet<string> | null;
-  private readonly presentationComponentIds: ReadonlySet<string> | null;
+  private presentationIdentity: FactorioDensePresentationIdentity | null;
   private readonly emittedDeviceCount: number;
   private warehouseItems: Record<string, WarehouseItemStats> | null = null;
   private warehouseStatsWindowReady = false;
@@ -399,46 +404,94 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
     },
     presentationIdentity?: FactorioDensePresentationIdentity,
     operatingStatusDeviceIds: readonly string[] = [],
+    private readonly regionalFrame = false,
   ) {
     assertSessionIdentity(session);
     this.lookup = createFactorioDenseTopologyLookup(dictionary);
-    this.presentationSlotIndexes = createPresentationIndex(
-      this.lookup.slotIndexById, presentationIdentity?.executionSlotIdByPresentationId,
-    );
-    this.presentationDeviceIndexes = createPresentationIndex(
-      this.lookup.deviceIndexById, presentationIdentity?.executionDeviceIdByPresentationId,
-    );
-    this.presentationNodeIndexes = createPresentationIndex(
-      this.lookup.nodeIndexById, presentationIdentity?.executionNodeIdByPresentationId,
-    );
     this.slots = Array.from({ length: dictionary.slotIds.length }, () => null);
     this.devices = Array.from({ length: dictionary.deviceIds.length }, () => null);
     this.nodes = Array.from({ length: dictionary.nodeIds.length }, () => null);
     this.presentationIdentity = presentationIdentity ?? null;
-    this.presentationDeviceIds = presentationIdentity === undefined
-      ? null
-      : new Set(presentationIdentity.topology.ordering.deviceOrder);
-    this.presentationSlotIds = presentationIdentity === undefined
-      ? null
-      : new Set(presentationIdentity.topology.ordering.slotOrder);
-    this.presentationNodeIds = presentationIdentity === undefined
-      ? null
-      : new Set(presentationIdentity.topology.ordering.nodeOrder);
-    this.presentationEdgeIds = presentationIdentity === undefined
-      ? null
-      : new Set(presentationIdentity.topology.ordering.edgeOrder);
-    this.presentationComponentIds = presentationIdentity === undefined
-      ? null
-      : new Set(Object.keys(presentationIdentity.topology.transportComponents));
-    this.emittedDeviceCount = presentationIdentity === undefined
-      ? dictionary.deviceIds.length
-      : new Set([
-          ...presentationIdentity.executionDeviceIds,
-          ...operatingStatusDeviceIds,
-        ]).size;
+    this.presentationMaps = this.createPresentationMaps(presentationIdentity);
+    if (this.regionalFrame && presentationIdentity !== undefined) this.regionalMaps.set(presentationIdentity, this.presentationMaps);
+    this.emittedDeviceCount = presentationIdentity === undefined || this.regionalFrame
+      ? this.dictionary.deviceIds.length
+      : new Set([...presentationIdentity.executionDeviceIds, ...operatingStatusDeviceIds]).size;
     for (const componentId of dictionary.componentIds) {
       this.transportComponentDomain[componentId] = null;
     }
+  }
+
+  private projectedSlots = new WeakMap<RuntimeTickSnapshot["slots"][string], RuntimeTickSnapshot["slots"][string]>();
+  private projectedDevices = new WeakMap<RuntimeDeviceSnapshot, RuntimeDeviceSnapshot>();
+  private projectedNodes = new WeakMap<RuntimeNodeSnapshot, RuntimeNodeSnapshot>();
+  private lastRegionalEvents: {
+    transfers: RuntimeTickSnapshot["transfers"];
+    environments: RuntimeTickSnapshot["environments"];
+    periodicRegions: FactorioDenseFrameDelta["periodicRegions"];
+  } | null = null;
+
+  public switchRegionalPresentation(identity: FactorioDensePresentationIdentity): void {
+    if (!this.regionalFrame) throw new Error("Dense projection requires a regional frame.");
+    this.presentationIdentity = identity;
+    this.presentationMaps = this.prepareRegionalPresentation(identity);
+    this.projectedSlots = new WeakMap();
+    this.projectedDevices = new WeakMap();
+    this.projectedNodes = new WeakMap();
+    this.presentationRoutingKeys.clear();
+    this.materializedSlots = null;
+    this.materializedDevices = null;
+    this.materializedNodes = null;
+    this.materializedComponentDomain = null;
+    this.materializedRoutingCursors = null;
+    if (this.lastRegionalEvents !== null) {
+      this.projectEvents(this.lastRegionalEvents.transfers, this.lastRegionalEvents.environments, this.lastRegionalEvents.periodicRegions);
+    }
+  }
+
+  public prepareRegionalPresentation(identity: FactorioDensePresentationIdentity): FactorioDensePresentationMaps {
+    const cached = this.regionalMaps.get(identity);
+    if (cached !== undefined) return cached;
+    const maps = this.createPresentationMaps(identity);
+    this.regionalMaps.set(identity, maps);
+    return maps;
+  }
+
+  private createPresentationMaps(presentationIdentity?: FactorioDensePresentationIdentity): FactorioDensePresentationMaps {
+    const presentationSlotIndexes = createPresentationIndex(
+      this.lookup.slotIndexById, presentationIdentity?.executionSlotIdByPresentationId,
+    );
+    const presentationDeviceIndexes = createPresentationIndex(
+      this.lookup.deviceIndexById, presentationIdentity?.executionDeviceIdByPresentationId,
+    );
+    const presentationNodeIndexes = createPresentationIndex(
+      this.lookup.nodeIndexById, presentationIdentity?.executionNodeIdByPresentationId,
+    );
+    const presentationDeviceIds = presentationIdentity === undefined
+      ? null
+      : new Set(presentationIdentity.topology.ordering.deviceOrder);
+    const presentationSlotIds = presentationIdentity === undefined
+      ? null
+      : new Set(presentationIdentity.topology.ordering.slotOrder);
+    const presentationNodeIds = presentationIdentity === undefined
+      ? null
+      : new Set(presentationIdentity.topology.ordering.nodeOrder);
+    const presentationEdgeIds = presentationIdentity === undefined
+      ? null
+      : new Set(presentationIdentity.topology.ordering.edgeOrder);
+    const presentationComponentIds = presentationIdentity === undefined
+      ? null
+      : new Set(Object.keys(presentationIdentity.topology.transportComponents));
+    return {
+      presentationSlotIndexes,
+      presentationDeviceIndexes,
+      presentationNodeIndexes,
+      presentationDeviceIds,
+      presentationSlotIds,
+      presentationNodeIds,
+      presentationEdgeIds,
+      presentationComponentIds,
+    };
   }
 
   public get tickNumber(): number | null {
@@ -498,6 +551,16 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
     this.commitDelta(delta);
   }
 
+  public readRegionalTimelineCheckpoint(delta: FactorioDenseFrameDelta): FactorioDenseProjectionStore {
+    if (!this.regionalFrame || this.presentationIdentity === null) throw new Error("Dense timeline preview requires a regional frame.");
+    const preview = new FactorioDenseProjectionStore(this.dictionary, this.session, this.presentationIdentity, [], true);
+    preview.currentFrameSequence = this.currentFrameSequence;
+    preview.replaceCheckpoint(delta);
+    // 时间轴检查点与主帧共享 Worker 消息序号，但不覆盖主播放状态。
+    this.currentFrameSequence = preview.currentFrameSequence;
+    return preview;
+  }
+
   public replaceCheckpoint(delta: FactorioDenseFrameDelta): void {
     this.validateDelta(delta, { allowBackwards: true, requireFullCoverage: true });
     this.materializedSlots = null;
@@ -537,6 +600,20 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
     this.baseBatteryJoulesValue = delta.baseBatteryJoules;
     this.baseBatteryCapacityValue = delta.baseBatteryCapacity;
     const decodedTransfers = decodeTransfers(delta, this.dictionary);
+    this.diagnostics = delta.diagnostics.map((diagnostic) => ({ ...diagnostic }));
+    const decodedGasDiffusions = decodeGasDiffusions(delta, this.dictionary);
+    if (this.regionalFrame) {
+      this.lastRegionalEvents = { transfers: decodedTransfers, environments: decodedGasDiffusions, periodicRegions: delta.periodicRegions };
+    }
+    this.projectEvents(decodedTransfers, decodedGasDiffusions, delta.periodicRegions);
+    this.initialized = true;
+  }
+
+  private projectEvents(
+    decodedTransfers: RuntimeTickSnapshot["transfers"],
+    decodedGasDiffusions: RuntimeTickSnapshot["environments"],
+    periodicRegions: FactorioDenseFrameDelta["periodicRegions"],
+  ): void {
     this.transfers = this.presentationIdentity === null
       ? decodedTransfers
       : decodedTransfers.flatMap((transfer) => {
@@ -546,8 +623,6 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
           );
           return projected === null ? [] : [projected];
         });
-    this.diagnostics = delta.diagnostics.map((diagnostic) => ({ ...diagnostic }));
-    const decodedGasDiffusions = decodeGasDiffusions(delta, this.dictionary);
     this.environments = this.presentationIdentity === null
       ? decodedGasDiffusions
       : decodedGasDiffusions.flatMap((diffusion) => {
@@ -558,15 +633,14 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
           return projected === null ? [] : [projected];
         });
     this.periodicRegions = this.presentationIdentity === null
-      ? delta.periodicRegions.map(region => ({ ...region, gridRect: { ...region.gridRect } }))
-      : delta.periodicRegions.flatMap((region) => {
+      ? periodicRegions.map(region => ({ ...region, gridRect: { ...region.gridRect } }))
+      : periodicRegions.flatMap((region) => {
           const projected = projectFactorioDensePeriodicRegionSnapshot(
             this.presentationIdentity!,
             region,
           );
           return projected === null ? [] : [projected];
         });
-    this.initialized = true;
   }
 
   public getSlot(slotId: string): RuntimeTickSnapshot["slots"][string] | null {
@@ -585,8 +659,14 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
     // const executionSlotId = this.presentationIdentity
     //   ?.executionSlotIdByPresentationId.get(slotId) ?? slotId;
     // const index = this.lookup.slotIndexById.get(executionSlotId);
-    const index = this.presentationSlotIndexes.get(slotId);
-    return index === undefined ? null : this.slots[index] ?? null;
+    const index = this.presentationMaps.presentationSlotIndexes.get(slotId);
+    const value = index === undefined ? null : this.slots[index] ?? null;
+    if (value === null || !this.regionalFrame || this.presentationIdentity === null) return value;
+    const cached = this.projectedSlots.get(value);
+    if (cached !== undefined) return cached;
+    const projected = projectFactorioDenseSlotSnapshot(this.presentationIdentity, value.slotId, value);
+    if (projected !== null) this.projectedSlots.set(value, projected);
+    return projected;
   }
 
   public getDevice(deviceId: string): RuntimeDeviceSnapshot | null {
@@ -605,8 +685,14 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
     // const executionDeviceId = this.presentationIdentity
     //   ?.executionDeviceIdByPresentationId.get(deviceId) ?? deviceId;
     // const index = this.lookup.deviceIndexById.get(executionDeviceId);
-    const index = this.presentationDeviceIndexes.get(deviceId);
-    return index === undefined ? null : this.devices[index] ?? null;
+    const index = this.presentationMaps.presentationDeviceIndexes.get(deviceId);
+    const value = index === undefined ? null : this.devices[index] ?? null;
+    if (value === null || !this.regionalFrame || this.presentationIdentity === null) return value;
+    const cached = this.projectedDevices.get(value);
+    if (cached !== undefined) return cached;
+    const projected = projectFactorioDenseDeviceSnapshot(this.presentationIdentity, value.deviceId, value);
+    if (projected !== null) this.projectedDevices.set(value, projected);
+    return projected;
   }
 
   public getOperatingStatusDevice(deviceId: string): RuntimeDeviceSnapshot | null {
@@ -630,14 +716,20 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
     // const executionNodeId = this.presentationIdentity
     //   ?.executionNodeIdByPresentationId.get(nodeId) ?? nodeId;
     // const index = this.lookup.nodeIndexById.get(executionNodeId);
-    const index = this.presentationNodeIndexes.get(nodeId);
-    return index === undefined ? null : this.nodes[index] ?? null;
+    const index = this.presentationMaps.presentationNodeIndexes.get(nodeId);
+    const value = index === undefined ? null : this.nodes[index] ?? null;
+    if (value === null || !this.regionalFrame || this.presentationIdentity === null) return value;
+    const cached = this.projectedNodes.get(value);
+    if (cached !== undefined) return cached;
+    const projected = projectFactorioDenseNodeSnapshot(this.presentationIdentity, value.nodeId, value);
+    if (projected !== null) this.projectedNodes.set(value, projected);
+    return projected;
   }
 
   public getTransportComponentItemType(componentId: string): string | null {
     if (
-      this.presentationComponentIds !== null
-      && !this.presentationComponentIds.has(componentId)
+      this.presentationMaps.presentationComponentIds !== null
+      && !this.presentationMaps.presentationComponentIds.has(componentId)
     ) {
       return null;
     }
@@ -647,9 +739,9 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
   }
 
   public getTransfers(): RuntimeTickSnapshot["transfers"] {
-    return this.presentationEdgeIds === null
+    return this.presentationMaps.presentationEdgeIds === null
       ? this.transfers
-      : this.transfers.filter((transfer) => this.presentationEdgeIds!.has(transfer.edgeId));
+      : this.transfers.filter((transfer) => this.presentationMaps.presentationEdgeIds!.has(transfer.edgeId));
   }
 
   public getDiagnostics(): RuntimeTickSnapshot["diagnostics"] {
@@ -657,10 +749,10 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
   }
 
   public getGasDiffusions(): RuntimeTickSnapshot["environments"] {
-    return this.presentationDeviceIds === null
+    return this.presentationMaps.presentationDeviceIds === null
       ? this.environments
       : this.environments.filter((diffusion) =>
-          this.presentationDeviceIds!.has(diffusion.sourceDeviceId)
+          this.presentationMaps.presentationDeviceIds!.has(diffusion.sourceDeviceId)
         );
   }
 
@@ -700,12 +792,13 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
             this.dictionary.slotIds,
             this.slots,
             "slot",
-            this.presentationSlotIds,
+            this.presentationMaps.presentationSlotIds,
           )
         : materializeProjectedIndexedRecord({
             presentationIds: this.presentationIdentity.topology.ordering.slotOrder,
-            indexByPresentationId: this.presentationSlotIndexes,
+            indexByPresentationId: this.presentationMaps.presentationSlotIndexes,
             values: this.slots,
+            project: this.regionalFrame ? (id) => this.getSlot(id) : undefined,
             kind: "slot",
           })),
       devices: this.materializedDevices ??= (this.presentationIdentity === null
@@ -713,12 +806,13 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
             this.dictionary.deviceIds,
             this.devices,
             "device",
-            this.presentationDeviceIds,
+            this.presentationMaps.presentationDeviceIds,
           )
         : materializeProjectedIndexedRecord({
             presentationIds: this.presentationIdentity.topology.ordering.deviceOrder,
-            indexByPresentationId: this.presentationDeviceIndexes,
+            indexByPresentationId: this.presentationMaps.presentationDeviceIndexes,
             values: this.devices,
+            project: this.regionalFrame ? (id) => this.getDevice(id) : undefined,
             kind: "device",
           })),
       nodes: this.materializedNodes ??= (this.presentationIdentity === null
@@ -726,24 +820,25 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
             this.dictionary.nodeIds,
             this.nodes,
             "node",
-            this.presentationNodeIds,
+            this.presentationMaps.presentationNodeIds,
           )
         : materializeProjectedIndexedRecord({
             presentationIds: this.presentationIdentity.topology.ordering.nodeOrder,
-            indexByPresentationId: this.presentationNodeIndexes,
+            indexByPresentationId: this.presentationMaps.presentationNodeIndexes,
             values: this.nodes,
+            project: this.regionalFrame ? (id) => this.getNode(id) : undefined,
             kind: "node",
           })),
       transfers: this.getTransfers().map((transfer) => ({ ...transfer })),
       routingCursors: this.materializedRoutingCursors ??= (this.presentationIdentity === null
-        ? filterRecordByDevicePrefix(this.routingCursors, this.presentationDeviceIds)
+        ? filterRecordByDevicePrefix(this.routingCursors, this.presentationMaps.presentationDeviceIds)
         : projectRoutingCursorRecord(
             this.routingCursors,
             this.presentationIdentity,
             this.presentationRoutingKeys,
           )),
       transportComponentDomain: this.materializedComponentDomain ??= (this.presentationIdentity === null
-        ? filterRecordByKey(this.transportComponentDomain, this.presentationComponentIds)
+        ? filterRecordByKey(this.transportComponentDomain, this.presentationMaps.presentationComponentIds)
         : projectTransportComponentRecord(
             this.transportComponentDomain,
             this.presentationIdentity,
@@ -910,7 +1005,7 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
     if (!this.initialized || options.requireFullCoverage === true) {
       assertInitialFrameCoverage(
         delta.changedSlotIndexes,
-        this.presentationSlotIds?.size ?? this.dictionary.slotIds.length,
+        (this.regionalFrame ? undefined : this.presentationMaps.presentationSlotIds?.size) ?? this.dictionary.slotIds.length,
         "slots",
       );
       assertInitialFrameCoverage(
@@ -920,7 +1015,7 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
       );
       assertInitialFrameCoverage(
         delta.changedNodeIndexes,
-        this.presentationNodeIds?.size ?? this.dictionary.nodeIds.length,
+        (this.regionalFrame ? undefined : this.presentationMaps.presentationNodeIds?.size) ?? this.dictionary.nodeIds.length,
         "nodes",
       );
       assertInitialFrameCoverage(
@@ -993,7 +1088,7 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
         reserved: delta.changedSlotNumbers[offset * 2 + 1]!,
         ignoreStock: (delta.changedSlotFlags[offset]! & SLOT_FLAG_IGNORE_STOCK) !== 0,
       };
-      if (this.presentationIdentity !== null) {
+      if (!this.regionalFrame && this.presentationIdentity !== null) {
         this.slots[slotIndex] = projectFactorioDenseSlotSnapshot(
           this.presentationIdentity,
           slotId,
@@ -1014,7 +1109,7 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
           `Dense device delta id mismatch at ${deviceIndex}: expected "${expectedId}", received "${value.deviceId}".`,
         );
       }
-      this.devices[deviceIndex] = this.presentationIdentity === null
+      this.devices[deviceIndex] = this.regionalFrame || this.presentationIdentity === null
         ? value
         : projectFactorioDenseDeviceSnapshot(this.presentationIdentity, expectedId, value) ?? value;
     }
@@ -1031,7 +1126,7 @@ export class FactorioDenseProjectionStore implements FactorioDenseProjectionRead
           `Dense node delta id mismatch at ${nodeIndex}: expected "${expectedId}", received "${value.nodeId}".`,
         );
       }
-      this.nodes[nodeIndex] = this.presentationIdentity === null
+      this.nodes[nodeIndex] = this.regionalFrame || this.presentationIdentity === null
         ? value
         : projectFactorioDenseNodeSnapshot(this.presentationIdentity, expectedId, value) ?? value;
     }
@@ -1292,6 +1387,7 @@ function createPresentationIndex(
 function materializeProjectedIndexedRecord<T>(options: {
   readonly presentationIds: readonly string[];
   readonly indexByPresentationId: ReadonlyMap<string, number>;
+  readonly project: ((id: string) => T | null) | undefined;
   readonly values: readonly (T | null)[];
   readonly kind: string;
 }): Record<string, T> {
@@ -1324,7 +1420,8 @@ function materializeProjectedIndexedRecord<T>(options: {
     //   ? undefined
     //   : executionIndexById.get(executionId);
     const executionIndex = options.indexByPresentationId.get(presentationId);
-    const value = executionIndex === undefined ? undefined : options.values[executionIndex];
+    const value = options.project !== undefined ? options.project(presentationId)
+      : executionIndex === undefined ? undefined : options.values[executionIndex];
     if (value === null || value === undefined) {
       throw new Error(
         `Dense projection has no ${options.kind} value for "${presentationId}".`,

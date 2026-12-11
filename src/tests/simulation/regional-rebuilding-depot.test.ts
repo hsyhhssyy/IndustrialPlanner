@@ -172,10 +172,7 @@ describe("武陵重建仓 · Dense 会话", () => {
       standardTickRate: 4, poweredEntityIds: new Set(),
     });
     const [mingSlot, huiSlot] = topology.regionalRebuildingDepot!.inputs;
-    const engine = createFactorioDenseBlueprintEngine(registry, { topology, powerMode: "real", initialSlots: [{
-      entityId: "first-ming-source", storageGroupId: "infinite_output_buffer", slotId: "infinite_output_slot_1",
-      itemType: ming, count: 50, ignoreStock: true,
-    }] });
+    const engine = createFactorioDenseBlueprintEngine(registry, { topology, powerMode: "real", initialSlots: [] });
     const readCount = (slotId: string) => engine.readSlots().find(slot => slot.slotId === slotId)?.count;
     try {
       let deposited = 0;
@@ -191,7 +188,7 @@ describe("武陵重建仓 · Dense 会话", () => {
       expect(readCount(mingSlot!.slotId)).toBe(7_999);
       engine.patchRuntimeSlot({
         entityId: "first-ming-source", storageGroupId: "infinite_output_buffer", slotId: "infinite_output_slot_1",
-        itemType: ming, count: 0, ignoreStock: false,
+        itemType: null, count: 0, ignoreStock: false,
       });
       engine.patchRuntimeSlot(beltStock("first-ming-belt", ming));
       engine.patchRuntimeSlot(beltStock("second-ming-belt", ming));

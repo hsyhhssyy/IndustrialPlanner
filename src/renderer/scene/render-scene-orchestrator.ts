@@ -1684,15 +1684,18 @@ function createRenderSimulationSignature(
   renderHost: RenderSurfaceContext,
   tickNumber: number | null,
 ): string {
+  const document = renderHost.input.source.snapshot.getSnapshot().document
+  const documentKey = `${document?.baseId ?? ""}|${document?.documentKey ?? ""}`
   const simulationState = renderHost.input.simulation?.state
   // 动画开关是低频运行态展示输入；复用 syncRuntime 失效，避免重算静态布局或改变仿真拓扑。
   const playDeviceAnimations = renderHost.input.presentation.getSnapshot().settings.gamePlayDeviceAnimations ?? false
   const exactPipeFluidPosition = renderHost.input.presentation.getSnapshot().settings.gameShowPipeExactFluidPosition ?? false
   if (simulationState === undefined || typeof simulationState !== "object") {
-    return `${tickNumber ?? "none"}|${playDeviceAnimations}|${exactPipeFluidPosition}`
+    return `${documentKey}|${tickNumber ?? "none"}|${playDeviceAnimations}|${exactPipeFluidPosition}`
   }
 
   return [
+    documentKey,
     simulationState.runningState,
     tickNumber ?? "none",
     simulationState.timeline?.cursorTickNumber ?? "none",

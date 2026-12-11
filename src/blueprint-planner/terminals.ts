@@ -1,3 +1,4 @@
+import { getCheatSourceBatchLimit } from "@/shared/cheat-source";
 import { PlannerItemRules, findPlannerDisposalRecipe } from "@/shared/planner-item-policy";
 import { PlannerRandom } from "./search-random";
 import type { BlueprintPlannerFlow, BlueprintPlannerManualNode } from "@/domain/blueprint-planner";
@@ -559,8 +560,9 @@ export function configureSource(node: PlannerNode, itemId: string, infinite: boo
   const prefix = `storageSlotGroups[${groupIndex}].slots[0]`;
   node.entity.config[`${prefix}.lock`] = itemId;
   node.entity.config[`${prefix}.initialItemType`] = itemId;
-  node.entity.config[`${prefix}.initialCount`] = infinite ? slot.capacity : 0;
-  node.entity.config[`${prefix}.ignoreStock`] = infinite;
+  const ignoreStock = infinite && getCheatSourceBatchLimit(node.definition.id) === undefined;
+  node.entity.config[`${prefix}.initialCount`] = ignoreStock ? slot.capacity : 0;
+  node.entity.config[`${prefix}.ignoreStock`] = ignoreStock;
 }
 
 // AI-REMOVED 2026-10-05:

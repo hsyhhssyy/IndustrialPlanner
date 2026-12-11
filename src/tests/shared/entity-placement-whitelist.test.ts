@@ -87,7 +87,9 @@ describe("设备地图与区域白名单", () => {
     const regional = ENTITY_DEFINITIONS.filter((definition) => definition.tags.includes("武陵"));
     // AI-CORRECTION 2026-11-25: AKEData 1.7.2 新增平衡炉、明晦炉、分影明晦炉、重建供应端口，
     // 四台设备均声明武陵白名单，武陵设备总数由 32 增至 36。
-    expect(regional).toHaveLength(36);
+    // AI-CORRECTION 2026-12-10: 作弊管口继承准入管口的武陵与草稿箱白名单，总数增至 37。
+    expect(regional).toHaveLength(37);
+    expect(regional.map((definition) => definition.id)).toContain("cheat_pipe_admission");
     for (const definition of regional) {
       for (const candidate of BASE_DEFINITIONS) {
         const allowed = candidate.tag === "武陵" || candidate.id === "draft_box";

@@ -20,8 +20,7 @@
       "rotation": 0,
       "config": {
         "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
-        "storageSlotGroups[1].slots[0].initialCount": 2,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "cheatSource.itemsPerMinute": 2
       },
       "tags": []
     },
@@ -35,8 +34,7 @@
       "rotation": 0,
       "config": {
         "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_hui",
-        "storageSlotGroups[1].slots[0].initialCount": 2,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "cheatSource.itemsPerMinute": 2
       },
       "tags": []
     },
@@ -50,8 +48,7 @@
       "rotation": 0,
       "config": {
         "storageSlotGroups[1].slots[0].initialItemType": "item_copper_bright_cube",
-        "storageSlotGroups[1].slots[0].initialCount": 2,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "cheatSource.itemsPerMinute": 2
       },
       "tags": []
     },
@@ -87,8 +84,7 @@
       "rotation": 0,
       "config": {
         "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
-        "storageSlotGroups[1].slots[0].initialCount": 2,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "cheatSource.itemsPerMinute": 2
       },
       "tags": []
     },
@@ -113,8 +109,7 @@
       "rotation": 0,
       "config": {
         "storageSlotGroups[1].slots[0].initialItemType": "item_iron_ore",
-        "storageSlotGroups[1].slots[0].initialCount": 2,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "cheatSource.itemsPerMinute": 2
       },
       "tags": []
     },
@@ -159,8 +154,7 @@
       "rotation": 0,
       "config": {
         "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_hui",
-        "storageSlotGroups[1].slots[0].initialCount": 5,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "cheatSource.itemsPerMinute": 5
       },
       "tags": []
     },
@@ -185,8 +179,7 @@
       "rotation": 0,
       "config": {
         "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
-        "storageSlotGroups[1].slots[0].initialCount": 2,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "cheatSource.itemsPerMinute": 2
       },
       "tags": []
     },

@@ -16,7 +16,9 @@ import {
 } from "@/domain/shared/logistics";
 
 import {
+  isPlacementDraftCommittable,
   resolveOutsideBasePlacementEntityIds,
+  shouldReplaceProtocolCore,
   syncPlacementValidationState,
 } from "../placement-validation";
 import { action } from "mobx";
@@ -266,12 +268,12 @@ export function createEditorPlacementActions({
         state,
         workspace,
       });
-      const committedPreviewDrafts = previewDrafts.filter(
-        (draft) => !outsideBaseDraftIds.has(draft.id)
-          && !(resolveProtocolCoreDefinitionIdForBase(currentDocument.baseId) === null
-            && !allowsFreeProtocolCorePlacement(currentDocument.baseId, workspace.registry.baseDefinitions)
-            && workspace.registry.queries.isProtocolCore(draft.definitionId)),
-      );
+      const committedPreviewDrafts = previewDrafts.filter((draft) => isPlacementDraftCommittable({
+        document: currentDocument,
+        workspace,
+        draft,
+        outsideBase: outsideBaseDraftIds.has(draft.id),
+      }));
       if (
         committedPreviewDrafts.length === 0
         || (previewDrafts.length === 1 && committedPreviewDrafts.length !== 1)
@@ -317,8 +319,9 @@ export function createEditorPlacementActions({
       // 使其在同一 commit 内被移除，避免出现两个协议核心。
       // AI-CORRECTION 2026-08-23: 仅实际提交的合法子集可以触发现有协议核心替换。
       // AI-CORRECTION 2026-10-11: 草稿箱放置核心正常新增，不替换文档中的其他核心。
+      // AI-CORRECTION 2026-12-10: 预览和确认共用 shouldReplaceProtocolCore 判定核心是否触发替换。
       const committedPreviewHasProtocolCore = committedPreviewDrafts.some(
-        (draft) => workspace.registry.queries.isProtocolCore(draft.definitionId),
+        (draft) => shouldReplaceProtocolCore(draft, currentDocument, workspace),
       );
       /*
         AI-REMOVED 2026-08-23:
@@ -334,8 +337,8 @@ export function createEditorPlacementActions({
           (draft) => workspace.registry.queries.isProtocolCore(draft.definitionId),
         );
       */
-      if (committedPreviewHasProtocolCore
-        && !allowsFreeProtocolCorePlacement(currentDocument.baseId, workspace.registry.baseDefinitions)) {
+
+      if (committedPreviewHasProtocolCore) {
         for (const [entityId, entity] of Object.entries(currentDocument.entities)) {
           if (workspace.registry.queries.isProtocolCore(entity.definitionId)) {
             replacedEntityIds.add(entityId);

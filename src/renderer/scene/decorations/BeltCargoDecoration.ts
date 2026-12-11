@@ -1,4 +1,5 @@
 import type { WorldDocument } from "@/domain/document/world-document";
+import { SIMULATION_MODE } from "@/domain/shared/simulation-mode";
 import { selectDocumentEntities } from "@/shared/snapshot/world-document-selection";
 import { shallowSnapshotEqual } from "@/shared/snapshot/snapshot-selector";
 import type {
@@ -283,7 +284,17 @@ export function createBeltCargoDecoration(): DecorationLayer {
       const documentSnapshot = source.snapshot.getSnapshot().document ?? null
       // 文档版本不变时缓存命中；snapshot 不可用时始终失效（如测试 mock 缺少 document）
       // AI-CORRECTION 2026-09-15: 缓存由实体内容决定，viewport 写回不使路线失效。
+      const previousDocument = cachedDocumentSnapshot
+      const changedBase = previousDocument != null && documentSnapshot != null
+        && previousDocument.baseId !== documentSnapshot.baseId
+      let restoreDocument = false
+      if (changedBase && ctx.renderHost.input.simulation?.state.simulationMode === SIMULATION_MODE.regionalMultiBase) {
+        const bases = source.registry.baseDefinitions
+        const region = bases.find(base => base.id === previousDocument.baseId)?.tag
+        restoreDocument = region !== undefined && region === bases.find(base => base.id === documentSnapshot.baseId)?.tag
+      }
       const documentStable = documentSnapshot !== null && cachedDocumentSnapshot !== null
+        && documentSnapshot.documentKey === cachedDocumentSnapshot.documentKey
         && shallowSnapshotEqual(selectDocumentEntities(cachedDocumentSnapshot), selectDocumentEntities(documentSnapshot))
       const simplifiedDeviceIcons = ctx.renderHost.input.presentation.getSnapshot()?.settings?.gameUseBlueprintStyleDeviceImages === true
 
@@ -365,7 +376,8 @@ export function createBeltCargoDecoration(): DecorationLayer {
         nowMs: ctx.nowMs,
         speed: simulation?.state.simulationSpeed ?? 1,
         running: simulation?.state.runningState === "start",
-        reset: !documentStable || nextDocumentKey !== entryDocumentKey
+        restoreDocument,
+        reset: ((!documentStable || nextDocumentKey !== entryDocumentKey) && !restoreDocument)
           || entryTickRate !== documentStatus?.tickRate
           || entryStandardTickRate !== documentStatus?.standardTickRate
           || simulation?.state.timeline?.isSeeking === true,

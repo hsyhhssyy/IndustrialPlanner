@@ -939,6 +939,10 @@
   }
 }
 
+.warehouse-link-row[data-cheat-source] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
 .warehouse-link-row[data-is-pipe="false"] {
   --port-output-accent: #b88a2f;
   --port-output-accent-soft: rgb(184 138 47 / 10%);
@@ -1755,6 +1759,11 @@
 .admission-rule-inspector[data-device-class="tablet"] .admission-rule-controls-row {
   /* AI-CORRECTION 2026-07-10: 每行现在有独立重置按钮，响应式布局仍需保留第三个操作列，避免按钮被压到额外行。 */
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+
+.admission-rule-inspector .admission-rule-controls-row[data-admission-counter-scope="rate-window"] {
+  /* 步进器最窄 110px，速率准入卡片的横向边框和内边距共占 18px。 */
+  grid-template-columns: minmax(128px, 1fr) minmax(0, 1fr) auto;
 }
 
 .admission-rule-inspector[data-render-mode="dock"] .admission-rule-actions,
@@ -3581,6 +3590,7 @@
 }
 
 .water-purifier-rate-row,
+.cheat-source-rate-row,
 .blockage-auto-clearance-switch {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -3594,7 +3604,8 @@
   color: var(--text-3);
 }
 
-.water-purifier-rate-input {
+.water-purifier-rate-input,
+.cheat-source-rate-input {
   width: 92px;
   height: 30px;
   padding: 0 8px;

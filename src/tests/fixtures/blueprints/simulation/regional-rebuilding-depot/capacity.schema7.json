@@ -20,8 +20,7 @@
       "rotation": 0,
       "config": {
         "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
-        "storageSlotGroups[1].slots[0].initialCount": 0,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "cheatSource.itemsPerMinute": 120
       },
       "tags": []
     },
@@ -45,9 +44,7 @@
       },
       "rotation": 0,
       "config": {
-        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_ming",
-        "storageSlotGroups[1].slots[0].initialCount": 0,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "storageSlotGroups[1].slots[0].initialItemType": null
       },
       "tags": []
     },
@@ -71,9 +68,7 @@
       },
       "rotation": 0,
       "config": {
-        "storageSlotGroups[1].slots[0].initialItemType": "item_copper_xiranite_hui",
-        "storageSlotGroups[1].slots[0].initialCount": 0,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "storageSlotGroups[1].slots[0].initialItemType": null
       },
       "tags": []
     },

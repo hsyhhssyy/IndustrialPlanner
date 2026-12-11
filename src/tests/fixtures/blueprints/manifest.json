@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
-  "fixtureRevision": 64,
-  "updatedAt": "2026-12-05",
+  "fixtureRevision": 65,
+  "updatedAt": "2026-12-10",
   "entries": [
     {
       "file": "src/tests/fixtures/blueprints/collections/app/app-host/scene-01-variant-1.schema7.json",
@@ -4931,6 +4931,48 @@
       "schemaVersion": 7,
       "version": "v1.3.0",
       "unknownDefinitionIds": []
+    },
+    {
+      "file": "src/tests/fixtures/blueprints/collections-extra/editor/editor-host/scene-08-cheat_belt_admission.schema7.json",
+      "role": "test-scene",
+      "schemaVersion": 7,
+      "version": "fixture-v1",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "src/tests/fixtures/blueprints/collections-extra/editor/editor-host/scene-08-cheat_pipe_admission.schema7.json",
+      "role": "test-scene",
+      "schemaVersion": 7,
+      "version": "fixture-v1",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "src/tests/fixtures/blueprints/simulation/cheat-minute-flow/cheat-minute-belt-filtered.schema7.json",
+      "role": "test-scene",
+      "schemaVersion": 7,
+      "version": "fixture-v1",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "src/tests/fixtures/blueprints/simulation/cheat-minute-flow/cheat-minute-belt-quota.schema7.json",
+      "role": "test-scene",
+      "schemaVersion": 7,
+      "version": "fixture-v1",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "src/tests/fixtures/blueprints/simulation/cheat-minute-flow/cheat-minute-pipe-depleted.schema7.json",
+      "role": "test-scene",
+      "schemaVersion": 7,
+      "version": "fixture-v1",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "src/tests/fixtures/blueprints/simulation/cheat-minute-flow/cheat-minute-pipe-quota.schema7.json",
+      "role": "test-scene",
+      "schemaVersion": 7,
+      "version": "fixture-v1",
+      "unknownDefinitionIds": []
     }
   ],
   "catalogs": [
@@ -4983,6 +5025,7 @@
     "src/tests/fixtures/blueprints/simulation/blockage-auto-clearance/index.json",
     "src/tests/fixtures/blueprints/simulation/bridge-direction/index.json",
     "src/tests/fixtures/blueprints/simulation/cheat-infinite-device/index.json",
+    "src/tests/fixtures/blueprints/simulation/cheat-minute-flow/index.json",
     "src/tests/fixtures/blueprints/simulation/config-override/index.json",
     "src/tests/fixtures/blueprints/simulation/dark-pipe-throughput/index.json",
     "src/tests/fixtures/blueprints/simulation/dark-pipe-void/index.json",

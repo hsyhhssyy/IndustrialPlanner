@@ -512,56 +512,64 @@ export class DedicatedLogisticSprite extends BaseRenderSprite {
     this.isTextureReady = this.body.texture !== Texture.EMPTY
     this.body.visible = this.isTextureReady && this.dynamicView === null
 
+    const applyBodyTexture = (bodyTexture: Texture): void => {
+      if (this.disposed || activeLoadVersion !== this.textureLoadVersion) {
+        return
+      }
+
+      this.body.texture = bodyTexture
+      if (this.selectionGlow !== null) {
+        this.selectionGlow.texture = bodyTexture
+      }
+      this.isTextureReady = true
+      this.invalidateVisualSync()
+
+      if (this.currentLayout !== null && this.currentSyncContext !== null) {
+        if (this.isLogisticsSuppressed(this.currentSyncContext)) {
+          this.body.visible = false
+          this.syncSuppressionGraphics(
+            this.currentLayout,
+          )
+          this.afterDeviceTextureReady(this.currentLayout, this.currentSyncContext)
+          return
+        }
+
+        this.body.visible = this.dynamicView === null
+        this.applyLayout(this.currentLayout)
+        this.body.tint = resolveDedicatedLogisticTintColor({
+          entityId: this.entityId,
+          spriteId: this.spriteId,
+          theme: this.currentSyncContext.theme,
+          input: this.currentSyncContext.input,
+          materialColors: this.isMaterialPresentation(),
+        })
+        this.body.alpha = this.isMaterialPresentation() ? 1 : resolveDedicatedLogisticBodyAlpha({
+          entityId: this.entityId,
+          spriteId: this.spriteId,
+          input: this.currentSyncContext.input,
+        })
+        this.syncDynamicLayout(this.currentLayout, this.currentSyncContext)
+        this.afterDeviceTextureReady(this.currentLayout, this.currentSyncContext)
+        return
+      }
+
+      this.body.visible = true
+    }
+    const readyTexture = materialKey !== null
+      ? this.renderHost.textureManager.getReadyLogisticsStatic?.(materialKey)
+      : this.renderHost.textureManager.getReadyTexture?.(bodyTextureKey)
+    if (readyTexture !== undefined) {
+      applyBodyTexture(readyTexture)
+      return
+    }
+
     const loading = materialKey !== null
       ? this.renderHost.textureManager.getLogisticsStatic(materialKey).catch((error: unknown) => {
         console.error("[LogisticsMaterial] Static texture unavailable", materialKey, error)
         return this.renderHost.textureManager.getTexture("texture-missing-sprite-texture")
       })
       : this.renderHost.textureManager.getTexture(bodyTextureKey)
-    void loading
-      .then((bodyTexture) => {
-        if (this.disposed || activeLoadVersion !== this.textureLoadVersion) {
-          return
-        }
-
-        this.body.texture = bodyTexture
-        if (this.selectionGlow !== null) {
-          this.selectionGlow.texture = bodyTexture
-        }
-        this.isTextureReady = true
-        this.invalidateVisualSync()
-
-        if (this.currentLayout !== null && this.currentSyncContext !== null) {
-          if (this.isLogisticsSuppressed(this.currentSyncContext)) {
-            this.body.visible = false
-            this.syncSuppressionGraphics(
-              this.currentLayout,
-            )
-            this.afterDeviceTextureReady(this.currentLayout, this.currentSyncContext)
-            return
-          }
-
-          this.body.visible = this.dynamicView === null
-          this.applyLayout(this.currentLayout)
-          this.body.tint = resolveDedicatedLogisticTintColor({
-            entityId: this.entityId,
-            spriteId: this.spriteId,
-            theme: this.currentSyncContext.theme,
-            input: this.currentSyncContext.input,
-            materialColors: this.isMaterialPresentation(),
-          })
-          this.body.alpha = this.isMaterialPresentation() ? 1 : resolveDedicatedLogisticBodyAlpha({
-            entityId: this.entityId,
-            spriteId: this.spriteId,
-            input: this.currentSyncContext.input,
-          })
-          this.syncDynamicLayout(this.currentLayout, this.currentSyncContext)
-          this.afterDeviceTextureReady(this.currentLayout, this.currentSyncContext)
-          return
-        }
-
-        this.body.visible = true
-      })
+    void loading.then(applyBodyTexture)
       .catch(() => {
         if (this.disposed || activeLoadVersion !== this.textureLoadVersion) {
           return

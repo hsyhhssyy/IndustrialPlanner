@@ -3,6 +3,7 @@ import { observer } from "mobx-react-lite";
 import LucideSearch from "~icons/lucide/search";
 
 import type { AppHost } from "@/app/host/app-host";
+import { createPinyinSearchTerms, type PinyinSearchTerms } from "@/shared/pinyin-search";
 import { getRegionalWarehouseItemCapacity } from "@/shared/regional-warehouse-capacity";
 import { selectDocumentBaseId } from "@/shared/snapshot/world-document-selection";
 import { useEditorDocumentSnapshot } from "../hooks";
@@ -42,15 +43,27 @@ export const WarehouseStatsDialog = observer(function WarehouseStatsDialog({
     && appHost.state.settings.warehouseCapacityEnabledByRegion[regionTag] === true;
   const pinnedItems = useWarehousePinnedItems(appHost);
   const locale = appHost.state.settings.locale;
-  const itemDefinitions = appHost.workspace.registry.itemDefinitions;
+  const registry = appHost.workspace.registry;
   const entries = useMemo(() => buildWarehouseStatsEntries({
     appHost,
     stats,
     pinnedItemIds: pinnedItems.pinnedItemIds,
     scope: "all-items",
     locale,
-    itemDefinitions,
-  }), [appHost, itemDefinitions, locale, pinnedItems.pinnedItemIds, stats]);
+    itemDefinitions: registry.itemDefinitions,
+  }), [appHost, locale, pinnedItems.pinnedItemIds, registry, stats]);
+  const indexPinyin = dialogState.visible && locale === "zh-CN";
+  const pinyinByLabel = useMemo(() => {
+    if (!indexPinyin) return undefined;
+    const termsByLabel = new Map<string, PinyinSearchTerms>();
+    for (const item of registry.itemDefinitions) {
+      const label = t(item.nameKey);
+      if (!termsByLabel.has(label)) {
+        termsByLabel.set(label, createPinyinSearchTerms(label.toLocaleLowerCase()));
+      }
+    }
+    return termsByLabel;
+  }, [indexPinyin, registry, t]);
 
   if (!dialogState.visible) {
     return null;
@@ -141,6 +154,7 @@ export const WarehouseStatsDialog = observer(function WarehouseStatsDialog({
             : undefined}
           onTogglePinned={pinnedItems.togglePinned}
           pinnedItemIds={pinnedItems.pinnedItemIds}
+          pinyinByLabel={pinyinByLabel}
           query={query}
         />
       </div>

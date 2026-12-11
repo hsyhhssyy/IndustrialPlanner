@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "fixtureRevision": 13,
+  "fixtureRevision": 14,
   "schemaVersion": 7,
   "source": "src/tests/editor/editor-host.test.ts",
   "createdAt": "2026-09-14",
@@ -711,6 +711,20 @@
           "definitionId": "int_system_farm_terminal"
         },
         "file": "scene-08-int_system_farm_terminal.schema7.json",
+        "version": "fixture-v1"
+      },
+      {
+        "parameters": {
+          "definitionId": "cheat_belt_admission"
+        },
+        "file": "scene-08-cheat_belt_admission.schema7.json",
+        "version": "fixture-v1"
+      },
+      {
+        "parameters": {
+          "definitionId": "cheat_pipe_admission"
+        },
+        "file": "scene-08-cheat_pipe_admission.schema7.json",
         "version": "fixture-v1"
       }
     ]

@@ -57,6 +57,22 @@ export interface BaseDefinition {
   /** 语义标签，如 "maxPipeLogistics=128"。新增于 2026-07-25。 */
   tags: string[];
   readonly builtinEntities?: readonly BaseBuiltinEntityDefinition[];
+  readonly facilityLimits?: {
+    readonly maps?: readonly {
+      readonly id: string;
+      readonly name: string;
+      readonly deviceCount?: number;
+      readonly pressure?: number;
+    }[];
+    readonly areas?: Readonly<Record<string, {
+      readonly mapId: string;
+      readonly fixedDeviceCount?: number;
+      readonly ignoredBuiltinDefinitionIds?: readonly string[];
+      readonly facilities?: Readonly<Record<string, number>>;
+    }>>;
+    /** 已解锁各档上限；规划采用已登记的最高档。 */
+    readonly regionFacilities?: Readonly<Record<string, readonly number[]>>;
+  };
 }
 
 export const BASE_BUILTIN_ENTITY_ID_PREFIX = "base-builtin:";

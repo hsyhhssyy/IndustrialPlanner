@@ -99,6 +99,8 @@ describe("ENTITY_DEFINITIONS displayOrder", () => {
     cheat_infinite_solid: 701,
     cheat_infinite_liquid: 702,
     cheat_infinite_gas: 703,
+    cheat_belt_admission: 704,
+    cheat_pipe_admission: 705,
   };
 
   for (const [id, expectedOrder] of Object.entries(EXPECTED_ORDERS)) {
@@ -204,11 +206,13 @@ describe("displayOrder ascending within uiGroup", () => {
     expect(toolsIdx).toBeLessThan(thickenerIdx);
   });
 
-  it("cheat entities are ordered solid→liquid→gas", () => {
+  it("cheat entities are ordered solid→liquid→gas→belt admission→pipe admission", () => {
     expect(sortedIdsByGroup("cheat")).toEqual([
       "cheat_infinite_solid",
       "cheat_infinite_liquid",
       "cheat_infinite_gas",
+      "cheat_belt_admission",
+      "cheat_pipe_admission",
     ]);
   });
 });

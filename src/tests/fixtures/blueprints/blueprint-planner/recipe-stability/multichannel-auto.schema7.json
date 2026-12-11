@@ -92,31 +92,29 @@
     },
     "source-1": {
       "id": "source-1",
-      "definitionId": "cheat_infinite_solid",
+      "definitionId": "storager_1",
       "position": {
-        "x": 1,
+        "x": -1,
         "y": 6
       },
-      "rotation": 0,
+      "rotation": 180,
       "config": {
-        "storageSlotGroups[1].slots[0].initialItemType": "item_plant_grass_powder_1",
-        "storageSlotGroups[1].slots[0].initialCount": 1,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "storageSlotGroups[0].slots[0].initialItemType": "item_plant_grass_powder_1",
+        "storageSlotGroups[0].slots[0].initialCount": 1
       },
       "tags": []
     },
     "source-2": {
       "id": "source-2",
-      "definitionId": "cheat_infinite_solid",
+      "definitionId": "storager_1",
       "position": {
         "x": 3,
         "y": 6
       },
-      "rotation": 0,
+      "rotation": 180,
       "config": {
-        "storageSlotGroups[1].slots[0].initialItemType": "item_plant_grass_powder_2",
-        "storageSlotGroups[1].slots[0].initialCount": 50,
-        "storageSlotGroups[1].slots[0].ignoreStock": false
+        "storageSlotGroups[0].slots[0].initialItemType": "item_plant_grass_powder_2",
+        "storageSlotGroups[0].slots[0].initialCount": 50
       },
       "tags": []
     },

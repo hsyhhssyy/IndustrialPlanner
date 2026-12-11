@@ -10,6 +10,7 @@ import LucidePackageMinus from "~icons/lucide/package-minus";
 import LucidePin from "~icons/lucide/pin";
 import LucidePinOff from "~icons/lucide/pin-off";
 import { createItemIconAssetUrl } from "@/shared/browser/public-asset-url";
+import type { PinyinSearchTerms } from "@/shared/pinyin-search";
 
 const WAREHOUSE_STATS_INTERVAL_MS = 250;
 const WAREHOUSE_PINNED_ITEMS_KEY = "v3-warehouse-pinned-items";
@@ -242,6 +243,7 @@ export function WarehouseStatsView({
   entries,
   mode,
   pinnedItemIds,
+  pinyinByLabel,
   query = "",
   onTogglePinned,
   onSetStock,
@@ -250,6 +252,7 @@ export function WarehouseStatsView({
   readonly entries: readonly WarehouseStatsEntry[];
   readonly mode: WarehouseStatsViewMode;
   readonly pinnedItemIds: readonly string[];
+  readonly pinyinByLabel?: ReadonlyMap<string, PinyinSearchTerms>;
   readonly query?: string;
   readonly onTogglePinned: (itemId: string) => void;
   readonly onSetStock?: (itemId: string, target: "full" | "empty") => Promise<void>;
@@ -257,12 +260,25 @@ export function WarehouseStatsView({
   const t = appHost.actions.translate;
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const pinnedSet = new Set(pinnedItemIds);
+  // 详情视图随弹窗关闭而卸载，打开时的置顶集合用于固定本次的分组。
+  const [pinnedOnOpen] = useState(() => mode === "dialog" ? new Set(pinnedItemIds) : null);
+  const orderedEntries = useMemo(() => {
+    if (pinnedOnOpen === null || pinnedOnOpen.size === 0) return entries;
+    const pinned: WarehouseStatsEntry[] = [];
+    const unpinned: WarehouseStatsEntry[] = [];
+    for (const entry of entries) {
+      (pinnedOnOpen.has(entry.itemId) ? pinned : unpinned).push(entry);
+    }
+    return pinned.concat(unpinned);
+  }, [entries, pinnedOnOpen]);
   const filteredEntries = normalizedQuery.length === 0
-    ? entries
-    : entries.filter((entry) => (
-      entry.label.toLocaleLowerCase().includes(normalizedQuery)
-      || entry.itemId.toLocaleLowerCase().includes(normalizedQuery)
-    ));
+    ? orderedEntries
+    : orderedEntries.filter((entry) => {
+      const pinyin = pinyinByLabel?.get(entry.label);
+      return entry.label.toLocaleLowerCase().includes(normalizedQuery)
+        || entry.itemId.toLocaleLowerCase().includes(normalizedQuery)
+        || (pinyin !== undefined && (pinyin.full.includes(normalizedQuery) || pinyin.initial.includes(normalizedQuery)));
+    });
 
   if (filteredEntries.length === 0) {
     const emptyKey = normalizedQuery.length === 0 ? "warehouseStats.empty" : "warehouseStats.noResults";

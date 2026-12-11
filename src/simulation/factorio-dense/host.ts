@@ -3,7 +3,15 @@ import { createSnapshotSelector, shallowSnapshotEqual } from "@/shared/snapshot/
 import { selectDocumentSimulation } from "@/shared/snapshot/world-document-selection";
 import {
   createSimulationQueries,
-  resolveDarkPipeStatusSourceByDeviceId,
+  // AI-REMOVED 2026-12-10:
+  // Reason: 查询层统一解析区域暗管状态源。
+  // Trigger: 同地区基地切换需要同步展示已提交区域帧。
+  // Evidence: 区域帧含所有设备，presentationIdentity 已有稳定的本地到执行 ID 映射。
+  // Replacement: projection/query.ts。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // resolveDarkPipeStatusSourceByDeviceId,
 } from "@/simulation/projection";
 import { registerSimulationSnapshotReader } from "../testkit";
 import { action, comparer, reaction, runInAction } from "mobx";
@@ -191,6 +199,10 @@ interface FactorioDenseActiveTopologySource {
   readonly executionDictionary: FactorioDenseTopologyDictionary;
   readonly regionTag: string | null;
   readonly regionalDocuments: readonly WorldDocument[] | null;
+  readonly presentations?: ReadonlyMap<string, {
+    readonly signature: string;
+    readonly identity: FactorioDensePresentationIdentity;
+  }>;
 }
 
 export function createFactorioDenseSimulationHost(
@@ -229,6 +241,7 @@ export function createFactorioDenseSimulationHost(
       registryQueries: workspace.registry.queries,
       getTopology: () => controller.currentTopology,
       getOperatingStatusTopology: () => controller.currentOperatingStatusTopology,
+      getOperatingExecutionIds: () => controller.currentRegionalOperatingExecutionIds,
       getPresentation: () => controller.currentProjection,
       getTotalPowerDemand: (_topology, projection) => internalState.regionalTotalPowerDemand
         ?? controller.currentPowerConsumptionOverride ?? projection.totalPowerDemand,
@@ -262,7 +275,7 @@ export function createFactorioDenseSimulationHost(
   ));
   const documentStore = workspace.editor?.document;
   if (documentStore !== undefined) {
-    disposers.push(createSnapshotSelector(documentStore, selectDocumentSimulation, shallowSnapshotEqual).subscribe(() => {
+    disposers.push(createSnapshotSelector(documentStore, (document) => ({ ...selectDocumentSimulation(document), documentKey: document.documentKey }), shallowSnapshotEqual).subscribe(() => {
       const document = documentStore.getSnapshot();
       if (
         !controller.isDisposed && internalState.hasStarted && !isDataMigrationFrozen()
@@ -317,10 +330,13 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
   private timelineBufferedThroughTick = 0;
   private compiledDocument: WorldDocument | null = null;
   private sourceDocumentSignature: string | null = null;
+  private regionalRebuildActive = false;
   private topologyRefreshQueue: Promise<void> | null = null;
   private startInFlight: Promise<void> | null = null;
   private timelineEnableInFlight: Promise<void> | null = null;
   private timelinePresentationActive = false;
+  private regionalTimelinePreview: FactorioDenseProjectionStore | null = null;
+  private regionalPresentationRevision = 0;
   private activeTopologySource: FactorioDenseActiveTopologySource | null = null;
   private pendingStandardTickRate: number | null = null;
   private rateSampleWallTimeMs = 0;
@@ -364,7 +380,7 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
   public get isDisposed(): boolean { return this.disposed; }
 
   public get currentProjection(): FactorioDenseProjectionStore | null {
-    return this.projection;
+    return this.regionalTimelinePreview ?? this.projection;
   }
 
   public get currentTopology(): CompiledSimulationTopology | null {
@@ -373,6 +389,12 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
 
   public get currentOperatingStatusTopology(): CompiledSimulationTopology | null {
     return this.operatingStatusTopology;
+  }
+
+  public get currentRegionalOperatingExecutionIds(): ReadonlyMap<string, string> | undefined {
+    return this.activeTopologySource?.presentations === undefined
+      ? undefined
+      : this.presentationIdentity?.executionDeviceIdByPresentationId;
   }
 
   public get simulationState(): SimulationStateReadWrite {
@@ -388,7 +410,7 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
   }
 
   public get currentWarehouseStats(): WarehouseStats | null {
-    return this.projection?.getWarehouseStats() ?? null;
+    return this.currentProjection?.getWarehouseStats() ?? null;
   }
 
   public getPerformanceDiagnostics(): SimulationPerformanceDiagnosticsReadModel {
@@ -409,6 +431,8 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
   }
 
   public hasSimulationRelevantDocumentChange(document: WorldDocument): boolean {
+    // 区域视图按实际准入文档验签，包含当前 Editor 的无效放置过滤。
+    if (this.regionalRebuildActive || this.activeTopologySource?.presentations !== undefined) return true;
     return this.sourceDocumentSignature !== createFactorioDenseSimulationSourceSignature(document);
   }
 
@@ -449,7 +473,7 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
       // }
     });
     if (this.state.simulationMode === SIMULATION_MODE.regionalMultiBase) {
-      await this.startRegionalSimulation();
+      await this.enqueueFactorioDenseRuntimeTransition(() => this.startRegionalSimulation());
       return;
     }
     const result = await this.refreshFromCurrentDocument();
@@ -760,8 +784,17 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
         + timelineTickNumber * resolveFactorioDenseTimelineStepStandardTicks(
           this.requireCurrentStandardTickRate(),
         );
+      const projection = this.projection;
+      const revision = this.regionalPresentationRevision;
       const response = await this.bridge.requestPresentationCheckpoint(standardTickNumber);
-      this.projection?.replaceCheckpoint(response.delta);
+      if (projection === null || this.projection !== projection) return false;
+      if (this.activeTopologySource?.presentations !== undefined) {
+        const preview = projection.readRegionalTimelineCheckpoint(response.delta);
+        if (revision !== this.regionalPresentationRevision || !this.state.timeline.enabled) return false;
+        this.regionalTimelinePreview = preview;
+      } else {
+        projection.replaceCheckpoint(response.delta);
+      }
       this.runtimeRetainedStateCount = response.runtimeRetainedStateCount;
       this.timelinePresentationActive = true;
       // AI-REMOVED 2026-09-12:
@@ -789,6 +822,11 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
   };
 
   public readonly refreshFromCurrentDocument: SimulationInternalAction["refreshFromCurrentDocument"] = () => {
+    const document = this.workspace.editor?.document.getSnapshot();
+    if (!this.regionalRebuildActive && document !== undefined && this.state.simulationMode === SIMULATION_MODE.regionalMultiBase) {
+      const result = this.trySwitchRegionalPresentation(document);
+      if (result !== null) return Promise.resolve(result);
+    }
     return this.enqueueFactorioDenseRuntimeTransition(() => this.refreshFromCurrentDocumentNow());
   };
 
@@ -962,6 +1000,7 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
       this.playbackTargetTickNumber = migrationApplied
         ? Math.max(this.playbackTargetTickNumber, response.initialDelta.tickNumber)
         : response.initialDelta.tickNumber;
+      this.regionalTimelinePreview = null;
       this.timelinePresentationActive = false;
       this.compiledDocument = cloneWorldDocument(executionDocument);
       this.sourceDocumentSignature = createFactorioDenseSimulationSourceSignature(sourceDocument);
@@ -1082,6 +1121,7 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
       }
       this.primaryTickNumber = response.delta.tickNumber;
       this.runtimeRetainedStateCount = response.runtimeRetainedStateCount;
+      this.regionalTimelinePreview = null;
       this.timelinePresentationActive = false;
       // AI-REMOVED 2026-09-12:
       // Reason: 性能与电池读数不再由 SimulationState 发布，推进结果直接留在 Host 投影和诊断采样器中。
@@ -1152,6 +1192,7 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
     this.timelineBufferedThroughTick = 0;
     this.compiledDocument = null;
     this.sourceDocumentSignature = null;
+    this.regionalTimelinePreview = null;
     this.timelinePresentationActive = false;
     this.activeTopologySource = null;
     this.pendingStandardTickRate = null;
@@ -1194,6 +1235,15 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
   }
 
   private async startRegionalSimulation(): Promise<SimulationStartResult> {
+    this.regionalRebuildActive = true;
+    try {
+      return await this.refreshRegionalTopology();
+    } finally {
+      this.regionalRebuildActive = false;
+    }
+  }
+
+  private async refreshRegionalTopology(): Promise<SimulationStartResult> {
     const activePlaybackAdvance = this.playbackAdvanceInFlight;
     if (activePlaybackAdvance !== null) {
       await activePlaybackAdvance;
@@ -1219,6 +1269,8 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
         },
       );
     }
+    const cached = this.trySwitchRegionalPresentation(sourceDocument);
+    if (cached !== null) return cached;
     const regionBases = this.workspace.registry.baseDefinitions.filter(
       (definition) => definition.tag === currentBase.tag,
     );
@@ -1255,13 +1307,20 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
       );
     }
 
-    const switchedPresentation = await this.trySwitchRegionalPresentation({
-      sourceDocument,
-      currentBaseId: currentBase.id,
-      regionTag: currentBase.tag,
-    });
-    if (switchedPresentation !== null) return switchedPresentation;
-
+    // AI-REMOVED 2026-12-10:
+    // Reason: 基地切换改为对已提交区域增量的同步投影。
+    // Trigger: 同地区切换后首帧仍查询旧基地物品。
+    // Evidence: 区域初始化已有各基地展示拓扑，推进帧使用稳定执行身份。
+    // Replacement: refreshFromCurrentDocument / trySwitchRegionalPresentation。
+    // Risk: Low
+    // Human Review: Required
+    // Original code:
+    // const switchedPresentation = await this.trySwitchRegionalPresentation({
+    //   sourceDocument,
+    //   currentBaseId: currentBase.id,
+    //   regionTag: currentBase.tag,
+    // });
+    // if (switchedPresentation !== null) return switchedPresentation;
     const regionalBaseIds = regionBases.map((definition) => definition.id);
     let startStage = "read-base-documents";
     logger.info("Dense regional simulation start requested.", {
@@ -1444,39 +1503,67 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
             baseTickNumber: this.primaryTickNumber,
           });
 
-      const presentationIdentity = createFactorioDensePresentationIdentity({
-        baseId: sourceDocument.baseId,
-        presentationTopology: currentTopology,
-        executionTopology: regionalTopology,
-      });
-
-      const regionalStatusSourceByDeviceId = resolveDarkPipeStatusSourceByDeviceId(
-        regionalTopology,
-      );
-      const currentDeviceIds = new Set(presentationIdentity.executionDeviceIds);
-      const operatingStatusDeviceIds = [...new Set(
-        presentationIdentity.executionDeviceIds.flatMap((deviceId) => {
-          const sourceDeviceId = regionalStatusSourceByDeviceId.get(deviceId);
-          return sourceDeviceId === undefined || currentDeviceIds.has(sourceDeviceId)
-            ? []
-            : [sourceDeviceId];
-        }),
-      )];
+      // AI-REMOVED 2026-12-10:
+      // Reason: 基地切换改为对已提交区域增量的同步投影。
+      // Trigger: 同地区切换后首帧仍查询旧基地物品。
+      // Evidence: 区域初始化已有各基地展示拓扑，推进帧使用稳定执行身份。
+      // Replacement: 下方 presentations 复用各基地已编译拓扑。
+      // Risk: Low
+      // Human Review: Required
+      // Original code:
+      // const presentationIdentity = createFactorioDensePresentationIdentity({
+      //   baseId: sourceDocument.baseId,
+      //   presentationTopology: currentTopology,
+      //   executionTopology: regionalTopology,
+      // });
+      //
+      // const regionalStatusSourceByDeviceId = resolveDarkPipeStatusSourceByDeviceId(
+      //   regionalTopology,
+      // );
+      // const currentDeviceIds = new Set(presentationIdentity.executionDeviceIds);
+      // const operatingStatusDeviceIds = [...new Set(
+      //   presentationIdentity.executionDeviceIds.flatMap((deviceId) => {
+      //     const sourceDeviceId = regionalStatusSourceByDeviceId.get(deviceId);
+      //     return sourceDeviceId === undefined || currentDeviceIds.has(sourceDeviceId)
+      //       ? []
+      //       : [sourceDeviceId];
+      //   }),
+      // )];
+      const presentations = new Map(topologies.map(({ baseId, topology }, index) => {
+        const identity = createFactorioDensePresentationIdentity({
+          baseId, presentationTopology: topology, executionTopology: regionalTopology,
+        });
+        return [baseId, {
+          signature: createFactorioDenseSimulationSourceSignature(admissions[index]!.document),
+          identity,
+        }] as const;
+      }));
+      const currentPresentation = presentations.get(sourceDocument.baseId)!;
+      const presentationIdentity = currentPresentation.identity;
+      // AI-REMOVED 2026-12-10:
+      // Reason: 区域增量已覆盖所有跨基地暗管状态源。
+      // Trigger: 同地区基地切换需要同步展示已提交区域帧。
+      // Evidence: 区域帧含所有设备，presentationIdentity 已有稳定的本地到执行 ID 映射。
+      // Replacement: 区域 FrameEmitter。
+      // Risk: Low
+      // Human Review: Required
+      // Original code:
+      // const operatingStatusDeviceIds = resolveFactorioDenseOperatingStatusDeviceIds(regionalTopology, presentationIdentity);
       startStage = "initialize-worker";
       const initialized = await this.initializeFactorioDenseTopology({
         document: regionalDocument,
         baseId: sourceDocument.baseId,
         topology: regionalTopology,
-        presentationIdentity,
-        operatingStatusDeviceIds,
         ...(migration === null ? {} : { migration }),
       });
       const projection = new FactorioDenseProjectionStore(
         initialized.response.layout.dictionary,
         initialized.identity,
         presentationIdentity,
-        operatingStatusDeviceIds,
+        [],
+        true,
       );
+      for (const entry of presentations.values()) projection.prepareRegionalPresentation(entry.identity);
       projection.apply(initialized.response.initialDelta);
       await this.bridge.sendCommands([{ type: "start" }]);
       this.projection = projection;
@@ -1489,16 +1576,14 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
             this.playbackTargetTickNumber,
             initialized.response.initialDelta.tickNumber,
           );
+      this.regionalTimelinePreview = null;
       this.timelinePresentationActive = false;
       this.compiledDocument = null;
-      this.sourceDocumentSignature = createFactorioDenseSimulationSourceSignature(sourceDocument);
+      this.sourceDocumentSignature = currentPresentation.signature;
       this.executionTopology = regionalTopology;
       this.presentationIdentity = presentationIdentity;
       this.denseSessionIdentity = initialized.identity;
-      this.operatingStatusTopology = createFactorioDenseOperatingStatusTopology(
-        regionalTopology,
-        presentationIdentity,
-      );
+      this.operatingStatusTopology = regionalTopology;
       this.topologyStore.setSnapshot(currentTopology);
       const currentAdmission = admissions.find(
         (admission) => admission.document.baseId === sourceDocument.baseId,
@@ -1512,10 +1597,11 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
         ),
         presentationExcludedIssues: [...(currentAdmission?.excludedIssues ?? [])],
         ...(regionalResources === undefined ? {} : { regionalResources: [...regionalResources] }),
-        operatingStatusDeviceIds: [...operatingStatusDeviceIds],
+        operatingStatusDeviceIds: [],
         presentationIdentity,
         executionDictionary: initialized.response.layout.dictionary,
         regionTag: currentBase.tag,
+        presentations,
         regionalDocuments: admissions.map((admission) =>
           cloneWorldDocument(admission.document)
         ),
@@ -1572,131 +1658,181 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
     }
   }
 
-  private async trySwitchRegionalPresentation(options: {
-    readonly sourceDocument: WorldDocument;
-    readonly currentBaseId: string;
-    readonly regionTag: string;
-  }): Promise<SimulationStartResult | null> {
+  // AI-REMOVED 2026-12-10:
+  // Reason: 基地切换改为对已提交区域增量的同步投影。
+  // Trigger: 同地区切换后首帧仍查询旧基地物品。
+  // Evidence: 区域初始化已有各基地展示拓扑，推进帧使用稳定执行身份。
+  // Replacement: trySwitchRegionalPresentation 中同步替换展示映射。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // private async trySwitchRegionalPresentation(options: {
+  //   readonly sourceDocument: WorldDocument;
+  //   readonly currentBaseId: string;
+  //   readonly regionTag: string;
+  // }): Promise<SimulationStartResult | null> {
+  //   const source = this.activeTopologySource;
+  //   const executionTopology = this.executionTopology;
+  //   const sessionIdentity = this.denseSessionIdentity;
+  //   if (
+  //     source?.regionTag !== options.regionTag
+  //     || source.regionalDocuments === null
+  //     || executionTopology === null
+  //     || sessionIdentity === null
+  //   ) {
+  //     return null;
+  //   }
+  //   const cachedDocument = source.regionalDocuments.find(
+  //     (document) => document.baseId === options.currentBaseId,
+  //   );
+  //   if (cachedDocument === undefined) return null;
+  //
+  //   const admission = prepareFactorioDenseSimulationDocument({
+  //     document: options.sourceDocument,
+  //     workspace: this.workspace,
+  //     useCurrentEditorPlacementState: true,
+  //   });
+  //   if (
+  //     createSimulationDocumentHash(admission.document)
+  //     !== createSimulationDocumentHash(cachedDocument)
+  //   ) {
+  //     return null;
+  //   }
+  //
+  //   const presentationTopology = appendUnknownEntityAdmissionDiagnostics(
+  //     compileSimulationTopology({
+  //       document: admission.document,
+  //       registry: this.workspace.registry,
+  //       poweredEntityIds: computePoweredEntityIds(
+  //         admission.document,
+  //         this.workspace.registry,
+  //       ),
+  //       simulationMode: SIMULATION_MODE.regionalMultiBase,
+  //       activeActivityIds: this.options.getActiveActivityIds?.() ?? [],
+  //       ...(source.regionalResources === undefined
+  //         ? {}
+  //         : { regionalResources: source.regionalResources }),
+  //       standardTickRate: executionTopology.standardTickRate,
+  //     }),
+  //     admission.excludedIssues,
+  //   );
+  //   const compileError = presentationTopology.diagnostics.find(
+  //     (diagnostic) => diagnostic.severity === "error",
+  //   );
+  //   if (compileError !== undefined) {
+  //     return this.failRefresh(compileError.message, presentationTopology.diagnostics);
+  //   }
+  //
+  //   const presentationIdentity = createFactorioDensePresentationIdentity({
+  //     baseId: options.currentBaseId,
+  //     presentationTopology,
+  //     executionTopology,
+  //   });
+  //   const operatingStatusDeviceIds = resolveFactorioDenseOperatingStatusDeviceIds(
+  //     executionTopology,
+  //     presentationIdentity,
+  //   );
+  //   const response = await this.bridge.switchPresentation({
+  //     tickNumber: this.primaryTickNumber,
+  //     presentationDeviceIds: presentationIdentity.executionDeviceIds,
+  //     operatingStatusDeviceIds,
+  //   });
+  //   const projection = new FactorioDenseProjectionStore(
+  //     source.executionDictionary,
+  //     sessionIdentity,
+  //     presentationIdentity,
+  //     operatingStatusDeviceIds,
+  //   );
+  //   projection.apply(response.delta);
+  //
+  //   this.projection = projection;
+  //   this.presentationIdentity = presentationIdentity;
+  //   this.operatingStatusTopology = createFactorioDenseOperatingStatusTopology(
+  //     executionTopology,
+  //     presentationIdentity,
+  //   );
+  //   this.runtimeRetainedStateCount = response.runtimeRetainedStateCount;
+  //   this.timelinePresentationActive = false;
+  //   this.sourceDocumentSignature = createFactorioDenseSimulationSourceSignature(
+  //     options.sourceDocument,
+  //   );
+  //   this.topologyStore.setSnapshot(presentationTopology);
+  //   this.activeTopologySource = {
+  //     ...source,
+  //     presentationDocument: cloneWorldDocument(admission.document),
+  //     presentationExcludedIssues: [...admission.excludedIssues],
+  //     operatingStatusDeviceIds: [...operatingStatusDeviceIds],
+  //     presentationIdentity,
+  //   };
+  //   runInAction(() => {
+  //     this.state.currentPlaybackTickNumber = this.primaryTickNumber;
+  //     this.state.runtimeStatus = {
+  //       ...this.state.runtimeStatus,
+  //       topologyId: presentationTopology.topologyId,
+  //       documentHash: presentationTopology.documentHash,
+  //       retainedFromTick: 0,
+  //       latestTickNumber: Math.max(
+  //         this.primaryTickNumber,
+  //         this.timelineBufferedThroughTick,
+  //       ),
+  //       bufferSize: response.runtimeRetainedStateCount,
+  //       dynamicTickRate: presentationTopology.standardTickRate,
+  //       error: null,
+  //     };
+  //   });
+  //   logger.info("Dense regional presentation switched without rebuilding the runtime.", {
+  //     currentBaseId: options.currentBaseId,
+  //     regionTag: options.regionTag,
+  //     executionTopologyId: executionTopology.topologyId,
+  //     tickNumber: response.delta.tickNumber,
+  //   });
+  //   return {
+  //     status: "started",
+  //     topologyId: presentationTopology.topologyId,
+  //     diagnostics: presentationTopology.diagnostics,
+  //   };
+  // }
+  private trySwitchRegionalPresentation(document: WorldDocument): SimulationStartResult | null {
     const source = this.activeTopologySource;
-    const executionTopology = this.executionTopology;
-    const sessionIdentity = this.denseSessionIdentity;
-    if (
-      source?.regionTag !== options.regionTag
-      || source.regionalDocuments === null
-      || executionTopology === null
-      || sessionIdentity === null
-    ) {
-      return null;
-    }
-    const cachedDocument = source.regionalDocuments.find(
-      (document) => document.baseId === options.currentBaseId,
-    );
-    if (cachedDocument === undefined) return null;
-
+    const target = source?.presentations?.get(document.baseId);
+    const projection = this.projection;
+    if (source === null || target === undefined || projection === null || this.denseSessionIdentity === null) return null;
     const admission = prepareFactorioDenseSimulationDocument({
-      document: options.sourceDocument,
-      workspace: this.workspace,
-      useCurrentEditorPlacementState: true,
+      document, workspace: this.workspace, useCurrentEditorPlacementState: true,
     });
-    if (
-      createSimulationDocumentHash(admission.document)
-      !== createSimulationDocumentHash(cachedDocument)
-    ) {
-      return null;
+    const signature = createFactorioDenseSimulationSourceSignature(admission.document);
+    if (signature !== target.signature) return null;
+    if (target.identity === this.presentationIdentity && this.sourceDocumentSignature === signature) {
+      const topology = this.currentTopology!;
+      return { status: "started", topologyId: topology.topologyId, diagnostics: topology.diagnostics };
     }
 
-    const presentationTopology = appendUnknownEntityAdmissionDiagnostics(
-      compileSimulationTopology({
-        document: admission.document,
-        registry: this.workspace.registry,
-        poweredEntityIds: computePoweredEntityIds(
-          admission.document,
-          this.workspace.registry,
-        ),
-        simulationMode: SIMULATION_MODE.regionalMultiBase,
-        activeActivityIds: this.options.getActiveActivityIds?.() ?? [],
-        ...(source.regionalResources === undefined
-          ? {}
-          : { regionalResources: source.regionalResources }),
-        standardTickRate: executionTopology.standardTickRate,
-      }),
-      admission.excludedIssues,
-    );
-    const compileError = presentationTopology.diagnostics.find(
-      (diagnostic) => diagnostic.severity === "error",
-    );
-    if (compileError !== undefined) {
-      return this.failRefresh(compileError.message, presentationTopology.diagnostics);
-    }
-
-    const presentationIdentity = createFactorioDensePresentationIdentity({
-      baseId: options.currentBaseId,
-      presentationTopology,
-      executionTopology,
-    });
-    const operatingStatusDeviceIds = resolveFactorioDenseOperatingStatusDeviceIds(
-      executionTopology,
-      presentationIdentity,
-    );
-    const response = await this.bridge.switchPresentation({
-      tickNumber: this.primaryTickNumber,
-      presentationDeviceIds: presentationIdentity.executionDeviceIds,
-      operatingStatusDeviceIds,
-    });
-    const projection = new FactorioDenseProjectionStore(
-      source.executionDictionary,
-      sessionIdentity,
-      presentationIdentity,
-      operatingStatusDeviceIds,
-    );
-    projection.apply(response.delta);
-
-    this.projection = projection;
-    this.presentationIdentity = presentationIdentity;
-    this.operatingStatusTopology = createFactorioDenseOperatingStatusTopology(
-      executionTopology,
-      presentationIdentity,
-    );
-    this.runtimeRetainedStateCount = response.runtimeRetainedStateCount;
+    const standardTickRate = this.requireCurrentStandardTickRate();
+    const topology = target.identity.topology.standardTickRate === standardTickRate
+      ? target.identity.topology : { ...target.identity.topology, standardTickRate };
+    this.regionalPresentationRevision += 1;
     this.timelinePresentationActive = false;
-    this.sourceDocumentSignature = createFactorioDenseSimulationSourceSignature(
-      options.sourceDocument,
-    );
-    this.topologyStore.setSnapshot(presentationTopology);
+    this.regionalTimelinePreview = null;
+    projection.switchRegionalPresentation(target.identity);
+    this.presentationIdentity = target.identity;
+    this.sourceDocumentSignature = signature;
     this.activeTopologySource = {
       ...source,
-      presentationDocument: cloneWorldDocument(admission.document),
-      presentationExcludedIssues: [...admission.excludedIssues],
-      operatingStatusDeviceIds: [...operatingStatusDeviceIds],
-      presentationIdentity,
+      presentationIdentity: target.identity,
+      presentationDocument: admission.document,
+      presentationExcludedIssues: admission.excludedIssues,
     };
     runInAction(() => {
       this.state.currentPlaybackTickNumber = this.primaryTickNumber;
+      this.state.timeline.isSeeking = false;
       this.state.runtimeStatus = {
         ...this.state.runtimeStatus,
-        topologyId: presentationTopology.topologyId,
-        documentHash: presentationTopology.documentHash,
-        retainedFromTick: 0,
-        latestTickNumber: Math.max(
-          this.primaryTickNumber,
-          this.timelineBufferedThroughTick,
-        ),
-        bufferSize: response.runtimeRetainedStateCount,
-        dynamicTickRate: presentationTopology.standardTickRate,
-        error: null,
+        topologyId: topology.topologyId,
+        documentHash: topology.documentHash,
       };
+      this.topologyStore.setSnapshot(topology);
     });
-    logger.info("Dense regional presentation switched without rebuilding the runtime.", {
-      currentBaseId: options.currentBaseId,
-      regionTag: options.regionTag,
-      executionTopologyId: executionTopology.topologyId,
-      tickNumber: response.delta.tickNumber,
-    });
-    return {
-      status: "started",
-      topologyId: presentationTopology.topologyId,
-      diagnostics: presentationTopology.diagnostics,
-    };
+    return { status: "started", topologyId: topology.topologyId, diagnostics: topology.diagnostics };
   }
 
   private failRegionalStart(
@@ -2131,12 +2267,13 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
     this.runtimeRetainedStateCount = switched.runtimeRetainedStateCount;
     this.playbackTargetTickNumber = Math.max(this.primaryTickNumber, convertedWholeTarget + extraWholeTicks);
     this.playbackRemainderTicks = convertedRemainder - extraWholeTicks;
+    this.regionalTimelinePreview = null;
     this.timelinePresentationActive = false;
     this.executionTopology = { ...executionTopology, standardTickRate: nextStandardTickRate };
     if (this.operatingStatusTopology !== null) {
       this.operatingStatusTopology = { ...this.operatingStatusTopology, standardTickRate: nextStandardTickRate };
     }
-    const publishedTopology = { ...presentationTopology, standardTickRate: nextStandardTickRate };
+    const publishedTopology = { ...(this.topologyStore.getSnapshot() ?? presentationTopology), standardTickRate: nextStandardTickRate };
     this.topologyStore.setSnapshot(publishedTopology);
     this.lastStandardRateSwitchAtMs = performance.now();
     this.rateRecoveryWindows = 0;
@@ -2387,6 +2524,7 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
       const response = await this.bridge.requestPresentationCheckpoint(this.primaryTickNumber);
       this.projection?.replaceCheckpoint(response.delta);
       this.runtimeRetainedStateCount = response.runtimeRetainedStateCount;
+      this.regionalTimelinePreview = null;
       this.timelinePresentationActive = false;
       // AI-REMOVED 2026-09-12:
       // Reason: 恢复主投影不再向 SimulationState 发布性能与电池读数。
@@ -2484,6 +2622,7 @@ function createFactorioDenseSimulationSourceSignature(document: WorldDocument): 
     document.documentSettings.powerConsumptionOverride,
   );
   return [
+    document.documentKey,
     createSimulationDocumentHash(document),
     powerMode,
     powerConsumptionOverride ?? "default",
@@ -2539,19 +2678,27 @@ function createFactorioDenseSimulationSourceSignature(document: WorldDocument): 
 //   };
 // }
 
-function resolveFactorioDenseOperatingStatusDeviceIds(
-  executionTopology: CompiledSimulationTopology,
-  presentationIdentity: FactorioDensePresentationIdentity,
-): string[] {
-  const statusSourceByDeviceId = resolveDarkPipeStatusSourceByDeviceId(executionTopology);
-  const presentationDeviceIds = new Set(presentationIdentity.executionDeviceIds);
-  return [...new Set(presentationIdentity.executionDeviceIds.flatMap((deviceId) => {
-    const sourceDeviceId = statusSourceByDeviceId.get(deviceId);
-    return sourceDeviceId === undefined || presentationDeviceIds.has(sourceDeviceId)
-      ? []
-      : [sourceDeviceId];
-  }))];
-}
+// AI-REMOVED 2026-12-10:
+// Reason: 区域帧已有全部设备，额外收集远端设备不再有消费者。
+// Trigger: 同地区基地切换需要同步展示已提交区域帧。
+// Evidence: 区域帧含所有设备，presentationIdentity 已有稳定的本地到执行 ID 映射。
+// Replacement: 区域 FrameEmitter 与 projection/query.ts。
+// Risk: Low
+// Human Review: Required
+// Original code:
+// function resolveFactorioDenseOperatingStatusDeviceIds(
+//   executionTopology: CompiledSimulationTopology,
+//   presentationIdentity: FactorioDensePresentationIdentity,
+// ): string[] {
+//   const statusSourceByDeviceId = resolveDarkPipeStatusSourceByDeviceId(executionTopology);
+//   const presentationDeviceIds = new Set(presentationIdentity.executionDeviceIds);
+//   return [...new Set(presentationIdentity.executionDeviceIds.flatMap((deviceId) => {
+//     const sourceDeviceId = statusSourceByDeviceId.get(deviceId);
+//     return sourceDeviceId === undefined || presentationDeviceIds.has(sourceDeviceId)
+//       ? []
+//       : [sourceDeviceId];
+//   }))];
+// }
 
 function cloneWorldDocument(document: WorldDocument): WorldDocument {
   return JSON.parse(JSON.stringify(document)) as WorldDocument;

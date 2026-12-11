@@ -85,7 +85,11 @@ describe("只读供料经过真实 Dense 拓扑", () => {
       const physicalTarget = analysis.fluid.find(target => target.entityId === "valve")!;
       expect(added).toEqual(expect.arrayContaining([expect.objectContaining({
         definitionId: "cheat_infinite_liquid", position: physicalTarget.sourcePosition,
-        config: expect.objectContaining({ "storageSlotGroups[1].slots[0].initialItemType": water }),
+        config: expect.objectContaining({
+          "storageSlotGroups[1].slots[0].initialItemType": water,
+          "storageSlotGroups[1].slots[0].initialCount": 0,
+          "storageSlotGroups[1].slots[0].ignoreStock": false,
+        }),
       })]));
       const outletFeed = input.slotLinks.find(link =>
         link.source.entityId === "dark-outlet" && link.source.storageSlotGroupId === "transport_input");
@@ -373,9 +377,9 @@ describe("只读供料经过真实 Dense 拓扑", () => {
         await controller.applyFluid(simulation, target, sewage);
         const requestedItem = patch.mock.calls.map(([change]) => change);
         expect(requestedItem).toEqual([
-          expect.objectContaining({ itemType: sewage, ignoreStock: true }),
-          expect.objectContaining({ itemType: null, ignoreStock: false }),
-          expect.objectContaining({ itemType: sewage, ignoreStock: true }),
+          expect.objectContaining({ itemType: sewage, count: 480, ignoreStock: false }),
+          expect.objectContaining({ itemType: null, count: 0, ignoreStock: false }),
+          expect.objectContaining({ itemType: sewage, count: 480, ignoreStock: false }),
         ]);
         await expect(simulation.internalActions.syncToTick(18)).resolves.toMatchObject({ status: "ready" });
         expect(stock(simulation, "cleaner", sewage)).toBeGreaterThan(0);

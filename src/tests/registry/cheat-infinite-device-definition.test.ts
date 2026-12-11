@@ -12,18 +12,21 @@ const DEVICE_CASES = [
   {
     id: "cheat_infinite_solid",
     domain: ItemDomainFlag.Solid,
+    capacity: 120,
     isPipe: false,
     recipeItemId: RecipeItemDomainId.Solid,
   },
   {
     id: "cheat_infinite_liquid",
     domain: ItemDomainFlag.Liquid,
+    capacity: 480,
     isPipe: true,
     recipeItemId: RecipeItemDomainId.Liquid,
   },
   {
     id: "cheat_infinite_gas",
     domain: ItemDomainFlag.Gas,
+    capacity: 480,
     isPipe: true,
     recipeItemId: RecipeItemDomainId.Gas,
   },
@@ -101,11 +104,11 @@ describe("cheat infinite device definitions", () => {
           id: "infinite_output_buffer",
           kind: deviceCase.domain,
           slots: [expect.objectContaining({
-            capacity: 50,
+            capacity: deviceCase.capacity,
             itemFilterType: deviceCase.domain,
             initialItemType: null,
-            initialCount: 50,
-            ignoreStock: true,
+            initialCount: 0,
+            ignoreStock: false,
           })],
         }),
         ...["destroy_buffer_e", "destroy_buffer_s", "destroy_buffer_w"].map((id) =>

@@ -1,3 +1,4 @@
+import { CHEAT_SOURCE_STORAGE_GROUP_ID, getCheatSourceBatchLimit } from "@/shared/cheat-source";
 import { CROP_STATE_MACHINES } from "./crop-definitions";
 import { WULING_FENCE_DEFINITIONS } from "./wuling-fence-definition";
 // =========================================================================
@@ -105,6 +106,7 @@ import {
 
 import { ITEM_DEFINITIONS } from "./item-definition";
 import {
+  CHEAT_ADMISSION_DEFINITION_ID_BY_KIND,
   LOGISTICS_DEFINITION_ID_BY_KIND_AND_ROLE,
   LOGISTICS_DEFINITION_ID_BY_KIND_AND_SHAPE,
 } from "./logistics-definition-ids";
@@ -157,7 +159,7 @@ type EmptyEntityDefinitionInput = Pick<
   EntityDefinitionInput,
   "id" | "nameKey" | "spriteId" | "iconPath" | "footprint" | "uiGroup" | "tags"
 > & Partial<Pick<EntityDefinitionInput,
-  "requiresPower" | "powerDemand" | "ranges" | "isIdleAsRunning" | "displayOrder" | "spriteAnimation" | "spriteOffset" | "placementWhitelist" | "derivedFromDeviceIds"
+  "requiresPower" | "powerDemand" | "ranges" | "isIdleAsRunning" | "displayOrder" | "spriteAnimation" | "spriteOffset" | "placementWhitelist" | "derivedFromDeviceIds" | "facilityUsage"
 >>;
 
 const RECIPE_MACHINE_IDS = new Set(
@@ -944,6 +946,8 @@ function createCheatInfiniteDeviceDefinition(options: {
   isPipe: boolean;
   displayOrder: number;
 }): EntityDefinition {
+  const capacity = getCheatSourceBatchLimit(options.id);
+  if (capacity === undefined) throw new Error(`缺少作弊产物源批量上限：${options.id}`);
   const portDescriptor = {
     kind: options.domain,
     isPipe: options.isPipe,
@@ -956,6 +960,7 @@ function createCheatInfiniteDeviceDefinition(options: {
     iconPath: options.iconPath,
     footprint: { width: 1, height: 1 },
     uiGroup: "cheat",
+    facilityUsage: { deviceCount: 0, pressure: 0 },
     displayOrder: options.displayOrder,
     tags: [
       "AvatarHidden",
@@ -1009,11 +1014,11 @@ function createCheatInfiniteDeviceDefinition(options: {
         createSlots("destroy_slot", [500], options.domain),
       ),
       createStorageSlotGroup(
-        "infinite_output_buffer",
+        CHEAT_SOURCE_STORAGE_GROUP_ID,
         options.domain,
-        createSlots("infinite_output_slot", [50], options.domain, {
-          initialCount: 50,
-          ignoreStock: true,
+        createSlots("infinite_output_slot", [capacity], options.domain, {
+          initialCount: 0,
+          ignoreStock: false,
         }),
       ),
       createStorageSlotGroup(
@@ -1046,12 +1051,12 @@ function createCheatInfiniteDeviceDefinition(options: {
       createBinding("bind_infinite_input_e", "infinite_input_e", "destroy_buffer_e"),
       createBinding("bind_infinite_input_s", "infinite_input_s", "destroy_buffer_s"),
       createBinding("bind_infinite_input_w", "infinite_input_w", "destroy_buffer_w"),
-      createBinding("bind_infinite_output", "infinite_output", "infinite_output_buffer"),
+      createBinding("bind_infinite_output", "infinite_output", CHEAT_SOURCE_STORAGE_GROUP_ID),
     ],
     inspectors: [
       {
         type: INSPECTOR_TYPE.infiniteStorage,
-        slotGroupIds: ["infinite_output_buffer"],
+        slotGroupIds: [CHEAT_SOURCE_STORAGE_GROUP_ID],
       },
       // AI-REMOVED 2026-08-14:
       // Reason: 空 slotConfig 会同时隐藏输入销毁缓存；自动 Inspector 生成器现已只排除被 infiniteStorage 接管的输出槽组。
@@ -1070,6 +1075,145 @@ function createCheatInfiniteDeviceDefinition(options: {
     ],
   });
 }
+
+function createCheatAdmissionDefinition(
+  base: EntityDefinition,
+  overrides: Pick<EntityDefinition, "id" | "nameKey" | "displayOrder">,
+): EntityDefinition {
+  return {
+    ...base,
+    ...overrides,
+    uiGroup: "cheat",
+    facilityUsage: { deviceCount: 0, pressure: 0 },
+  };
+}
+
+const BELT_ADMISSION_DEFINITION = createEntityDefinition({
+  id: LOGISTICS_DEFINITION_ID_BY_KIND_AND_ROLE[LOGISTICS_KIND.belt].admission,
+  nameKey: "registry.entity.log_admission.name",
+  spriteId: "item_log_admission",
+  iconPath: "device-icons/item_log_admission.webp",
+  footprint: { width: 1, height: 1 },
+  uiGroup: "beltLogistics",
+  displayOrder: 104,
+  tags: [],
+  placementBehaviors: [
+    { type: PLACEMENT_BEHAVIOR_TYPE.allowPipeOverlap },
+    { type: PLACEMENT_BEHAVIOR_TYPE.autoRotateAlignPorts },
+  ],
+  requiresPower: false,
+  powerDemand: 0,
+  // AI-CORRECTION 2026-09-12: AKEData FactoryBoxValveTable.log_conditioner 的角色+yaw 端口面规则确认 rotation=0 为 N→S；稳定端口 ID 保留以兼容既有配置。
+  portGroups: [
+    createPortGroup(
+      "item_input",
+      SOLID_BELT_PORT,
+      "input",
+      [createPort("in_w", 0, 0, "N", {
+        admissionRule: { itemId: null, limit: null, perMinuteLimit: null },
+      })],
+    ),
+    createPortGroup(
+      "item_output",
+      SOLID_BELT_PORT,
+      "output",
+      [createPort("out_e", 0, 0, "S")],
+    ),
+  ],
+  // AI-CORRECTION 2026-05-13: 原 createSimpleProductionDevice（分离 input+output 组）已失效。
+  // 现改为 bidirectional+share-cap，与 belt_straight_1x1 结构一致。
+  storageSlotGroups: [
+    createStorageSlotGroup(
+      "item_buffer",
+      ItemDomainFlag.Solid,
+      createSlots("slot", [1], ItemDomainFlag.Solid),
+      "share-cap",
+    ),
+  ],
+  recipeChannels: [
+    createRecipeChannel("default", ["item_buffer"], ["item_buffer"]),
+  ],
+  portStorageBindings: [
+    createBinding("bind_item_input", "item_input", "item_buffer"),
+    createBinding("bind_item_output", "item_output", "item_buffer"),
+  ],
+  inspectors: [
+    {
+      type: INSPECTOR_TYPE.logisticsItem,
+    },
+    {
+      type: INSPECTOR_TYPE.admissionRule,
+      portGroupId: "item_input",
+      portId: "in_w",
+    },
+  ],
+});
+
+const PIPE_ADMISSION_DEFINITION = createEntityDefinition({
+  id: LOGISTICS_DEFINITION_ID_BY_KIND_AND_ROLE[LOGISTICS_KIND.pipe].admission,
+  facilityUsage: { deviceCount: 0, pressure: 1 },
+  nameKey: "registry.entity.pipe_admission.name",
+  spriteId: "item_pipe_admission",
+  iconPath: "device-icons/item_pipe_admission.webp",
+  footprint: { width: 1, height: 1 },
+  // AI-CORRECTION 2026-09-13: 用户授权按网站 spatial.json 同步绘图范围；逻辑占地与端口保持既有定义。
+  spriteOffset: { topView: { x: 0, y: -1, width: 1, height: 3 } },
+  uiGroup: "pipeLogistics",
+  displayOrder: 204,
+  placementWhitelist: WULING_PLACEMENT_WHITELIST,
+  tags: ["武陵", "OuterRingAllowed"],
+  placementBehaviors: [
+    { type: PLACEMENT_BEHAVIOR_TYPE.allowBeltOverlap },
+    { type: PLACEMENT_BEHAVIOR_TYPE.autoRotateAlignPorts },
+  ],
+  requiresPower: false,
+  powerDemand: 0,
+  // AI-CORRECTION 2026-09-12: AKEData FactoryFluidValveTable.log_pipe_conditioner 的角色+yaw 端口面规则确认 rotation=0 为 N→S；稳定端口 ID 保留以兼容既有配置。
+  portGroups: [
+    createPortGroup(
+      "fluid_input",
+      FLUID_PIPE_PORT,
+      "input",
+      [createPort("in_w", 0, 0, "N", {
+        admissionRule: { itemId: null, limit: null, perMinuteLimit: null },
+      })],
+    ),
+    createPortGroup(
+      "fluid_output",
+      FLUID_PIPE_PORT,
+      "output",
+      [createPort("out_e", 0, 0, "S")],
+    ),
+  ],
+  // AI-CORRECTION 2026-05-13: 原 createSimpleProductionDevice（分离 input+output 组）已失效。
+  // 现改为 bidirectional+share-cap，与 pipe 直段结构一致。
+  storageSlotGroups: [
+    createStorageSlotGroup(
+      "fluid_buffer",
+      FluidDomain,
+      // AI-CORRECTION 2026-07-30: 容量从 2 改为 1，配合 0.5s 单件配方回滚。
+      createSlots("slot", [1], FluidDomain),
+      "share-cap",
+    ),
+  ],
+  recipeChannels: [
+    createRecipeChannel("default", ["fluid_buffer"], ["fluid_buffer"]),
+  ],
+  portStorageBindings: [
+    createBinding("bind_fluid_input", "fluid_input", "fluid_buffer"),
+    createBinding("bind_fluid_output", "fluid_output", "fluid_buffer"),
+  ],
+  inspectors: [
+    {
+      type: INSPECTOR_TYPE.logisticsItem,
+    },
+    {
+      type: INSPECTOR_TYPE.admissionRule,
+      portGroupId: "fluid_input",
+      portId: "in_w",
+    },
+  ],
+});
 
 export const ENTITY_DEFINITIONS: EntityDefinition[] = [
 
@@ -1706,6 +1850,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
    */
   createEntityDefinition({
     id: LOGISTICS_DEFINITION_ID_BY_KIND_AND_SHAPE[LOGISTICS_KIND.belt].straight,
+    facilityUsage: { deviceCount: 0, pressure: 1 },
     nameKey: "registry.entity.belt_straight_1x1.name",
     spriteId: "belt_straight_1x1",
     iconPath: "device-icons/belt_straight_1x1.webp",
@@ -1766,6 +1911,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
    */
   createEntityDefinition({
     id: LOGISTICS_DEFINITION_ID_BY_KIND_AND_SHAPE[LOGISTICS_KIND.belt]["turn-cw"],
+    facilityUsage: { deviceCount: 0, pressure: 1 },
     nameKey: "registry.entity.belt_turn_cw_1x1.name",
     spriteId: "belt_turn_cw_1x1",
     iconPath: "device-icons/belt_turn_cw_1x1.webp",
@@ -1822,6 +1968,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
    */
   createEntityDefinition({
     id: LOGISTICS_DEFINITION_ID_BY_KIND_AND_SHAPE[LOGISTICS_KIND.belt]["turn-ccw"],
+    facilityUsage: { deviceCount: 0, pressure: 1 },
     nameKey: "registry.entity.belt_turn_ccw_1x1.name",
     spriteId: "belt_turn_ccw_1x1",
     iconPath: "device-icons/belt_turn_ccw_1x1.webp",
@@ -2158,6 +2305,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
    */
   createEntityDefinition({
     id: LOGISTICS_DEFINITION_ID_BY_KIND_AND_SHAPE[LOGISTICS_KIND.pipe].straight,
+    facilityUsage: { deviceCount: 0, pressure: 1 },
     nameKey: "registry.entity.pipe_straight_1x1.name",
     spriteId: "pipe_straight_1x1",
     iconPath: "device-icons/pipe_straight_1x1.webp",
@@ -2202,6 +2350,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
    */
   createEntityDefinition({
     id: LOGISTICS_DEFINITION_ID_BY_KIND_AND_SHAPE[LOGISTICS_KIND.pipe]["turn-cw"],
+    facilityUsage: { deviceCount: 0, pressure: 1 },
     nameKey: "registry.entity.pipe_turn_cw_1x1.name",
     spriteId: "pipe_turn_cw_1x1",
     iconPath: "device-icons/pipe_turn_cw_1x1.webp",
@@ -2246,6 +2395,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
    */
   createEntityDefinition({
     id: LOGISTICS_DEFINITION_ID_BY_KIND_AND_SHAPE[LOGISTICS_KIND.pipe]["turn-ccw"],
+    facilityUsage: { deviceCount: 0, pressure: 1 },
     nameKey: "registry.entity.pipe_turn_ccw_1x1.name",
     spriteId: "pipe_turn_ccw_1x1",
     iconPath: "device-icons/pipe_turn_ccw_1x1.webp",
@@ -2290,6 +2440,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
    */
   createEntityDefinition({
     id: LOGISTICS_DEFINITION_ID_BY_KIND_AND_ROLE[LOGISTICS_KIND.pipe].splitter,
+    facilityUsage: { deviceCount: 0, pressure: 1 },
     nameKey: "registry.entity.pipe_splitter.name",
     spriteId: "item_pipe_splitter",
     iconPath: "device-icons/item_pipe_splitter.webp",
@@ -2352,6 +2503,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
    */
   createEntityDefinition({
     id: LOGISTICS_DEFINITION_ID_BY_KIND_AND_ROLE[LOGISTICS_KIND.pipe].converger,
+    facilityUsage: { deviceCount: 0, pressure: 1 },
     nameKey: "registry.entity.pipe_converger.name",
     spriteId: "item_pipe_converger",
     iconPath: "device-icons/item_pipe_converger.webp",
@@ -2423,6 +2575,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
    */
   createEntityDefinition({
     id: LOGISTICS_DEFINITION_ID_BY_KIND_AND_ROLE[LOGISTICS_KIND.pipe].connector,
+    facilityUsage: { deviceCount: 0, pressure: 1 },
     nameKey: "registry.entity.pipe_connector.name",
     spriteId: "item_pipe_connector",
     iconPath: "device-icons/item_pipe_connector.webp",
@@ -4795,6 +4948,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
   }),
   createEntityDefinition({
     id: WATER_PURIFIER_NODE_ENTITY_ID,
+    facilityUsage: { deviceCount: 0, pressure: 0 },
     nameKey: "registry.entity.water_purifier_node_1.name",
     spriteId: "item_water_purifier_node_1",
     iconPath: "device-icons/item_water_purifier_node_1.webp",
@@ -5218,133 +5372,22 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
       // },
     ],
   }),
-  createEntityDefinition({
-    id: LOGISTICS_DEFINITION_ID_BY_KIND_AND_ROLE[LOGISTICS_KIND.belt].admission,
-    nameKey: "registry.entity.log_admission.name",
-    spriteId: "item_log_admission",
-    iconPath: "device-icons/item_log_admission.webp",
-    footprint: { width: 1, height: 1 },
-    uiGroup: "beltLogistics",
-    displayOrder: 104,
-    tags: [],
-    placementBehaviors: [
-      { type: PLACEMENT_BEHAVIOR_TYPE.allowPipeOverlap },
-      { type: PLACEMENT_BEHAVIOR_TYPE.autoRotateAlignPorts },
-    ],
-    requiresPower: false,
-    powerDemand: 0,
-    // AI-CORRECTION 2026-09-12: AKEData FactoryBoxValveTable.log_conditioner 的角色+yaw 端口面规则确认 rotation=0 为 N→S；稳定端口 ID 保留以兼容既有配置。
-    portGroups: [
-      createPortGroup(
-        "item_input",
-        SOLID_BELT_PORT,
-        "input",
-        [createPort("in_w", 0, 0, "N", {
-          admissionRule: { itemId: null, limit: null, perMinuteLimit: null },
-        })],
-      ),
-      createPortGroup(
-        "item_output",
-        SOLID_BELT_PORT,
-        "output",
-        [createPort("out_e", 0, 0, "S")],
-      ),
-    ],
-    // AI-CORRECTION 2026-05-13: 原 createSimpleProductionDevice（分离 input+output 组）已失效。
-    // 现改为 bidirectional+share-cap，与 belt_straight_1x1 结构一致。
-    storageSlotGroups: [
-      createStorageSlotGroup(
-        "item_buffer",
-        ItemDomainFlag.Solid,
-        createSlots("slot", [1], ItemDomainFlag.Solid),
-        "share-cap",
-      ),
-    ],
-    recipeChannels: [
-      createRecipeChannel("default", ["item_buffer"], ["item_buffer"]),
-    ],
-    portStorageBindings: [
-      createBinding("bind_item_input", "item_input", "item_buffer"),
-      createBinding("bind_item_output", "item_output", "item_buffer"),
-    ],
-    inspectors: [
-      {
-        type: INSPECTOR_TYPE.logisticsItem,
-      },
-      {
-        type: INSPECTOR_TYPE.admissionRule,
-        portGroupId: "item_input",
-        portId: "in_w",
-      },
-    ],
-  }),
-  createEntityDefinition({
-    id: LOGISTICS_DEFINITION_ID_BY_KIND_AND_ROLE[LOGISTICS_KIND.pipe].admission,
-    nameKey: "registry.entity.pipe_admission.name",
-    spriteId: "item_pipe_admission",
-    iconPath: "device-icons/item_pipe_admission.webp",
-    footprint: { width: 1, height: 1 },
-    // AI-CORRECTION 2026-09-13: 用户授权按网站 spatial.json 同步绘图范围；逻辑占地与端口保持既有定义。
-    spriteOffset: { topView: { x: 0, y: -1, width: 1, height: 3 } },
-    uiGroup: "pipeLogistics",
-    displayOrder: 204,
-    placementWhitelist: WULING_PLACEMENT_WHITELIST,
-    tags: ["武陵", "OuterRingAllowed"],
-    placementBehaviors: [
-      { type: PLACEMENT_BEHAVIOR_TYPE.allowBeltOverlap },
-      { type: PLACEMENT_BEHAVIOR_TYPE.autoRotateAlignPorts },
-    ],
-    requiresPower: false,
-    powerDemand: 0,
-    // AI-CORRECTION 2026-09-12: AKEData FactoryFluidValveTable.log_pipe_conditioner 的角色+yaw 端口面规则确认 rotation=0 为 N→S；稳定端口 ID 保留以兼容既有配置。
-    portGroups: [
-      createPortGroup(
-        "fluid_input",
-        FLUID_PIPE_PORT,
-        "input",
-        [createPort("in_w", 0, 0, "N", {
-          admissionRule: { itemId: null, limit: null, perMinuteLimit: null },
-        })],
-      ),
-      createPortGroup(
-        "fluid_output",
-        FLUID_PIPE_PORT,
-        "output",
-        [createPort("out_e", 0, 0, "S")],
-      ),
-    ],
-    // AI-CORRECTION 2026-05-13: 原 createSimpleProductionDevice（分离 input+output 组）已失效。
-    // 现改为 bidirectional+share-cap，与 pipe 直段结构一致。
-    storageSlotGroups: [
-      createStorageSlotGroup(
-        "fluid_buffer",
-        FluidDomain,
-        // AI-CORRECTION 2026-07-30: 容量从 2 改为 1，配合 0.5s 单件配方回滚。
-        createSlots("slot", [1], FluidDomain),
-        "share-cap",
-      ),
-    ],
-    recipeChannels: [
-      createRecipeChannel("default", ["fluid_buffer"], ["fluid_buffer"]),
-    ],
-    portStorageBindings: [
-      createBinding("bind_fluid_input", "fluid_input", "fluid_buffer"),
-      createBinding("bind_fluid_output", "fluid_output", "fluid_buffer"),
-    ],
-    inspectors: [
-      {
-        type: INSPECTOR_TYPE.logisticsItem,
-      },
-      {
-        type: INSPECTOR_TYPE.admissionRule,
-        portGroupId: "fluid_input",
-        portId: "in_w",
-      },
-    ],
-  }),
+  BELT_ADMISSION_DEFINITION,
+  PIPE_ADMISSION_DEFINITION,
   // =========================================================================
   // 作弊设备 (uiGroup: "cheat")
   // =========================================================================
+
+  createCheatAdmissionDefinition(BELT_ADMISSION_DEFINITION, {
+    id: CHEAT_ADMISSION_DEFINITION_ID_BY_KIND[LOGISTICS_KIND.belt],
+    nameKey: "registry.entity.cheat_belt_admission.name",
+    displayOrder: 704,
+  }),
+  createCheatAdmissionDefinition(PIPE_ADMISSION_DEFINITION, {
+    id: CHEAT_ADMISSION_DEFINITION_ID_BY_KIND[LOGISTICS_KIND.pipe],
+    nameKey: "registry.entity.cheat_pipe_admission.name",
+    displayOrder: 705,
+  }),
 
   /**
    * 本设备在游戏中不存在，是规划器专用作弊设备。
@@ -6097,6 +6140,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
   /** AI-CORRECTION 2026-10-28: 底座横向中心在画布第 2 格，补偿局部 X 半格，使旋转后的底座与占地框对齐。 */
   createEntityDefinition({
     id: "int_system_farm_terminal",
+    facilityUsage: { deviceCount: 0, pressure: 0 },
     nameKey: "registry.entity.int_system_farm_terminal.name",
     spriteId: "int_system_farm_terminal",
     iconPath: "3d-top-view/sprites/int_system_farm_terminal.webp",
@@ -6366,6 +6410,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
    */
   createEmptyEntityDefinition({
     id: MAGIC_SPAWNER_RANGE_DEVICE_IDS.ming,
+    facilityUsage: { deviceCount: 0, pressure: 0 },
     nameKey: "registry.entity.magic_spawner_range_ming.name",
     spriteId: CUSTOM_REGISTRY_ASSET_ID,
     iconPath: "device-icons/item_bp_magic_spawner_ming.webp",
@@ -6377,6 +6422,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
   }),
   createEmptyEntityDefinition({
     id: MAGIC_SPAWNER_RANGE_DEVICE_IDS.hui,
+    facilityUsage: { deviceCount: 0, pressure: 0 },
     nameKey: "registry.entity.magic_spawner_range_hui.name",
     spriteId: CUSTOM_REGISTRY_ASSET_ID,
     iconPath: "device-icons/item_bp_magic_spawner_hui.webp",
@@ -6388,6 +6434,7 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
   }),
   createEmptyEntityDefinition({
     id: MAGIC_SPAWNER_RANGE_DEVICE_IDS.heng,
+    facilityUsage: { deviceCount: 0, pressure: 0 },
     nameKey: "registry.entity.magic_spawner_range_heng.name",
     spriteId: CUSTOM_REGISTRY_ASSET_ID,
     iconPath: "device-icons/item_bp_magic_spawner_heng.webp",

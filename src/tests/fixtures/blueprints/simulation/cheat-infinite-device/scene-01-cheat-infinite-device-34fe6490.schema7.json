@@ -22,6 +22,8 @@
         "storageSlotGroups[0].slots[0].initialItemType": "item_iron_ore",
         "storageSlotGroups[0].slots[0].initialCount": 2,
         "storageSlotGroups[1].slots[0].initialItemType": "item_iron_ore",
+        "storageSlotGroups[1].slots[0].initialCount": 50,
+        "storageSlotGroups[1].slots[0].ignoreStock": true,
         "storageSlotGroups[2].slots[0].initialItemType": "item_copper_ore",
         "storageSlotGroups[2].slots[0].initialCount": 2,
         "storageSlotGroups[3].slots[0].initialItemType": "item_originium_ore",

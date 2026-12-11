@@ -19,9 +19,10 @@ import {
 } from "@/app/shell/shared/warehouse-stats-view";
 import type { ItemDefinition } from "@/domain/registry/types/item-definition";
 import type { WarehouseStatsReadModel } from "@/domain/simulation";
+import { createNetworkRegistryContract } from "@/registry";
 import { createSimulationHost } from "@/simulation/simulation-host";
 import { createAppTestWorkspace, createEditorTestHost } from "@/tests/helpers/app-test-workspace";
-import { changeTestValue, mountTestComponent } from "@/tests/helpers/react-test-dom";
+import { changeTestValue, clickTestElement, mountTestComponent, settleTestDom } from "@/tests/helpers/react-test-dom";
 import { createFakeIndexedDbFactory } from "@/tests/shared/fake-indexed-db";
 import { createWorldDocumentFromBlueprint, loadBlueprintFromFile } from "@/tests/simulation/blueprint-test-helpers";
 
@@ -30,10 +31,24 @@ const WULING = "武陵";
 const FINITE_ITEM = "item_originium_ore";
 const UNPRODUCED_ITEM = "item_proc_battery_1";
 const SECOND_UNPRODUCED_ITEM = "item_iron_cmpt";
+const CARBON_ITEM = "item_carbon_mtl";
+const STABILIZED_CARBON_ITEM = "item_carbon_enr";
+const CUSTOM_ITEM_UUID = "22222222-2222-4222-8222-222222222222";
+const CUSTOM_ITEM = `custom:item:${CUSTOM_ITEM_UUID}`;
+const CUSTOM_ITEM_NAME = "星海晶核";
 const REGIONAL_SINGLE_BLUEPRINT =
   "src/tests/fixtures/blueprints/simulation/regional-resource-supply/scene-01-regional-resource-single-7396c6c1.schema7.json";
 const PUMP_BLUEPRINT =
   "src/tests/fixtures/blueprints/simulation/dense-projection/scene-03-dense-v2-warehouse-stats-c45d5354.schema7.json";
+
+function createWarehouseTestRegistry() {
+  return createNetworkRegistryContract({
+    formatVersion: 1,
+    items: [{ uuid: CUSTOM_ITEM_UUID, name: CUSTOM_ITEM_NAME, phase: "solid" }],
+    entities: [],
+    recipes: [],
+  });
+}
 
 function createTestItemDefinition(id: string, displayOrder: number): ItemDefinition {
   return {
@@ -830,6 +845,47 @@ describe("WarehouseStatsDialog 与 BasePanel 仓库统计组件行为", () => {
     }
   });
 
+  it("WarehouseStatsDialog 未运行仿真也可用中文当前名称、拼音或物品 ID 搜索，切换英语后沿用名称和 ID 匹配", async () => {
+    const { app, workspace } = createAppTestWorkspace(createWarehouseTestRegistry());
+    const editor = createEditorTestHost(workspace);
+    let mounted: Awaited<ReturnType<typeof mountTestComponent>> | undefined;
+    try {
+      app.internalActions.setLocale("zh-CN");
+      app.internalActions.openDialog("warehouse-stats");
+      mounted = await mountTestComponent(createElement(WarehouseStatsDialog, { appHost: app }));
+      const { container } = mounted;
+      const searchInput = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+      const readLabels = () =>
+        [...container.querySelectorAll(".warehouse-stats-item-cell")].map((cell) => cell.getAttribute("title"));
+
+      expect(readLabels()).toHaveLength(workspace.registry.itemDefinitions.length);
+      for (const query of ["碳块", "tk", "TK", "tankuai", CARBON_ITEM, " TK "]) {
+        await changeTestValue(searchInput, query);
+        expect(readLabels().filter((label) => label === "碳块"), query).toEqual(["碳块"]);
+      }
+      for (const query of [CUSTOM_ITEM_NAME, "XHJH", "xinghaijinghe"]) {
+        await changeTestValue(searchInput, query);
+        expect(readLabels(), query).toEqual([CUSTOM_ITEM_NAME]);
+      }
+
+      await changeTestValue(searchInput, "tankuai");
+      await act(async () => { app.internalActions.setLocale("en-US"); });
+      expect(readLabels()).not.toContain("Carbon");
+      await changeTestValue(searchInput, " CARBON ");
+      expect(readLabels()).toEqual(expect.arrayContaining(["Carbon", "Stabilized Carbon"]));
+      await changeTestValue(searchInput, " ITEM_CARBON_MTL ");
+      expect(readLabels()).toEqual(["Carbon"]);
+      await changeTestValue(searchInput, CUSTOM_ITEM_NAME);
+      expect(readLabels()).toEqual([CUSTOM_ITEM_NAME]);
+      await changeTestValue(searchInput, "XHJH");
+      expect(readLabels()).toEqual([]);
+    } finally {
+      await mounted?.unmount();
+      editor.dispose();
+      app.dispose();
+    }
+  });
+
   it("WarehouseStatsDialog 运行仿真时可搜到当前蓝图未生产且无统计记录的物品并置顶，也支持跨蓝图取消置顶", async () => {
     localStorage.setItem(WAREHOUSE_PINNED_ITEMS_KEY, JSON.stringify([SECOND_UNPRODUCED_ITEM]));
     const { app, workspace } = createAppTestWorkspace();
@@ -897,7 +953,8 @@ describe("WarehouseStatsDialog 与 BasePanel 仓库统计组件行为", () => {
   });
 
   it("WarehouseStatsDialog 搜索条件相同时，刷新仿真数值或点击置顶/取消置顶，物品行 DOM 顺序保持严格固定，且表头对齐类名存在", async () => {
-    const { app, workspace } = createAppTestWorkspace();
+    localStorage.setItem(WAREHOUSE_PINNED_ITEMS_KEY, JSON.stringify([CUSTOM_ITEM, CARBON_ITEM]));
+    const { app, workspace } = createAppTestWorkspace(createWarehouseTestRegistry());
     const editor = createEditorTestHost(workspace, {
       initialDocument: createWorldDocumentFromBlueprint(loadBlueprintFromFile(REGIONAL_SINGLE_BLUEPRINT)),
     });
@@ -907,16 +964,22 @@ describe("WarehouseStatsDialog 与 BasePanel 仓库统计组件行为", () => {
       getRegionalResourceSettings: (tag) => app.regionalSettings.getRegionResources(tag),
     });
     let mounted: Awaited<ReturnType<typeof mountTestComponent>> | undefined;
+    let mountedPanel: Awaited<ReturnType<typeof mountTestComponent>> | undefined;
     try {
+      app.internalActions.setLocale("zh-CN");
       app.regionalSettings.setRegionResources(WULING, [{ itemId: FINITE_ITEM, mode: "rate", perMinute: 60 }]);
       await host.actions.start();
       const standardTickRate = host.queries.getDocumentRuntimeStatus()!.standardTickRate;
       expect((await host.internalActions.syncToTick(standardTickRate * 10 + 1)).status).toBe("ready");
       expect(host.queries.getWarehouseStats()?.items[FINITE_ITEM]?.warehouseCount).toBe(10);
 
-      app.internalActions.openDialog("warehouse-stats");
+      mountedPanel = await mountTestComponent(createElement(BasePanel, { appHost: app }));
       mounted = await mountTestComponent(createElement(WarehouseStatsDialog, { appHost: app }));
       const { container } = mounted;
+      const panel = mountedPanel.container;
+      const moreButton = panel.querySelector<HTMLButtonElement>(".warehouse-stats-more-button")!;
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
+      await clickTestElement(moreButton);
 
       // 校验表头对齐类名与文本（无补满/清仓回调时显示“置顶”）
       const headRow = container.querySelector(".warehouse-stats-row-head")!;
@@ -935,6 +998,17 @@ describe("WarehouseStatsDialog 与 BasePanel 仓库统计组件行为", () => {
           .map((row) => row.querySelector(".warehouse-stats-item-cell")?.getAttribute("title") ?? "");
       const initialOrder = readRowOrder();
       expect(initialOrder).toHaveLength(workspace.registry.itemDefinitions.length);
+      const registryOrder = [...workspace.registry.itemDefinitions].sort(
+        (left, right) => left.displayOrder - right.displayOrder || left.id.localeCompare(right.id),
+      );
+      const standardLabelsExcept = (...itemIds: string[]) => registryOrder
+        .filter((item) => !itemIds.includes(item.id))
+        .map((item) => app.actions.translate(item.nameKey));
+      expect(initialOrder).toEqual([
+        "碳块",
+        CUSTOM_ITEM_NAME,
+        ...standardLabelsExcept(CARBON_ITEM, CUSTOM_ITEM),
+      ]);
 
       // 点击靠后行的置顶与取消置顶，DOM 行顺序保持严格不变
       const targetIndex = Math.min(80, initialOrder.length - 1);
@@ -971,6 +1045,36 @@ describe("WarehouseStatsDialog 与 BasePanel 仓库统计组件行为", () => {
 
       // 保持非空搜索条件不变时，置顶/取消置顶与刷新仿真数值后行 DOM 顺序依然固定
       const searchInput = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+      await changeTestValue(searchInput, "碳块");
+      expect(readRowOrder()).toEqual(["碳块", "稳定碳块"]);
+      const [carbonPin, stabilizedCarbonPin] = container.querySelectorAll<HTMLButtonElement>(
+        "button.warehouse-stats-pin-button",
+      );
+      const readPinCount = () => container.querySelector(".warehouse-stats-pin-counter")?.textContent;
+      const readPanelPinnedLabels = () =>
+        [...panel.querySelectorAll(".warehouse-stats-row.is-pinned .warehouse-stats-item-cell")]
+          .map((cell) => cell.getAttribute("title"));
+      expect(readPinCount()).toContain("2/10");
+      expect(readPanelPinnedLabels()).toContain("碳块");
+      expect(stabilizedCarbonPin!.getAttribute("aria-pressed")).toBe("false");
+      await clickTestElement(stabilizedCarbonPin!);
+      await settleTestDom();
+      expect(stabilizedCarbonPin!.getAttribute("aria-pressed")).toBe("true");
+      expect(readPinCount()).toContain("3/10");
+      expect(readPanelPinnedLabels()).toContain("稳定碳块");
+      expect(readRowOrder()).toEqual(["碳块", "稳定碳块"]);
+
+      expect(carbonPin!.getAttribute("aria-pressed")).toBe("true");
+      await clickTestElement(carbonPin!);
+      await settleTestDom();
+      expect(carbonPin!.getAttribute("aria-pressed")).toBe("false");
+      expect(readPinCount()).toContain("2/10");
+      expect(readPanelPinnedLabels()).not.toContain("碳块");
+      expect(readPanelPinnedLabels()).toContain("稳定碳块");
+      expect(readRowOrder()).toEqual(["碳块", "稳定碳块"]);
+      await changeTestValue(searchInput, "");
+      expect(readRowOrder()).toEqual(initialOrder);
+
       await changeTestValue(searchInput, "矿");
       const filteredOrder = readRowOrder();
       expect(filteredOrder.length).toBeGreaterThan(1);
@@ -1001,8 +1105,21 @@ describe("WarehouseStatsDialog 与 BasePanel 仓库统计组件行为", () => {
       expect(headRow.querySelector(".warehouse-stats-head-actions")?.textContent).toBe(
         app.actions.translate("warehouseStats.actions"),
       );
+
+      await changeTestValue(searchInput, "");
+      expect(readRowOrder()).toEqual(initialOrder);
+      await clickTestElement(container.querySelector<HTMLButtonElement>(".warehouse-stats-dialog-close")!);
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
+      await clickTestElement(moreButton);
+      expect(readRowOrder()).toEqual([
+        "稳定碳块",
+        CUSTOM_ITEM_NAME,
+        ...standardLabelsExcept(STABILIZED_CARBON_ITEM, CUSTOM_ITEM),
+      ]);
+      expect(readPinCount()).toContain("2/10");
     } finally {
       await mounted?.unmount();
+      await mountedPanel?.unmount();
       host.dispose();
       editor.dispose();
       app.dispose();
@@ -1187,6 +1304,20 @@ describe("WarehouseStatsDialog 与 BasePanel 仓库统计组件行为", () => {
       const eleventhButton = findDialogRow(eleventhLabel).querySelector<HTMLButtonElement>("button.warehouse-stats-pin-button")!;
       expect(eleventhButton.disabled).toBe(true);
       expect(JSON.parse(localStorage.getItem(WAREHOUSE_PINNED_ITEMS_KEY) ?? "[]")).toEqual(itemIds.slice(0, 10));
+
+      await clickTestElement(eleventhButton);
+      expect(eleventhButton.getAttribute("aria-pressed")).toBe("false");
+      expect(container.querySelector(".warehouse-stats-pin-counter")?.textContent).toContain("10/10");
+      await clickTestElement(tenthButton);
+      expect(container.querySelector(".warehouse-stats-pin-counter")?.textContent).toContain("9/10");
+      expect(eleventhButton.disabled).toBe(false);
+      await clickTestElement(eleventhButton);
+      expect(eleventhButton.getAttribute("aria-pressed")).toBe("true");
+      expect(container.querySelector(".warehouse-stats-pin-counter")?.textContent).toContain("10/10");
+      expect(JSON.parse(localStorage.getItem(WAREHOUSE_PINNED_ITEMS_KEY) ?? "[]")).toEqual([
+        ...itemIds.slice(0, 9),
+        itemIds[10],
+      ]);
     } finally {
       await mountedDialog?.unmount();
       await mountedPanel?.unmount();

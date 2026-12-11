@@ -95,6 +95,7 @@ export interface SimulationAdmissionRule {
   readonly itemId: string | null;
   readonly limit: number | null;
   readonly perMinuteLimit: number | null;
+  readonly rateWindowSeconds?: 10 | 60;
 }
 
 export interface SimulationCompileDiagnostic {
@@ -296,6 +297,11 @@ export interface CompiledSimulationDevice {
   readonly portIds: readonly string[];
   readonly routing: Record<string, CompiledSimulationRoutingEntry>;
   readonly configHash: string;
+  readonly cheatSource?: {
+    readonly slotId: string;
+    readonly itemId: string | null;
+    readonly itemsPerMinute: number;
+  };
   // AI-REMOVED 2026-08-02:
   // Reason: isProducer 是 registry EntityDefinition.tags 的重复派生值。
   // Trigger: Worker runtime 直接查询 registry definition。
@@ -703,6 +709,7 @@ export interface RuntimeAdmissionCounterSnapshot {
   readonly perMinuteLimit: number | null;
   readonly rateWindowCount: number;
   /** 已完成窗口的计数环形缓冲（最多 6 个 = ADMISSION_RATE_WINDOWS_PER_MINUTE）。最旧窗口可能仅部分落入 60 秒，oneMinuteCount 需配合 moveTicks 精确计算。 */
+  // AI-CORRECTION 2026-12-10: 作弊口只保留 1 个已完成的 60 秒窗口，滚动计数按实际搬运 tick 投影。
   readonly pastWindowCounts: readonly number[];
   /** 每次物品通过准入口输出口的 tick 号（用于精确计算过去一分钟真实通过数量）。 */
   readonly moveTicks: readonly number[];

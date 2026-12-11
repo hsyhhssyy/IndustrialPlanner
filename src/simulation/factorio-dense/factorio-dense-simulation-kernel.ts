@@ -12,7 +12,16 @@ import { compileDeviceStates, DeviceStateRuntime, type DeviceStateCheckpoint } f
 // Original code:
 // import { resolveLocalRangeGridRect } from "@/shared/geometry/entity-range";
 
-import { ADMISSION_RATE_WINDOWS_PER_MINUTE } from "@/domain/registry";
+import { CHEAT_SOURCE_BATCH_SECONDS } from "@/shared/cheat-source";
+// AI-REMOVED 2026-12-10:
+// Reason: 每分钟窗口数由编译后端口的窗口时长计算。
+// Trigger: 作弊口只使用一个 60 秒窗口。
+// Evidence: 原常量只表达每分钟有六个 10 秒窗口。
+// Replacement: compileAdmissionRuntime 中的 60 / windowSeconds。
+// Risk: Low
+// Human Review: Required
+// Original code:
+// import { ADMISSION_RATE_WINDOWS_PER_MINUTE } from "@/domain/registry";
 import { REBUILDING_SUPPLY_PORT_DEFINITION_ID } from "@/shared/regional-rebuilding-depot";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import type {
@@ -154,6 +163,7 @@ export interface FactorioDenseKernelCheckpoint {
   readonly baseBatteryJoules: number;
   readonly nextRecipeRunId: number;
   readonly waterPurifierManualRemainders: Float64Array;
+  readonly cheatSourceItems: readonly (readonly [slotIndex: number, itemIndex: number])[];
   readonly warehouseStatsBuckets: readonly FactorioDenseWarehouseStatsBucket[];
   readonly warehouseProducedTotals: Float64Array;
   readonly warehouseConsumedTotals: Float64Array;
@@ -201,6 +211,9 @@ interface FactorioDenseTransferAccumulator {
 interface FactorioDenseAdmissionRuntime {
   readonly portIds: readonly string[];
   readonly portIndexesById: ReadonlyMap<string, number>;
+  readonly portIndexesByDevice: ReadonlyMap<number, readonly number[]>;
+  readonly portIndexesByWindow: ReadonlyMap<number, readonly number[]>;
+  readonly windowSecondsByPortIndex: Uint8Array;
   readonly deviceIndexes: Uint32Array;
   readonly directDepositFlags: Uint8Array;
   readonly itemIndexes: Int32Array;
@@ -270,6 +283,8 @@ export class FactorioDenseSimulationKernel {
   private regionalGateEpochNumber: number | null = null;
   private readonly admission: FactorioDenseAdmissionRuntime;
   private readonly waterPurifierManualRemainders: Float64Array;
+  private readonly cheatSourcesBySlotIndex = new Map<number, { itemsPerMinute: number; itemIndex: number }>();
+  private cheatSourceItemsSnapshot: FactorioDenseKernelCheckpoint["cheatSourceItems"] | null = null;
   private warehouseStatsBuckets: FactorioDenseWarehouseStatsBucket[] = [];
   private currentTickProduced = new Map<number, number>();
   private currentTickConsumed = new Map<number, number>();
@@ -297,6 +312,17 @@ export class FactorioDenseSimulationKernel {
     this.regionalOptions = regionalOptions ?? null;
     this.lookup = createFactorioDenseTopologyLookup(layout.dictionary);
     this.state = new FactorioDenseRuntimeState(layout);
+    for (const device of Object.values(topology.devices)) {
+      const source = device.cheatSource;
+      if (source === undefined) continue;
+      const slotIndex = this.lookup.slotIndexById.get(source.slotId);
+      if (slotIndex === undefined) continue;
+      const itemIndex = source.itemId === null ? undefined : this.lookup.itemIndexById.get(source.itemId);
+      this.cheatSourcesBySlotIndex.set(slotIndex, {
+        itemsPerMinute: source.itemsPerMinute,
+        itemIndex: itemIndex ?? FACTORIO_DENSE_INDEX_NONE,
+      });
+    }
     const rebuildingDepot = topology.regionalRebuildingDepot;
     if (rebuildingDepot !== undefined) {
       this.rebuildingDepotRecipe = {
@@ -578,7 +604,12 @@ export class FactorioDenseSimulationKernel {
       return;
     }
 
-    const ignoreStock = itemIndex !== FACTORIO_DENSE_INDEX_NONE && patch.ignoreStock;
+    const source = this.cheatSourcesBySlotIndex.get(stockView);
+    if (source !== undefined && source.itemIndex !== itemIndex) {
+      source.itemIndex = itemIndex;
+      this.cheatSourceItemsSnapshot = null;
+    }
+    const ignoreStock = source === undefined && itemIndex !== FACTORIO_DENSE_INDEX_NONE && patch.ignoreStock;
     this.cancelDeviceRecipes(deviceIndex);
     for (const slotIndex of targetSlotIndexes) {
       this.state.writeSlot(slotIndex, { itemIndex: FACTORIO_DENSE_INDEX_NONE, count: 0, reserved: 0, ignoreStock });
@@ -614,7 +645,9 @@ export class FactorioDenseSimulationKernel {
     if (admissionIndex === undefined) return;
     if (reset.scope === "rate-window") {
       this.admission.windowCounts[admissionIndex] = 0;
-      this.admission.windowStartTicks[admissionIndex] = this.resolveAdmissionWindowStartTick();
+      this.admission.windowStartTicks[admissionIndex] = this.resolveAdmissionWindowStartTick(
+        this.admission.windowSecondsByPortIndex[admissionIndex]!,
+      );
       this.admission.pastWindowCounts[admissionIndex] = [];
       this.admission.moveTicks[admissionIndex] = [];
     } else {
@@ -625,6 +658,11 @@ export class FactorioDenseSimulationKernel {
   }
 
   public createCheckpoint(): FactorioDenseKernelCheckpoint {
+    // 多个检查点可以安全共享选品快照，库存变化独立记录。
+    this.cheatSourceItemsSnapshot ??= Object.freeze(
+      Array.from(this.cheatSourcesBySlotIndex, ([slotIndex, source]) =>
+        Object.freeze([slotIndex, source.itemIndex] as const)),
+    );
     return {
       deviceStates: this.deviceStates.checkpoint(),
       cultivation: this.cultivation.checkpoint(),
@@ -659,6 +697,7 @@ export class FactorioDenseSimulationKernel {
       baseBatteryJoules: this.baseBatteryJoulesValue,
       nextRecipeRunId: this.nextRecipeRunId,
       waterPurifierManualRemainders: this.waterPurifierManualRemainders.slice(),
+      cheatSourceItems: this.cheatSourceItemsSnapshot,
       warehouseStatsBuckets: this.warehouseStatsBuckets.map(cloneWarehouseStatsBucket),
       warehouseProducedTotals: this.warehouseProducedTotals.slice(),
       warehouseConsumedTotals: this.warehouseConsumedTotals.slice(),
@@ -719,6 +758,13 @@ export class FactorioDenseSimulationKernel {
     this.nextRecipeRunId = checkpoint.nextRecipeRunId;
     this.rebuildStateEnvironment();
     this.waterPurifierManualRemainders.set(checkpoint.waterPurifierManualRemainders);
+    for (const [slotIndex, itemIndex] of checkpoint.cheatSourceItems) {
+      const source = this.cheatSourcesBySlotIndex.get(slotIndex);
+      if (source !== undefined && source.itemIndex !== itemIndex) {
+        source.itemIndex = itemIndex;
+        this.cheatSourceItemsSnapshot = null;
+      }
+    }
     this.warehouseStatsBuckets = checkpoint.warehouseStatsBuckets.map(
       cloneWarehouseStatsBucket,
     );
@@ -875,6 +921,19 @@ export class FactorioDenseSimulationKernel {
           const slotIndex = this.lookup.slotIndexById.get(slotId);
           const previousSlotIndex = previous.lookup.slotIndexById.get(slotId);
           if (slotIndex === undefined || previousSlotIndex === undefined) continue;
+          const source = this.cheatSourcesBySlotIndex.get(slotIndex);
+          if (source !== undefined) {
+            const previousSource = previous.cheatSourcesBySlotIndex.get(previousSlotIndex);
+            if (previousSource === undefined) continue;
+            const previousSourceItemId = previous.topology.devices[deviceId]?.cheatSource?.itemId;
+            const previousItemIndex = mapFactorioDenseItemIndex(previous.layout, this.lookup, previousSource.itemIndex);
+            // 嵌入场景重装时，运行中的换料选择也可能被写回新拓扑。
+            if (previousSourceItemId !== device.cheatSource?.itemId && previousItemIndex !== source.itemIndex) continue;
+            if (source.itemIndex !== previousItemIndex) {
+              source.itemIndex = previousItemIndex;
+              this.cheatSourceItemsSnapshot = null;
+            }
+          }
           const previousStorageIndex = previous.layout.slotStorageIndexes[previousSlotIndex]!;
           const previousOwnsStorage = previousStorageIndex === previousSlotIndex;
           const previousItemIndex = previousOwnsStorage
@@ -1142,6 +1201,7 @@ export class FactorioDenseSimulationKernel {
     this.flushCultivationChanges();
     this.advanceRunningRecipes();
     this.applyWaterPurifierManualOutput();
+    this.applyCheatSourceBatches();
 
     this.moveExternalTransfers(transfers);
   }
@@ -2683,12 +2743,15 @@ export class FactorioDenseSimulationKernel {
       const port = this.topology.ports[portId];
       const previousPort = previous.topology.ports[portId];
       const previousIndex = previous.admission.portIndexesById.get(portId);
+      const windowSeconds = this.admission.windowSecondsByPortIndex[index]!;
+      this.admission.windowStartTicks[index] = this.resolveAdmissionWindowStartTick(windowSeconds);
       if (
         port === undefined
         || previousPort === undefined
         || previousIndex === undefined
         || !preservedDeviceIds.has(port.deviceId)
         || port.admissionRule?.itemId !== previousPort.admissionRule?.itemId
+        || windowSeconds !== previous.admission.windowSecondsByPortIndex[previousIndex]
       ) {
         continue;
       }
@@ -2881,6 +2944,21 @@ export class FactorioDenseSimulationKernel {
     }
   }
 
+  private applyCheatSourceBatches(): void {
+    if (this.cheatSourcesBySlotIndex.size === 0) return;
+    const periodTicks = CHEAT_SOURCE_BATCH_SECONDS * this.topology.standardTickRate;
+    if ((this.currentTickNumber - 1) % periodTicks !== 0) return;
+    for (const [slotIndex, { itemsPerMinute, itemIndex }] of this.cheatSourcesBySlotIndex) {
+      if (itemIndex === FACTORIO_DENSE_INDEX_NONE) continue;
+      const slot = this.state.readSlot(slotIndex);
+      if (slot.itemIndex !== FACTORIO_DENSE_INDEX_NONE && slot.itemIndex !== itemIndex) continue;
+      const amount = Math.min(itemsPerMinute, this.getRemainingCapacity(slotIndex));
+      if (amount <= 0) continue;
+      this.state.produce(slotIndex, itemIndex, amount);
+      this.refreshTransportComponentForSlot(slotIndex);
+    }
+  }
+
   private applyWaterPurifierManualOutput(): void {
     for (let deviceIndex = 0; deviceIndex < this.layout.dictionary.deviceIds.length; deviceIndex += 1) {
       const device = this.requireDevice(deviceIndex);
@@ -3008,6 +3086,9 @@ export class FactorioDenseSimulationKernel {
       && this.topology.ports[portId]?.admissionRule !== undefined
     );
     const portIndexesById = new Map(portIds.map((portId, index) => [portId, index]));
+    const portIndexesByDevice = new Map<number, number[]>();
+    const portIndexesByWindow = new Map<number, number[]>();
+    const windowSecondsByPortIndex = new Uint8Array(portIds.length);
     const deviceIndexes = new Uint32Array(portIds.length);
     const directDepositFlags = new Uint8Array(portIds.length);
     const itemIndexes = new Int32Array(portIds.length);
@@ -3023,6 +3104,9 @@ export class FactorioDenseSimulationKernel {
         throw new Error(`Dense admission port "${port.id}" references an unknown device.`);
       }
       deviceIndexes[index] = deviceIndex;
+      const devicePortIndexes = portIndexesByDevice.get(deviceIndex) ?? [];
+      devicePortIndexes.push(index);
+      portIndexesByDevice.set(deviceIndex, devicePortIndexes);
       if (this.topology.regionalRebuildingDepot !== undefined
         && this.topology.devices[port.deviceId]?.definitionId === REBUILDING_SUPPLY_PORT_DEFINITION_ID) {
         directDepositFlags[index] = 1;
@@ -3031,9 +3115,14 @@ export class FactorioDenseSimulationKernel {
         ? FACTORIO_DENSE_INDEX_NONE
         : (this.lookup.itemIndexById.get(rule.itemId) ?? FACTORIO_DENSE_INDEX_NONE);
       limits[index] = rule.limit ?? -1;
+      const windowSeconds = rule.rateWindowSeconds ?? 10;
+      windowSecondsByPortIndex[index] = windowSeconds;
+      const windowPortIndexes = portIndexesByWindow.get(windowSeconds) ?? [];
+      windowPortIndexes.push(index);
+      portIndexesByWindow.set(windowSeconds, windowPortIndexes);
       perWindowLimits[index] = rule.perMinuteLimit === null
         ? -1
-        : Math.floor(rule.perMinuteLimit / ADMISSION_RATE_WINDOWS_PER_MINUTE);
+        : Math.floor(rule.perMinuteLimit / (60 / windowSeconds));
     }
 
     const admissionIndexByDeviceId = new Map<string, number>();
@@ -3058,6 +3147,9 @@ export class FactorioDenseSimulationKernel {
     return {
       portIds,
       portIndexesById,
+      portIndexesByDevice,
+      portIndexesByWindow,
+      windowSecondsByPortIndex,
       deviceIndexes,
       directDepositFlags,
       itemIndexes,
@@ -3073,24 +3165,58 @@ export class FactorioDenseSimulationKernel {
     };
   }
 
+  // AI-REMOVED 2026-12-10:
+  // Reason: 准入口按时长预分组，只有窗口边界才访问对应端口。
+  // Trigger: 作弊准入口引入 60 秒窗口并要求普通 tick 无逐口扫描。
+  // Evidence: 旧实现每 tick 对全部准入口比较同一个 10 秒窗口起点。
+  // Replacement: 下方使用 portIndexesByWindow 的 normalizeAdmissionWindows。
+  // Risk: Low
+  // Human Review: Required
+  // Original code:
+  // private normalizeAdmissionWindows(): void {
+  //   const windowStartTick = this.resolveAdmissionWindowStartTick();
+  //   const cutoff = this.currentTickNumber - this.topology.standardTickRate * 60;
+  //   for (let index = 0; index < this.admission.portIds.length; index += 1) {
+  //     if (this.admission.windowStartTicks[index] === windowStartTick) continue;
+  //     const past = this.admission.pastWindowCounts[index]!;
+  //     past.push(this.admission.windowCounts[index]!);
+  //     if (past.length > ADMISSION_RATE_WINDOWS_PER_MINUTE) past.shift();
+  //     this.admission.windowCounts[index] = 0;
+  //     this.admission.windowStartTicks[index] = windowStartTick;
+  //     this.admission.moveTicks[index] = this.admission.moveTicks[index]!
+  //       .filter((tickNumber) => tickNumber > cutoff);
+  //     this.state.dirtyDeviceIndexes.add(this.admission.deviceIndexes[index]!);
+  //   }
+  // }
+  //
+  // private resolveAdmissionWindowStartTick(): number {
+  //   const windowTicks = Math.max(1, this.topology.standardTickRate * 10);
+  //   return 1 + Math.floor(Math.max(0, this.currentTickNumber - 1) / windowTicks) * windowTicks;
+  // }
   private normalizeAdmissionWindows(): void {
-    const windowStartTick = this.resolveAdmissionWindowStartTick();
-    const cutoff = this.currentTickNumber - this.topology.standardTickRate * 60;
-    for (let index = 0; index < this.admission.portIds.length; index += 1) {
-      if (this.admission.windowStartTicks[index] === windowStartTick) continue;
-      const past = this.admission.pastWindowCounts[index]!;
-      past.push(this.admission.windowCounts[index]!);
-      if (past.length > ADMISSION_RATE_WINDOWS_PER_MINUTE) past.shift();
-      this.admission.windowCounts[index] = 0;
-      this.admission.windowStartTicks[index] = windowStartTick;
-      this.admission.moveTicks[index] = this.admission.moveTicks[index]!
-        .filter((tickNumber) => tickNumber > cutoff);
-      this.state.dirtyDeviceIndexes.add(this.admission.deviceIndexes[index]!);
+    const tickNumber = this.currentTickNumber;
+    const ticksPerSecond = this.topology.standardTickRate;
+    for (const [windowSeconds, portIndexes] of this.admission.portIndexesByWindow) {
+      const windowTicks = windowSeconds * ticksPerSecond;
+      if ((tickNumber - 1) % windowTicks !== 0) continue;
+      const cutoff = tickNumber - ticksPerSecond * 60;
+      const windowsPerMinute = 60 / windowSeconds;
+      for (const index of portIndexes) {
+        if (this.admission.windowStartTicks[index] === tickNumber) continue;
+        const past = this.admission.pastWindowCounts[index]!;
+        past.push(this.admission.windowCounts[index]!);
+        if (past.length > windowsPerMinute) past.shift();
+        this.admission.windowCounts[index] = 0;
+        this.admission.windowStartTicks[index] = tickNumber;
+        this.admission.moveTicks[index] = this.admission.moveTicks[index]!
+          .filter((moveTick) => moveTick > cutoff);
+        this.state.dirtyDeviceIndexes.add(this.admission.deviceIndexes[index]!);
+      }
     }
   }
 
-  private resolveAdmissionWindowStartTick(): number {
-    const windowTicks = Math.max(1, this.topology.standardTickRate * 10);
+  private resolveAdmissionWindowStartTick(windowSeconds: number): number {
+    const windowTicks = Math.max(1, this.topology.standardTickRate * windowSeconds);
     return 1 + Math.floor(Math.max(0, this.currentTickNumber - 1) / windowTicks) * windowTicks;
   }
 
@@ -3179,8 +3305,17 @@ export class FactorioDenseSimulationKernel {
     deviceIndex: number,
   ): RuntimeDeviceSnapshot["admissionCounters"] {
     const result: RuntimeDeviceSnapshot["admissionCounters"] = {};
-    for (let index = 0; index < this.admission.portIds.length; index += 1) {
-      if (this.admission.deviceIndexes[index] !== deviceIndex) continue;
+    // AI-REMOVED 2026-12-10:
+    // Reason: 按设备查询快照不应遍历其他设备的端口。
+    // Trigger: 作弊准入口与已有准入口共用仿真快照。
+    // Evidence: 原循环逐个对比运行时准入口的 deviceIndex。
+    // Replacement: compileAdmissionRuntime 生成的 portIndexesByDevice。
+    // Risk: Low
+    // Human Review: Required
+    // Original code:
+    // for (let index = 0; index < this.admission.portIds.length; index += 1) {
+    //   if (this.admission.deviceIndexes[index] !== deviceIndex) continue;
+    for (const index of this.admission.portIndexesByDevice.get(deviceIndex) ?? []) {
       const port = this.topology.ports[this.admission.portIds[index]!];
       const rule = port?.admissionRule;
       if (port === undefined || rule === null || rule === undefined) continue;

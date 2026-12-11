@@ -1,3 +1,4 @@
+import { CHEAT_SOURCE_RATE_CONFIG_KEY, getCheatSourceBatchLimit, resolveCheatSourceBatchSize } from "@/shared/cheat-source";
 import { useState } from "react";
 
 import LucideCircleDashed from "~icons/lucide/circle-dashed";
@@ -22,6 +23,7 @@ interface InfiniteStorageRow {
   readonly storageGroupId: string;
   readonly slotId: string;
   readonly itemTypePath: string;
+  readonly lockPath: string;
   readonly initialCountPath: string;
   readonly ignoreStockPath: string;
   readonly capacity: number;
@@ -44,6 +46,9 @@ export function InfiniteStorageInspector({
   translate: (key: string) => string;
 }) {
   const mode = useInspectorRenderMode();
+  const sourceLimit = getCheatSourceBatchLimit(definition.id);
+  const sourceRate = sourceLimit === undefined ? undefined
+    : resolveCheatSourceBatchSize(entity.config[CHEAT_SOURCE_RATE_CONFIG_KEY], sourceLimit);
   const [pendingSlotId, setPendingSlotId] = useState<string | null>(null);
   const rows = resolveInfiniteStorageRows(declaration, definition, entity);
   const itemById = new Map(
@@ -70,8 +75,9 @@ export function InfiniteStorageInspector({
 
       appHost.workspace.editor?.actions.patchEntityConfig(entity.id, {
         [row.itemTypePath]: itemId,
-        [row.initialCountPath]: row.capacity,
-        [row.ignoreStockPath]: true,
+        ...(sourceLimit === undefined ? {} : { [row.lockPath]: null }),
+        [row.initialCountPath]: sourceLimit === undefined ? row.capacity : 0,
+        [row.ignoreStockPath]: sourceLimit === undefined,
       });
     } finally {
       setPendingSlotId((current) => current === row.slotId ? null : current);
@@ -81,8 +87,9 @@ export function InfiniteStorageInspector({
   const clearItem = (row: InfiniteStorageRow) => {
     appHost.workspace.editor?.actions.patchEntityConfig(entity.id, {
       [row.itemTypePath]: null,
-      [row.initialCountPath]: row.capacity,
-      [row.ignoreStockPath]: true,
+      ...(sourceLimit === undefined ? {} : { [row.lockPath]: null }),
+      [row.initialCountPath]: sourceLimit === undefined ? row.capacity : 0,
+      [row.ignoreStockPath]: sourceLimit === undefined,
     });
   };
 
@@ -93,7 +100,7 @@ export function InfiniteStorageInspector({
       data-device-class={deviceClass}
       dataInspectorKey="infinite-storage"
       data-render-mode={mode}
-      title={translate("inspector.infiniteStorage.title")}
+      title={translate(sourceLimit === undefined ? "inspector.infiniteStorage.title" : "inspector.cheatSource.title")}
     >
       <div className={cm(styles, "warehouse-link-list")}>
         {rows.map((row, index) => {
@@ -101,7 +108,7 @@ export function InfiniteStorageInspector({
             ? null
             : itemById.get(row.currentItemId) ?? null;
           const itemLabel = itemDefinition === null
-            ? translate("inspector.infiniteStorage.selectItem")
+            ? translate(sourceLimit === undefined ? "inspector.infiniteStorage.selectItem" : "inspector.cheatSource.selectItem")
             : translate(itemDefinition.nameKey);
           const infiniteLabel = translate("inspector.infiniteStorage.infinite");
           const clearLabel = translate("inspector.infiniteStorage.clear");
@@ -110,6 +117,7 @@ export function InfiniteStorageInspector({
             <div
               className={cm(styles, "warehouse-link-row")}
               data-infinite-storage-row
+              data-cheat-source={sourceLimit !== undefined ? "" : undefined}
               data-is-pipe={row.isPipe ? "true" : "false"}
               data-link-domain={row.domain}
               data-slot-id={row.slotId}
@@ -141,7 +149,7 @@ export function InfiniteStorageInspector({
                 </span>
                 <span className={cm(styles, "warehouse-link-item-name")}>{itemLabel}</span>
               </button>
-              <span
+              {sourceLimit === undefined && <span
                 aria-label={infiniteLabel}
                 className={cm(styles, "infinite-storage-infinity-symbol")}
                 data-static-infinity
@@ -149,7 +157,7 @@ export function InfiniteStorageInspector({
                 title={infiniteLabel}
               >
                 <span aria-hidden="true">∞</span>
-              </span>
+              </span>}
               <button
                 aria-label={clearLabel}
                 className={cm(styles, "warehouse-link-action-button warehouse-link-clear-button")}
@@ -165,6 +173,35 @@ export function InfiniteStorageInspector({
             </div>
           );
         })}
+        {sourceLimit !== undefined && sourceRate !== undefined && (
+          <label className={cm(styles, "cheat-source-rate-row")}>
+            {translate("inspector.cheatSource.itemsPerMinute")}
+            <input
+              className={cm(styles, "cheat-source-rate-input")}
+              key={`${entity.id}:${sourceRate}`}
+              type="number"
+              min={1}
+              max={sourceLimit}
+              step={1}
+              defaultValue={sourceRate}
+              onKeyDown={event => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                }
+              }}
+              onBlur={event => {
+                const { currentTarget } = event;
+                const value = currentTarget.valueAsNumber;
+                const next = Number.isFinite(value) ? resolveCheatSourceBatchSize(value, sourceLimit) : sourceRate;
+                currentTarget.value = String(next);
+                if (next !== sourceRate) appHost.workspace.editor?.actions.patchEntityConfig(entity.id, {
+                  [CHEAT_SOURCE_RATE_CONFIG_KEY]: next,
+                });
+              }}
+            />
+          </label>
+        )}
       </div>
     </InspectorCollapsiblePanel>
   );
@@ -205,10 +242,13 @@ function resolveInfiniteStorageRows(
 
       const itemTypePath = `storageSlotGroups[${storageGroupIndex}].slots[${slotIndex}].initialItemType`;
       const configuredItemType = entity.config[itemTypePath];
+      const lockPath = `storageSlotGroups[${storageGroupIndex}].slots[${slotIndex}].lock`;
+      const configuredLock = entity.config[lockPath];
       rows.push({
         storageGroupId,
         slotId: slot.id,
         itemTypePath,
+        lockPath,
         initialCountPath: `storageSlotGroups[${storageGroupIndex}].slots[${slotIndex}].initialCount`,
         ignoreStockPath: `storageSlotGroups[${storageGroupIndex}].slots[${slotIndex}].ignoreStock`,
         capacity: slot.capacity,
@@ -216,7 +256,7 @@ function resolveInfiniteStorageRows(
           ? configuredItemType
           : configuredItemType === null
             ? null
-            : slot.initialItemType,
+            : slot.initialItemType ?? (typeof configuredLock === "string" ? configuredLock : null),
         domain: storageGroup.kind,
         isPipe,
       });
