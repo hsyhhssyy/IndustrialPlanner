@@ -746,18 +746,23 @@ export function SelectionInspectorSlot({
             slotState.selectedDefinition.id,
           );
 
-          if (isDedicatedLogistics && renderedInspectorsWithBehaviors.length > 0) {
+          const logisticsDeleteButtonIds = isDedicatedLogistics
+            ? SELECTION_LOGISTICS_SEGMENT_BUTTON_IDS.filter(
+                (buttonId) => appHost.mainCanvas.getFloatingButtonAvailability(buttonId).supported,
+              )
+            : [];
+          if (logisticsDeleteButtonIds.length > 0 && renderedInspectorsWithBehaviors.length > 0) {
             return [
               renderedInspectorsWithBehaviors[0],
               <div
                 key="logistics-segment-delete"
                 className={cm(styles, "selection-inspector-action-button-list")}
-                style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}
+                style={{ gridTemplateColumns: `repeat(${logisticsDeleteButtonIds.length}, minmax(0, 1fr))` }}
               >
                 <CanvasFloatingToolbarButtonStrip
                   canvas={appHost.mainCanvas}
                   buttonClassName={cm(styles, "selection-inspector-action-button")}
-                  buttonIds={SELECTION_LOGISTICS_SEGMENT_BUTTON_IDS}
+                  buttonIds={logisticsDeleteButtonIds}
                   iconClassName={cm(styles, "selection-inspector-action-icon")}
                   labelClassName={cm(styles, "selection-inspector-action-label")}
                   showLabels

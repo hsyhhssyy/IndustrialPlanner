@@ -18,6 +18,7 @@ import type { WorldEntity } from "@/domain/document/world-document";
 import { EntityCollectionType } from "@/domain/editor/types/editor-types";
 import type { GridPoint, GridRect } from "@/domain/shared/grid";
 import type { EntityDefinition } from "@/domain/registry/types/entity-definition";
+import { runInAction } from "mobx";
 
 import type { GestureHandleResult, GestureMappingModule } from "../types";
 import { placeBlueprintFromMoveAndContinue } from "./hypergryph-blueprint-placement-gesture-module";
@@ -160,7 +161,7 @@ export function createHypergryphMoveGestureModule(): GestureMappingModule<AppHos
     ],
     acceptsLongPress(context) {
       const tool = context.canvas.state.activeTool;
-      return tool === "select" || tool === "marquee";
+      return (tool === "select" || tool === "marquee") && context.canvas.isOperationEnabled("move");
     },
     handle(event, context) {
       if (
@@ -431,7 +432,8 @@ export function createHypergryphMoveGestureModule(): GestureMappingModule<AppHos
           return tryEnterMoveModeFromPointerEvent({
             canvas: context.canvas,
             editor,
-            pointerEntity: event.pointerEntity,
+            // 框选按鼠标按下点查询设备，越过拖动阈值时命中的设备不能作为替代目标。
+            pointerEntity: null,
             candidatePosition: event.startPosition,
             menuPosition: event.startPosition,
             enterPosition: event.position,
@@ -546,6 +548,8 @@ function tryEnterMoveModeFromPointerEvent(options: {
   directInitialMousePosition: GesturePosition | null;
   menuInitialMousePosition: GesturePosition | null;
 }): GestureHandleResult {
+  if (!options.canvas.isOperationEnabled("move")) return { status: "ignored" };
+
   const previousTool = options.canvas.state.activeTool;
   const selection = options.editor.state.collections[EntityCollectionType.selection];
   const filterCandidate = previousTool === "marquee"
@@ -566,6 +570,7 @@ function tryEnterMoveModeFromPointerEvent(options: {
       position: options.menuPosition,
       candidates,
       onSelect: (entity) => {
+        if (!options.canvas.isOperationEnabled("move")) return;
         tryEnterMoveMode({
           canvas: options.canvas,
           editor: options.editor,
@@ -672,7 +677,7 @@ function tryEnterMoveModeFromSelection(options: {
   }
 
   const selection = options.editor.state.collections[EntityCollectionType.selection];
-  if (selection.length === 0) {
+  if (selection.length === 0 || !options.canvas.isOperationEnabled("move")) {
     return { status: "ignored" };
   }
 
@@ -757,11 +762,11 @@ function finalizeMoveEnter(options: {
       return { status: "ignored" };
     }
 
-    options.canvas.state.runtime.movePointerMode = options.source;
-    options.canvas.state.runtime.moveAnchor = options.source === "touch"
-      ? options.anchor
-      : null;
-    options.canvas.state.runtime.moveEnterFrom = options.previousTool;
+    runInAction(() => {
+      options.canvas.state.runtime.movePointerMode = options.source;
+      options.canvas.state.runtime.moveAnchor = options.source === "touch" ? options.anchor : null;
+      options.canvas.state.runtime.moveEnterFrom = options.previousTool;
+    });
 
     if (
       options.source === "mouse"
@@ -1416,13 +1421,15 @@ function deleteMoveOperation(
   editor: EditorContract,
 ): void {
   const shouldReturnToMarquee = canvas.state.runtime.moveEnterFrom === "marquee";
+  const source = canvas.state.runtime.movePointerMode ?? "mouse";
 
   try {
     editor.actions.cancelMoveOperationDraft();
     editor.actions.deleteCollection(EntityCollectionType.selection);
   } finally {
     clearMoveUi(canvas);
-    canvas.actions.setActiveTool(shouldReturnToMarquee ? "marquee" : "select");
+    canvas.actions.setActiveTool("select");
+    if (shouldReturnToMarquee) triggerPlacementMarqueeToolTap(canvas, source);
   }
 }
 
@@ -1436,11 +1443,13 @@ export function cleanupMoveOperationDraft(canvas: CanvasInteractionController): 
 }
 
 function clearMoveUi(canvas: CanvasInteractionController): void {
-  canvas.state.runtime.moveAnchor = null;
-  canvas.state.runtime.moveEnterFrom = null;
-  canvas.state.runtime.movePointerMode = null;
-  canvas.actions.hideCanvasFloatingToolbar();
-  canvas.actions.hideCanvasRightDockToolbar();
+  runInAction(() => {
+    canvas.state.runtime.moveAnchor = null;
+    canvas.state.runtime.moveEnterFrom = null;
+    canvas.state.runtime.movePointerMode = null;
+    canvas.actions.hideCanvasFloatingToolbar();
+    canvas.actions.hideCanvasRightDockToolbar();
+  });
 }
 
 /**

@@ -917,6 +917,8 @@
   z-index: 4;
   display: inline-flex;
   align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
   pointer-events: auto;
 }
 
@@ -952,6 +954,114 @@
   width: 22px;
   height: 22px;
   fill: currentColor;
+}
+
+.canvas-bottom-left-secondary-toolbar-button.canvas-base-menu-trigger {
+  width: auto;
+  padding: 0 9px 0 11px;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.canvas-base-menu-trigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.canvas-base-menu-arrow,
+.canvas-base-menu-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.canvas-base-menu-arrow {
+  transform: rotate(-90deg);
+}
+
+.canvas-base-menu-layer,
+.canvas-base-menu-backdrop {
+  position: fixed;
+  inset: 0;
+}
+
+.canvas-base-menu-backdrop {
+  touch-action: none;
+}
+
+.canvas-base-menu-popover {
+  --canvas-base-menu-width: min(238px, calc(100vw - 24px));
+  position: fixed;
+  box-sizing: border-box;
+  width: var(--canvas-base-menu-width);
+  padding: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--floating-control-border);
+  border-radius: 9px;
+  background: var(--surface-1);
+  box-shadow: 0 10px 24px var(--shadow-floating-control);
+  color: var(--text-0);
+  touch-action: pan-y;
+}
+
+.canvas-base-menu-list {
+  display: grid;
+  gap: 2px;
+}
+
+.canvas-base-menu-list > hr {
+  width: 100%;
+  margin: 3px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.canvas-base-menu-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 32px;
+  padding: 5px 8px;
+  gap: 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.8rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.canvas-base-menu-item:not([aria-disabled="true"]):hover {
+  background: var(--surface-2);
+}
+
+.canvas-base-menu-item[aria-checked="true"] {
+  background: var(--accent-soft);
+  font-weight: 650;
+}
+
+.canvas-base-menu-item:focus-visible {
+  outline: 2px solid var(--highlight-ring);
+  outline-offset: -2px;
+}
+
+.canvas-base-menu-icon {
+  color: var(--accent-strong);
+}
+
+.canvas-base-menu-error {
+  position: sticky;
+  top: 0;
+  padding: 5px 8px;
+  background: var(--surface-1);
+  color: var(--danger);
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
 }
 
 .canvas-bottom-left-secondary-toolbar-hold-progress {

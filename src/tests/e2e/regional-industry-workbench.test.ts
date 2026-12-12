@@ -42,7 +42,10 @@ for (const profile of SCREEN_PROFILES) {
         await wulingRegion.waitFor();
       };
 
-      const chooseSettingsGroup = name => activate(settings.getByText(name, { exact: true }));
+      const chooseSettingsGroup = async name => {
+        const group = settings.getByRole("treeitem", { name, exact: true });
+        if (await group.isVisible()) await activate(group);
+      };
 
       const enterRegionalDraft = async () => {
         await openRegionList();

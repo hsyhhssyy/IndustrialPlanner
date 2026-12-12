@@ -188,6 +188,7 @@ interface ReservedManualPlacement {
 const MANUAL_OPERATIONS = new Set<CanvasOperationId>([
   "select", "marquee-select", "marquee-deselect", "toggle-marquee-selection", "exit-marquee",
   "move", "rotate-placement", "delete", "delete-device", "confirm-placement", "continuous-placement",
+  "suppress-logistics", "select-logistics-segment", "delete-logistics-segment",
   // AI-REMOVED 2026-11-21:
   // Reason: 人工摆放必须保持固定屏幕坐标，不能将设备或求解整体旋转混同于相机旋转。
   // Trigger: 第二步选边与第三步显示方向不一致。Evidence: EditorView.setViewportDisplayRotation统一查询此会话policy。

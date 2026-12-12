@@ -36,7 +36,7 @@ import { createWorkspaceState } from "@/domain/document/workspace-state";
 import { createDummyWorldDocument } from "@/tests/helpers/dummy-document";
 import { createEditorTestHost } from "@/tests/helpers/app-test-workspace";
 import { createRegistryContract } from "@/registry";
-import { REGIONAL_DRAFT_ID } from "@/shared/simulation-engine";
+import { REGIONAL_BASE_ID, REGIONAL_BUILDING_ID, REGIONAL_DRAFT_ID } from "@/shared/simulation-engine";
 
 function createWorkspace(): WorkspaceContract {
   return {
@@ -1482,6 +1482,65 @@ describe("createAppTestHost", () => {
     } finally {
       appHost.dispose();
       editorHost.dispose();
+    }
+  });
+
+  it("白垩洲鼠标贴边框选和反选均从按下的空地开始", () => {
+    const workspace = createWorkspace();
+    const editor = createEditorTestHost(workspace, {
+      persistence: "memory", initialDocument: createWorldDocument({ baseId: REGIONAL_DRAFT_ID }),
+    });
+    const app = createAppTestHost(workspace);
+
+    try {
+      getTestView(workspace).actions.setViewportClientRect({ left: 120, top: 80, width: 400, height: 400 });
+      runInAction(() => {
+        app.internalState.settings.hypergryphImmediateMove = true;
+        app.internalState.settings.hypergryphImmediateMarquee = true;
+      });
+      editor.actions.createSinglePlacementDraft({
+        definitionId: REGIONAL_BUILDING_ID, entityId: "building", centerGridPoint: { x: 0, y: 0 },
+      });
+      expect(editor.actions.applyPlacementDraft()).toBe(true);
+      const building = editor.document.getSnapshot().entities.building!;
+      const { x, y } = building.position;
+      const start = resolveClientPixelPointForGridCell(editor, { x: x - 1, y: y - 1 });
+      const end = resolveClientPixelPointForGridCell(editor, { x, y });
+      const expectedMarquee = { x: x - 1, y: y - 1, width: 2, height: 2 };
+      const dragFromEmptyToBuilding = () => {
+        app.gestureAdapter.handlePointerDown(pointerEvent({ clientX: start.x, clientY: start.y, buttons: 1 }));
+        app.gestureAdapter.handlePointerMove(pointerEvent({ clientX: end.x, clientY: end.y, button: -1, buttons: 1 }));
+      };
+      const releaseOverBuilding = () => {
+        app.gestureAdapter.handlePointerUp(pointerEvent({ clientX: end.x, clientY: end.y }));
+      };
+
+      expect(app.mainCanvas.state.activeTool).toBe("select");
+      dragFromEmptyToBuilding();
+      expect(app.mainCanvas.state.activeTool).toBe("marquee");
+      expect(editor.state.marqueeGridRect).toEqual(expectedMarquee);
+      expect(editor.state.collections.marquee).toEqual([building.id]);
+      expect(editor.state.collections.preview).toHaveLength(0);
+      releaseOverBuilding();
+      expect(editor.state.collections.selection).toEqual([building.id]);
+
+      app.gestureAdapter.handleUiButtonMouseTap({
+        uiButtonId: "canvas-top-left-corner-toolbar-button-toggle-reverse-marquee-on",
+        button: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false,
+      });
+      dragFromEmptyToBuilding();
+
+      expect(app.mainCanvas.state.activeTool).toBe("marquee");
+      expect(editor.state.marqueeGridRect).toEqual(expectedMarquee);
+      expect(editor.state.collections[EntityCollectionType.reverseMarquee]).toEqual([building.id]);
+      expect(editor.state.collections.preview).toHaveLength(0);
+
+      releaseOverBuilding();
+      expect(editor.state.collections.selection).toHaveLength(0);
+      expect(editor.document.getSnapshot().entities.building).toEqual(building);
+    } finally {
+      app.dispose();
+      editor.dispose();
     }
   });
 
@@ -2989,9 +3048,159 @@ describe("createAppTestHost", () => {
       })).toEqual(expect.arrayContaining([
         expect.objectContaining({ actionId: SHORTCUT_KEY.TOGGLE_BLUEPRINT_PANEL, binding: "L" }),
       ]));
+      expect(appHost.gestureActionRouter.supportsShortcutAction(SHORTCUT_KEY.TOGGLE_BLUEPRINT_PANEL)).toBe(false);
       expect(appHost.internalActions.isShortcutFor(SHORTCUT_KEY.TOGGLE_BLUEPRINT_PANEL, "KeyL", "l")).toBe(false);
-      expect(appHost.gestureAdapter.handleKeyDown(keyEvent({ code: "KeyL", key: "l", keyCode: 76 }))).toBe(false);
+      const openBlueprint = keyEvent({ code: "KeyL", key: "l", keyCode: 76 });
+      expect(appHost.gestureAdapter.handleKeyDown(openBlueprint)).toBe(false);
+      appHost.gestureAdapter.handleKeyUp(openBlueprint);
       expect(appHost.gestureAdapter.handleKeyDown(keyEvent({ code: "KeyK", key: "k", keyCode: 75 }))).toBe(true);
+
+      editor.internalDocument.setSnapshot(createWorldDocument({ baseId: "draft_box" }));
+      expect(appHost.internalActions.getKeyboardShortcutFor(SHORTCUT_KEY.TOGGLE_BASE_PANEL)).toBe("K");
+      expect(appHost.internalActions.getKeyboardShortcutFor(SHORTCUT_KEY.TOGGLE_BLUEPRINT_PANEL)).toBe("L");
+      expect(appHost.gestureActionRouter.supportsShortcutAction(SHORTCUT_KEY.TOGGLE_BLUEPRINT_PANEL)).toBe(true);
+      expect(appHost.gestureAdapter.handleKeyDown(openBlueprint)).toBe(true);
+      expect(appHost.internalState.runtime.activePanel).toBe("blueprint");
+    } finally {
+      appHost.dispose();
+      editor.dispose();
+    }
+  });
+
+  it.each([
+    { baseId: "draft_box", canMarquee: true, canDrawLogistics: true },
+    { baseId: REGIONAL_DRAFT_ID, canMarquee: true, canDrawLogistics: false },
+    { baseId: REGIONAL_BASE_ID, canMarquee: false, canDrawLogistics: false },
+  ])("dispatches shared canvas shortcuts according to operation availability in $baseId", ({ baseId, canMarquee, canDrawLogistics }) => {
+    const workspace = createWorkspace();
+    const editor = createEditorTestHost(workspace, {
+      persistence: "memory", initialDocument: createWorldDocument({ baseId }),
+    });
+    const appHost = createAppTestHost(workspace);
+    const press = (key: string, code: string, keyCode: number) => {
+      const event = keyEvent({ key, code, keyCode });
+      appHost.gestureAdapter.handleKeyDown(event);
+      appHost.gestureAdapter.handleKeyUp(event);
+    };
+
+    try {
+      expect(appHost.mainCanvas.getOperationAvailability("marquee-select").supported).toBe(canMarquee);
+      expect(appHost.mainCanvas.getOperationAvailability("logistics-placement").supported).toBe(canDrawLogistics);
+      expect(appHost.mainCanvas.getOperationAvailability("suppress-logistics").supported).toBe(canDrawLogistics);
+      expect(appHost.mainCanvas.getOperationAvailability("select-logistics-segment").supported).toBe(canDrawLogistics);
+      expect(appHost.mainCanvas.getOperationAvailability("delete-logistics-segment").supported).toBe(canDrawLogistics);
+      expect(appHost.mainCanvas.getTopLeftButtonAvailability("canvas-top-left-corner-toolbar-button-toggle-pipe").supported)
+        .toBe(canDrawLogistics);
+      expect(appHost.mainCanvas.getFloatingButtonAvailability("canvas-floating-toolbar-button-delete-upstream-segment").supported)
+        .toBe(canDrawLogistics);
+      press("x", "KeyX", 88);
+      expect(appHost.mainCanvas.state.activeTool).toBe(canMarquee ? "marquee" : "select");
+      press("Escape", "Escape", 27);
+      expect(appHost.mainCanvas.state.activeTool).toBe("select");
+      press("e", "KeyE", 69);
+      expect(appHost.mainCanvas.state.activeTool).toBe(canDrawLogistics ? "logistics-placement" : "select");
+      press("Escape", "Escape", 27);
+      appHost.internalActions.setActivePanel("placement");
+      press("k", "KeyK", 75);
+      expect(appHost.internalState.runtime.activePanel).toBe("base");
+    } finally {
+      appHost.dispose();
+      editor.dispose();
+    }
+  });
+
+  it("keeps a supported regional draft keyboard binding while its route is disabled", () => {
+    const workspace = createWorkspace();
+    const editor = createEditorTestHost(workspace, {
+      persistence: "memory",
+      initialDocument: createWorldDocument({ baseId: REGIONAL_DRAFT_ID }),
+      policy: {
+        getOperationAvailability: (operation) => ({
+          supported: true,
+          enabled: operation !== "marquee-select",
+          reason: null,
+        }),
+        resolvePlacementAreaIds: (_entity, space) => space.areas.map(area => area.id),
+        validateTransition: () => [],
+      },
+    });
+    const appHost = createAppTestHost(workspace);
+
+    try {
+      expect(appHost.mainCanvas.getOperationAvailability("marquee-select")).toMatchObject({
+        supported: true, enabled: false,
+      });
+      expect(appHost.gestureActionRouter.supportsShortcutAction(SHORTCUT_KEY.MARQUEE)).toBe(true);
+      expect(appHost.internalActions.getKeyboardShortcutFor(SHORTCUT_KEY.MARQUEE)).toBe("X");
+      appHost.gestureAdapter.handleKeyDown(keyEvent({ code: "KeyX", key: "x", keyCode: 88 }));
+      expect(appHost.mainCanvas.state.activeTool).toBe("select");
+      appHost.gestureAdapter.handleUiButtonMouseTap({
+        uiButtonId: "placement-tool-marquee", button: 0,
+        altKey: false, ctrlKey: false, metaKey: false, shiftKey: false,
+      });
+      expect(appHost.mainCanvas.state.activeTool).toBe("select");
+    } finally {
+      appHost.dispose();
+      editor.dispose();
+    }
+  });
+
+  it("honors disabled logistics capabilities independently of pipeline selection and deletion", () => {
+    const workspace = createWorkspace();
+    const logisticsOperations = new Set(["suppress-logistics", "select-logistics-segment", "delete-logistics-segment"]);
+    const blueprint = loadBlueprintFromFile("src/tests/fixtures/blueprints/collections-extra/app/input/marquee-gesture-module/scene-01-variant-1.schema7.json");
+    const editor = createEditorTestHost(workspace, {
+      persistence: "memory",
+      initialDocument: {
+        ...createWorldDocument({ baseId: "draft_box" }),
+        entities: blueprint.entities,
+        entityOrder: blueprint.entityOrder,
+      },
+      policy: {
+        getOperationAvailability: (operation) => ({
+          supported: true,
+          enabled: !logisticsOperations.has(operation),
+          reason: null,
+        }),
+        resolvePlacementAreaIds: (_entity, space) => space.areas.map(area => area.id),
+        validateTransition: () => [],
+      },
+    });
+    const appHost = createAppTestHost(workspace);
+
+    try {
+      getTestView(workspace).actions.setViewportClientRect({ left: 120, top: 80, width: 400, height: 400 });
+      expect(appHost.mainCanvas.isOperationEnabled("marquee-select")).toBe(true);
+      expect(appHost.mainCanvas.isOperationEnabled("delete")).toBe(true);
+      expect(appHost.mainCanvas.isOperationEnabled("select-logistics-segment")).toBe(false);
+      expect(appHost.mainCanvas.getTopLeftButtonAvailability("canvas-top-left-corner-toolbar-button-toggle-pipe"))
+        .toMatchObject({ supported: true, enabled: false });
+      expect(appHost.mainCanvas.getFloatingButtonAvailability("canvas-floating-toolbar-button-delete-upstream-segment"))
+        .toMatchObject({ supported: true, enabled: false });
+
+      appHost.gestureAdapter.handleKeyDown(keyEvent({ code: "KeyX", key: "x", keyCode: 88 }));
+      expect(appHost.mainCanvas.state.activeTool).toBe("marquee");
+      appHost.gestureAdapter.handleUiButtonMouseTap({
+        uiButtonId: "canvas-top-left-corner-toolbar-button-toggle-pipe-on", button: 0,
+        altKey: false, ctrlKey: false, metaKey: false, shiftKey: false,
+      });
+      expect(editor.state.suppressPipes).toBe(false);
+      editor.actions.setLogisticsSuppression("pipe", true);
+      expect(editor.state.suppressPipes).toBe(false);
+
+      const belt = editor.document.getSnapshot().entities["belt-b"]!;
+      const { x, y } = resolveClientPixelPointForGridCell(editor, belt.position);
+      appHost.gestureAdapter.handlePointerDown(pointerEvent({ clientX: x, clientY: y, buttons: 1 }));
+      appHost.gestureAdapter.handlePointerUp(pointerEvent({ clientX: x, clientY: y }));
+      expect(editor.state.collections.selection).toEqual([belt.id]);
+      const original = [...editor.document.getSnapshot().entityOrder];
+      appHost.gestureAdapter.handleUiButtonMouseTap({
+        uiButtonId: "canvas-floating-toolbar-button-delete-many", button: 0,
+        altKey: false, ctrlKey: false, metaKey: false, shiftKey: false,
+      });
+      expect(editor.document.getSnapshot().entityOrder).toEqual(original);
+      editor.actions.removeTransportComponent(belt.id);
+      expect(editor.document.getSnapshot().entityOrder).toEqual(original);
     } finally {
       appHost.dispose();
       editor.dispose();

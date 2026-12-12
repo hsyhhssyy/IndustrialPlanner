@@ -36,7 +36,7 @@ for (const profile of SCREEN_PROFILES) {
       await page.locator('[data-ui-button-id="base-current-select"]').click();
       const dialog = page.getByRole('dialog',{name:'选择基地',exact:true});
       await dialog.locator('[data-base-id="draft_box"]').click();
-      await dialog.getByRole('button',{name:'确定',exact:true}).click();
+      await dialog.waitFor({state:'hidden'});
       await page.waitForFunction(() => window.__test__.getAppState().baseId === 'draft_box');
       if(await baseButton.getAttribute('aria-pressed')==='true') await baseButton.click();
       await toolbar.getByRole('button',{name:'放置模式',exact:true}).click();

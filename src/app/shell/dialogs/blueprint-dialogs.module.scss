@@ -1016,10 +1016,6 @@
     padding: 12px;
   }
 
-  .base-select-actions {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .save-blueprint-actions {
     flex-direction: column-reverse;
   }
@@ -1093,6 +1089,46 @@
 
   .base-select-dialog-body {
     padding: 10px;
+  }
+
+  .base-select-dialog.is-mobile-compact .base-select-group {
+    gap: 3px;
+
+    .base-select-option-list {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .base-select-option {
+      align-content: center;
+      min-width: 0;
+      min-height: 44px;
+      padding-block: 3px;
+    }
+
+    .base-select-option-main {
+      gap: 2px;
+    }
+
+    .base-select-option-name {
+      line-height: 1.25;
+    }
+
+    .base-select-option-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 8px;
+    }
+
+    .base-select-option-meta-line {
+      overflow: visible;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+
+    .base-select-draft-divider {
+      margin: 0;
+    }
   }
 
   .save-blueprint-dialog-content {

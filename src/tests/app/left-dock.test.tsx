@@ -34,6 +34,7 @@ import { readLastBlueprintFolder, rememberBlueprintFolder } from "@/shared/stora
 import { EXPERIMENT_SETTINGS_KEY, ORANGE_CLOUD_MODE_KEY } from "@/shared/storage/orange-cloud-settings";
 import { createFakeIndexedDbFactory } from "../shared/fake-indexed-db";
 import { createWorldDocument } from "@/domain/document/world-document";
+import { REGIONAL_BASE_ID, REGIONAL_DRAFT_ID } from "@/shared/simulation-engine";
 
 const placementEditors = new Set<ReturnType<typeof createEditorTestHost>>();
 
@@ -1059,6 +1060,19 @@ describe("Left dock panel switching", () => {
 
     const findButton = (label: string) => Array.from(dialog?.querySelectorAll("button") ?? [])
       .find((button) => button.textContent?.trim().startsWith(label));
+    const expectBaseGroups = (tag: string, draftId: string) => {
+      const entries = [...dialog!.querySelectorAll("button[data-base-id], hr")];
+      const formalIds = workspace.registry.baseDefinitions
+        .filter((base) => base.tag === tag && base.isDraft !== true)
+        .map((base) => base.id);
+      expect(entries.filter((entry) => entry.matches("hr"))).toHaveLength(1);
+      expect(entries.at(-2)?.matches("hr")).toBe(true);
+      expect(entries.at(-1)?.getAttribute("data-base-id")).toBe(draftId);
+      expect(entries.slice(0, -2).map((entry) => entry.getAttribute("data-base-id"))).toEqual(formalIds);
+      expect(findButton("确定")).toBeUndefined();
+    };
+
+    expectBaseGroups("四号谷地", "valley4_draft_box");
     act(() => findButton("返回地区")!.click());
     expect(dialog?.textContent).toContain("武陵");
     expect(dialog?.textContent).toContain("流水线模式");
@@ -1066,35 +1080,37 @@ describe("Left dock panel switching", () => {
     act(() => findButton("武陵")!.click());
     expect(dialog?.querySelector('[data-base-id="wuling_protocol_core"]')).not.toBeNull();
     expect(dialog?.querySelector('[data-base-id="draft_box"]')).not.toBeNull();
+    expectBaseGroups("武陵", "draft_box");
+    expect(editorHost.document.getSnapshot().baseId).toBe("valley4_protocol_core");
+    act(() => findButton("取消")!.click());
+    expect(appHost.internalState.workbench.dialogState["base-select"].visible).toBe(false);
     expect(editorHost.document.getSnapshot().baseId).toBe("valley4_protocol_core");
   });
 
-  it("确认切换后拦截工作台输入，装配失败保留原基地并允许重试", async () => {
+  it.each(["wuling_tianwangping_aid", "draft_box"])("点击 %s 即切换并拦截工作台输入，装配失败后可重试", async (targetId) => {
     const workspace = createWorkspace();
     let failAssembly = true;
-    const editor = createEditorTestHost(workspace, {
-      beforeBaseActivation: () => {
-        if (failAssembly) throw new Error("Scene unavailable");
-      },
+    const beforeBaseActivation = vi.fn(() => {
+      if (failAssembly) throw new Error("Scene unavailable");
     });
+    const editor = createEditorTestHost(workspace, { beforeBaseActivation });
     placementEditors.add(editor);
     const appHost = createAppTestHost(workspace);
     await editor.internalDocuments.ready();
     const source = editor.document.getSnapshot();
-    const targetId = "draft_box";
     act(() => {
       appHost.internalActions.setActivePanel("base");
       appHost.internalActions.openDialog("base-select");
       root.render(<WorkbenchApp appHost={appHost} />);
     });
-    const selectDraft = () => container.querySelector<HTMLButtonElement>(`[data-base-id="${targetId}"]`)!.click();
+    const selectTarget = () => container.querySelector<HTMLButtonElement>(`[data-base-id="${targetId}"]`)!.click();
     const settings = container.querySelector<HTMLButtonElement>('button[title="设置"]')!;
-    act(selectDraft);
+    act(selectTarget);
     const key = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
     act(() => {
       settings.click();
       window.dispatchEvent(key);
-      selectDraft();
+      selectTarget();
     });
     expect(key.defaultPrevented).toBe(true);
     expect(appHost.internalState.workbench.dialogState.settings.visible).toBe(false);
@@ -1103,15 +1119,159 @@ describe("Left dock panel switching", () => {
     });
     await vi.waitFor(() => expect(container.querySelector('.base-select-dialog [role="alert"]')).not.toBeNull());
     expect(editor.document.getSnapshot().documentKey).toBe(source.documentKey);
+    expect(beforeBaseActivation).toHaveBeenCalledTimes(1);
     failAssembly = false;
     await act(async () => {
-      selectDraft();
+      selectTarget();
       await vi.waitFor(() => expect(editor.document.getSnapshot().baseId).toBe(targetId));
     });
+    expect(beforeBaseActivation).toHaveBeenCalledTimes(2);
     expect(appHost.internalState.workbench.dialogState.settings.visible).toBe(false);
     expect(appHost.internalState.workbench.dialogState["base-select"].visible).toBe(false);
     act(() => settings.click());
     expect(appHost.internalState.workbench.dialogState.settings.visible).toBe(true);
+  });
+
+  it("PC 同地区基地菜单按组显示，并立即切换草稿箱与正式基地", async () => {
+    const workspace = createWorkspace();
+    const editor = createEditorTestHost(workspace);
+    placementEditors.add(editor);
+    const appHost = createAppTestHost(workspace);
+    await editor.internalDocuments.ready();
+    act(() => root.render(<WorkbenchApp appHost={appHost} />));
+
+    const trigger = () => container.querySelector<HTMLButtonElement>('[data-ui-button-id="canvas-base-switch"]')!;
+    const menu = () => container.querySelector<HTMLElement>('[role="menu"]');
+    const item = (baseId: string) => menu()?.querySelector<HTMLButtonElement>(`[role="menuitemradio"][data-base-id="${baseId}"]`);
+    const openMenu = () => act(() => trigger().click());
+    const switchTo = async (baseId: string) => {
+      await act(async () => {
+        item(baseId)!.click();
+        await vi.waitFor(() => expect(editor.document.getSnapshot().baseId).toBe(baseId));
+      });
+      expect(menu()).toBeNull();
+    };
+
+    expect(trigger().textContent?.trim()).toBe("武陵协议核心区");
+    expect(menu()).toBeNull();
+    act(() => {
+      trigger().focus();
+      trigger().dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW", bubbles: true, cancelable: true }));
+    });
+    expect(appHost.gestureAdapter.getKeyboardSnapshot().pressedKeys.has("KeyW")).toBe(true);
+    act(() => {
+      trigger().dispatchEvent(new KeyboardEvent("keydown", {
+        key: "ArrowDown", code: "ArrowDown", bubbles: true, cancelable: true,
+      }));
+    });
+    expect(appHost.gestureAdapter.getKeyboardSnapshot().pressedKeys.has("KeyW")).toBe(false);
+    const currentItem = item("wuling_protocol_core")!;
+    expect(document.activeElement).toBe(currentItem);
+    act(() => {
+      currentItem.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW", bubbles: true, cancelable: true }));
+    });
+    const formalIds = workspace.registry.baseDefinitions
+      .filter((base) => base.tag === "武陵" && base.isDraft !== true)
+      .map((base) => base.id);
+    const entries = [...menu()!.querySelectorAll('[role="menuitemradio"], hr')];
+    expect(entries.map((entry) => entry.matches("hr") ? "separator" : entry.getAttribute("data-base-id")))
+      .toEqual([...formalIds, "separator", "draft_box"]);
+    expect(item("wuling_protocol_core")?.getAttribute("aria-checked")).toBe("true");
+    expect(item("draft_box")?.getAttribute("aria-checked")).toBe("false");
+
+    await switchTo("draft_box");
+    expect(document.activeElement).toBe(trigger());
+    expect(trigger().textContent?.trim()).toBe("草稿箱");
+    openMenu();
+    expect(item("draft_box")?.getAttribute("aria-checked")).toBe("true");
+    expect(item("wuling_protocol_core")?.getAttribute("aria-checked")).toBe("false");
+
+    await switchTo("wuling_tianwangping_aid");
+    expect(trigger().textContent?.trim()).toBe("天王坪援建点");
+    openMenu();
+    expect(item("wuling_tianwangping_aid")?.getAttribute("aria-checked")).toBe("true");
+    expect(item("draft_box")?.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("同地区基地菜单切换时锁定工作台，失败后保留当前基地并可重试", async () => {
+    const workspace = createWorkspace();
+    const beforeBaseActivation = vi.fn<(baseId: string) => void>().mockImplementationOnce(() => {
+      throw new Error("Scene unavailable");
+    });
+    const editor = createEditorTestHost(workspace, { beforeBaseActivation });
+    placementEditors.add(editor);
+    const appHost = createAppTestHost(workspace);
+    await editor.internalDocuments.ready();
+    const source = editor.document.getSnapshot();
+    const targetId = "wuling_tianwangping_aid";
+    act(() => root.render(<WorkbenchApp appHost={appHost} />));
+
+    const trigger = container.querySelector<HTMLButtonElement>('[data-ui-button-id="canvas-base-switch"]')!;
+    const menu = () => container.querySelector<HTMLElement>('[role="menu"]');
+    const item = (baseId: string) => menu()?.querySelector<HTMLButtonElement>(`[role="menuitemradio"][data-base-id="${baseId}"]`);
+    const settings = container.querySelector<HTMLButtonElement>('button[title="设置"]')!;
+    act(() => trigger.click());
+    const draft = item("draft_box")!;
+    act(() => item(targetId)!.click());
+
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => {
+      settings.click();
+      window.dispatchEvent(escape);
+      draft.click();
+    });
+    expect(escape.defaultPrevented).toBe(true);
+    expect(appHost.internalState.workbench.dialogState.settings.visible).toBe(false);
+    await act(flushAsyncEffects);
+    await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain("读取基地失败。"));
+    expect(beforeBaseActivation.mock.calls).toEqual([[targetId]]);
+    expect(editor.document.getSnapshot().documentKey).toBe(source.documentKey);
+    expect(trigger.textContent?.trim()).toBe("武陵协议核心区");
+    expect(item(source.baseId)?.getAttribute("aria-checked")).toBe("true");
+    expect(item(targetId)?.getAttribute("aria-checked")).toBe("false");
+
+    await act(async () => {
+      item(targetId)!.click();
+      await vi.waitFor(() => expect(editor.document.getSnapshot().baseId).toBe(targetId));
+    });
+    expect(beforeBaseActivation.mock.calls).toEqual([[targetId], [targetId]]);
+    expect(menu()).toBeNull();
+    act(() => settings.click());
+    expect(appHost.internalState.workbench.dialogState.settings.visible).toBe(true);
+  });
+
+  it("白垩洲正式基地与草稿箱使用同一个 PC 同地区基地菜单", async () => {
+    localStorage.setItem(EXPERIMENT_SETTINGS_KEY, JSON.stringify({
+      selectedGroupId: "experimental",
+      values: { "other-experimental-features": true, "experimental-regional-mode": true },
+    }));
+    const workspace = createWorkspace();
+    const editor = createEditorTestHost(workspace, {
+      initialDocument: createWorldDocument({ baseId: REGIONAL_BASE_ID }),
+    });
+    placementEditors.add(editor);
+    const appHost = createAppTestHost(workspace);
+    await editor.internalDocuments.ready();
+    act(() => root.render(<WorkbenchApp appHost={appHost} />));
+
+    const trigger = () => container.querySelector<HTMLButtonElement>('[data-ui-button-id="canvas-base-switch"]');
+    const menu = () => container.querySelector('[role="menu"]');
+    expect(trigger()).not.toBeNull();
+    act(() => trigger()?.click());
+    expect([...menu()!.querySelectorAll('[role="menuitemradio"], hr')]
+      .map((entry) => entry.matches("hr") ? "separator" : entry.getAttribute("data-base-id")))
+      .toEqual([REGIONAL_BASE_ID, "separator", REGIONAL_DRAFT_ID]);
+    expect(menu()?.querySelector('[aria-checked="true"]')?.getAttribute("data-base-id")).toBe(REGIONAL_BASE_ID);
+
+    const draft = menu()?.querySelector<HTMLButtonElement>(`[data-base-id="${REGIONAL_DRAFT_ID}"]`);
+    expect(draft).toBeDefined();
+    await act(async () => {
+      draft?.click();
+      await vi.waitFor(() => expect(editor.document.getSnapshot().baseId).toBe(REGIONAL_DRAFT_ID));
+    });
+    expect(menu()).toBeNull();
+    act(() => trigger()?.click());
+    expect(menu()?.querySelector('[aria-checked="true"]')?.getAttribute("data-base-id")).toBe(REGIONAL_DRAFT_ID);
   });
 
   it("waits for fresh cloud base summaries on each opening and recovers after a failed read", async () => {
@@ -1196,11 +1356,12 @@ describe("Left dock panel switching", () => {
       expect(read.mock.calls).toHaveLength(3);
       expect(read.mock.calls.every(args => args[0] === undefined)).toBe(true);
       expect(refresh).not.toHaveBeenCalled();
-      act(() => wulingCore!.click());
       await act(async () => {
-        const confirm = [...(dialog()?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === "确定");
-        confirm!.click();
-        await flushAsyncEffects();
+        wulingCore!.click();
+        await vi.waitFor(() => {
+          expect(editor.document.getSnapshot().baseId).toBe("wuling_protocol_core");
+          expect(appHost.internalState.workbench.dialogState["base-select"].visible).toBe(false);
+        });
       });
       expect(refresh).toHaveBeenCalledExactlyOnceWith(["world-documents"], "wuling_protocol_core");
     } finally {
@@ -1382,6 +1543,7 @@ describe("Left dock panel switching", () => {
     const dockShell = container.querySelector(".dock-shell-left") as HTMLElement | null;
 
     expect(appHost.state.screenProfile.deviceClass).toBe("tablet");
+    expect(container.querySelector('[data-ui-button-id="canvas-base-switch"]')).toBeNull();
     expect(dockBeforeSuppression).not.toBeNull();
     if (dockBeforeSuppression !== null) {
       dockBeforeSuppression.scrollTop = 480;

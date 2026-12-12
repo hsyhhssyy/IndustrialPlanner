@@ -30,7 +30,6 @@ export interface GestureActionRouterOptions<THost = unknown> {
   readonly getAppHost: () => THost;
   readonly getCanvas: () => CanvasInteractionController;
   readonly getShortcutBinding?: (shortcutId: ShortcutKeyId) => string;
-  readonly isShortcutAvailable?: (shortcutId: ShortcutKeyId) => boolean;
   readonly getShortcutInputLayer?: (
     event: KeyboardGestureEvent,
     context: GestureActionContext<THost>,
@@ -72,7 +71,6 @@ export class GestureActionRouter<THost = unknown> {
   private readonly getAppHost: () => THost;
   private readonly getCanvas: () => CanvasInteractionController;
   private readonly getShortcutBinding: ((shortcutId: ShortcutKeyId) => string) | null;
-  private readonly isShortcutAvailable: (shortcutId: ShortcutKeyId) => boolean;
   private readonly getShortcutInputLayer: ((
     event: KeyboardGestureEvent,
     context: GestureActionContext<THost>,
@@ -91,7 +89,6 @@ export class GestureActionRouter<THost = unknown> {
     this.getAppHost = options.getAppHost;
     this.getCanvas = options.getCanvas;
     this.getShortcutBinding = options.getShortcutBinding ?? null;
-    this.isShortcutAvailable = options.isShortcutAvailable ?? (() => true);
     this.getShortcutInputLayer = options.getShortcutInputLayer ?? null;
     this.getActiveTool = options.getActiveTool ?? null;
 
@@ -174,6 +171,19 @@ export class GestureActionRouter<THost = unknown> {
 
   public getRegisteredShortcutRoutes(): readonly ShortcutActionRoute<THost>[] {
     return this.getSortedModules().flatMap((entry) => entry.module.shortcutRoutes ?? []);
+  }
+
+  public supportsShortcutAction(actionId: string): boolean {
+    const canvas = this.getCanvas();
+    for (const { module } of this.modules.values()) {
+      if (module.shortcutRoutes?.some(route => route.actionId === actionId
+        && (canvas.editor === null || (route.operation === undefined
+          || canvas.getOperationAvailability(route.operation).supported)
+          && (route.isSupported?.(canvas) ?? true)))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   public findShortcutConflicts(options: {
@@ -394,7 +404,6 @@ export class GestureActionRouter<THost = unknown> {
 
       return entry.module.shortcutRoutes?.some((route) => {
         if (route.claimsBrowserDefault !== true) return false;
-        if (route.operation !== undefined && !context.canvas.isOperationEnabled(route.operation)) return false;
         if (!(route.events ?? ["key down"]).includes(event.type)) return false;
         if (
           !route.scope.inputLayers.includes(inputLayer)
@@ -407,7 +416,7 @@ export class GestureActionRouter<THost = unknown> {
           binding,
           triggerPolicy: route.triggerPolicy,
           event,
-        });
+        }) && this.isShortcutRouteEnabled(route, context.canvas);
       }) === true;
     });
   }
@@ -526,9 +535,12 @@ export class GestureActionRouter<THost = unknown> {
 
   private getDispatchBinding(route: ShortcutActionRoute<THost>): string {
     if (route.binding.kind === "fixed") return route.binding.value;
-    const { shortcutId } = route.binding;
-    if (!this.isShortcutAvailable(shortcutId)) return "";
-    return this.getShortcutBinding?.(shortcutId) ?? "";
+    return this.getShortcutBinding?.(route.binding.shortcutId) ?? "";
+  }
+
+  private isShortcutRouteEnabled(route: ShortcutActionRoute<THost>, canvas: CanvasInteractionController): boolean {
+    return (route.operation === undefined || canvas.isOperationEnabled(route.operation))
+      && (route.isSupported?.(canvas) ?? true);
   }
 
   private handleModuleEvent(
@@ -571,7 +583,7 @@ export class GestureActionRouter<THost = unknown> {
       }
 
       matchedRoute = true;
-      if (route.operation !== undefined && !context.canvas.isOperationEnabled(route.operation)) continue;
+      if (!this.isShortcutRouteEnabled(route, context.canvas)) continue;
       const result = route.handle(event, context);
       if (result.status !== "ignored") {
         return result;

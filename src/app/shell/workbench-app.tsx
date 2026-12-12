@@ -7,6 +7,7 @@ import { action, reaction, runInAction } from "mobx";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { observer } from "mobx-react-lite";
 import { BottomStatusBar } from "@/app/shell/layout/bottom-status-bar";
+import { CanvasBaseMenu } from "./canvas";
 import { CanvasBottomLeftToolbar } from "@/app/shell/canvas/canvas-bottom-left-toolbar";
 import { CanvasBottomLeftSecondaryToolbar } from "@/app/shell/canvas/canvas-bottom-left-secondary-toolbar";
 import { CanvasPanel } from "@/app/shell/canvas/canvas-panel";
@@ -15,10 +16,10 @@ import { CanvasTopLeftCornerToolbar } from "@/app/shell/canvas/canvas-top-left-c
 import { CanvasRightDockToolbar } from "@/app/shell/canvas/canvas-right-dock-toolbar";
 import { OverlapEntityMenu } from "@/app/shell/canvas/overlap-entity-menu";
 import { QuickPlacePopup } from "@/app/shell/quick-place/quick-place-popup";
-import { cleanupPlacementDraft } from "@/app/input";
-import { supportsPanel } from "@/app/industrial-workbench";
-import { isRegionalBaseId, isRegionalMember } from "@/shared/simulation-engine";
-import { useRegionalWorkbench } from "./hooks";
+import { supportsDialog, supportsPanel } from "@/app/industrial-workbench";
+import { isRegionalMember, resolveIndustrialModeForBase } from "@/shared/simulation-engine";
+import { selectDocumentBaseId } from "@/shared/snapshot/world-document-selection";
+import { useBaseSwitch, useEditorDocumentSnapshot } from "./hooks";
 import { canPlaceEntityDefinitionInCurrentBase } from "@/app/placement-zone-availability";
 import { FullscreenToggleButton } from "@/app/shell/layout/fullscreen-toggle-button";
 // AI-REMOVED 2026-08-23:
@@ -116,14 +117,13 @@ import {
 //
 // Original code:
 // import { WebDavSaveIndicator } from "@/app/shell/layout/webdav-save-indicator";
-import { OverlayStackProvider } from "@/app/shell/shared/overlay-stack";
+import { OverlayStackLayer, OverlayStackProvider } from "@/app/shell/shared/overlay-stack";
 import {
   preventMiddleMousePointerDownBrowserBehavior,
   preventNativeBrowserEvent,
 } from "@/app/shell/shared/ui-shell-null-handlers";
 import type { AppHost } from "@/app/host/app-host";
 import {
-  DARK_PIPE_LINK_TOOL,
   findDarkPipeSlotLinkForEntity,
   findRegionalDarkPipeLinkForEndpoint,
   listDarkPipeLinkCandidateEntityIds,
@@ -924,8 +924,12 @@ export const WorkbenchApp = observer(function WorkbenchApp({
   const canvasTopLeftCornerToolbar = appHost.mainCanvas.state.runtime.canvasTopLeftCornerToolbar;
   const canvasTopLeftCornerToolbarKey = `${canvasTopLeftCornerToolbar.buttonIds.join("|")}::${canvasTopLeftCornerToolbar.initialOffButtonIds.join("|")}`;
   const inspectorDialogState = appHost.internalState.workbench.dialogState.inspector;
-  const regional = useRegionalWorkbench(appHost);
-  const timelineBottomDockGridHeight = regional ? 0 : resolveTimelineBottomDockGridHeight(appHost);
+  const baseId = useEditorDocumentSnapshot(appHost.workspace.editor, selectDocumentBaseId);
+  const workbenchContent = baseId === null ? undefined
+    : resolveIndustrialModeForBase(appHost.workspace.registry.baseDefinitions, baseId) ?? undefined;
+  const baseSwitch = useBaseSwitch(appHost, settingsDialog.regionalModeEnabled);
+  const supportsTimeline = supportsDialog(appHost.workspace, "timeline");
+  const timelineBottomDockGridHeight = supportsTimeline ? resolveTimelineBottomDockGridHeight(appHost) : 0;
   const showTimelineBottomDock = timelineBottomDockGridHeight > 0;
   const toolboxBottomDockGridHeight = showTimelineBottomDock
     ? 0
@@ -1083,15 +1087,23 @@ export const WorkbenchApp = observer(function WorkbenchApp({
     if (editor === null) return;
     let currentBaseId = editor.document.getSnapshot().baseId;
     const { runtime, workbench } = appHost.internalState;
-    const applyRegionalSurface = action(() => {
-      if (runtime.activePanel !== null && !supportsPanel(true, runtime.activePanel)) runtime.activePanel = "base";
-      runtime.productionPlanningNewSessionRequested = false;
-      workbench.dialogState.toolbox.activeTab = "item-encyclopedia";
-      workbench.dialogState.timeline.visible = false;
-      workbench.dialogState["warehouse-stats"].visible = false;
-      workbench.dialogState["save-blueprint"].visible = false;
+    const syncWorkbenchSurface = action(() => {
+      const { workspace } = appHost;
+      if (runtime.activePanel !== null && !supportsPanel(workspace, runtime.activePanel)) runtime.activePanel = "base";
+      if (!supportsDialog(workspace, "toolbox", "production-planning")) runtime.productionPlanningNewSessionRequested = false;
+      if (!supportsDialog(workspace, "toolbox", workbench.dialogState.toolbox.activeTab)) {
+        workbench.dialogState.toolbox.activeTab = "item-encyclopedia";
+      }
+      if (!supportsDialog(workspace, "help", workbench.dialogState.help.activeTab)) {
+        workbench.dialogState.help.activeTab = "shortcuts";
+      }
+      for (const dialogKey of ["timeline", "warehouse-stats", "save-blueprint"] as const) {
+        if (workbench.dialogState[dialogKey].visible && !supportsDialog(workspace, dialogKey)) {
+          appHost.internalActions.closeDialog(dialogKey);
+        }
+      }
     });
-    if (isRegionalBaseId(currentBaseId)) applyRegionalSurface();
+    syncWorkbenchSurface();
     return editor.document.subscribe((document) => {
       if (document.baseId === currentBaseId) return;
       const bases = appHost.workspace.registry.baseDefinitions;
@@ -1100,24 +1112,21 @@ export const WorkbenchApp = observer(function WorkbenchApp({
       if (!previous || !next || !isRegionalMember(next, previous)) {
         runInAction(() => { workbench.dialogState.timeline.visible = false; });
       }
-      if (isRegionalBaseId(currentBaseId) !== isRegionalBaseId(document.baseId)) {
+      if (resolveIndustrialModeForBase(bases, currentBaseId) !== resolveIndustrialModeForBase(bases, document.baseId)) {
         appHost.encyclopediaPicker.cancel();
         appHost.recipePicker.cancel();
-        cleanupPlacementDraft(appHost.mainCanvas);
-        appHost.internalActions.setActiveTool("select");
-        appHost.internalActions.hideCanvasFloatingToolbar();
       }
+      const canvas = appHost.mainCanvas;
+      const { singlePlacementDeviceId, singlePlacementPointerMode } = canvas.state.runtime;
+      const placementDefinition = singlePlacementDeviceId === null ? null
+        : canvas.registry.queries.findEntityDefinition(singlePlacementDeviceId);
+      const keepMousePlacement = canvas.state.activeTool === "single-placement" && singlePlacementPointerMode === "mouse"
+        && canvas.getOperationAvailability("confirm-placement").supported && placementDefinition != null
+        && canPlaceEntityDefinitionInCurrentBase(canvas, placementDefinition);
+      canvas.resetDocumentInteraction(keepMousePlacement);
       currentBaseId = document.baseId;
-      if (isRegionalBaseId(currentBaseId)) applyRegionalSurface();
-      if (appHost.mainCanvas.state.activeTool === "single-placement") {
-        const deviceId = appHost.mainCanvas.state.runtime.singlePlacementDeviceId;
-        const definition = appHost.workspace.registry.entityDefinitions.find((entry) => entry.id === deviceId);
-        if (definition === undefined || !canPlaceEntityDefinitionInCurrentBase(appHost.mainCanvas, definition)) {
-          cleanupPlacementDraft(appHost.mainCanvas);
-          appHost.internalActions.setActiveTool("select");
-        }
-      }
-      const selection = appHost.mainCanvas.state.toolInfo.darkPipeLink;
+      syncWorkbenchSurface();
+      const selection = canvas.state.toolInfo.darkPipeLink;
       if (selection === null) return;
 
       const sourceBase = appHost.workspace.registry.baseDefinitions.find(
@@ -1127,7 +1136,8 @@ export const WorkbenchApp = observer(function WorkbenchApp({
         (base) => base.id === document.baseId,
       );
       if (
-        sourceBase === undefined
+        !canvas.getOperationAvailability("configure-device").supported
+        || sourceBase === undefined
         || targetBase === undefined
         || (sourceBase.id !== targetBase.id && (
           !appHost.state.settings.regionalMultiBaseEnabled
@@ -1135,9 +1145,7 @@ export const WorkbenchApp = observer(function WorkbenchApp({
           || !isRegionalMember(targetBase, sourceBase)
         ))
       ) {
-        appHost.internalActions.setActiveTool(
-          selection.returnTool === DARK_PIPE_LINK_TOOL ? "select" : selection.returnTool,
-        );
+        appHost.internalActions.setActiveTool("select");
         return;
       }
 
@@ -1632,7 +1640,11 @@ export const WorkbenchApp = observer(function WorkbenchApp({
         <CanvasBottomLeftSecondaryToolbar
           appHost={appHost}
           offsetForFloatingTools={showCanvasBottomLeftToolbar}
-        />
+        >
+          {screenProfile.deviceClass === "desktop" && (
+            <CanvasBaseMenu appHost={appHost} baseSwitch={baseSwitch} />
+          )}
+        </CanvasBottomLeftSecondaryToolbar>
         {showCanvasBottomLeftToolbar ? <CanvasBottomLeftToolbar appHost={appHost} /> : null}
         {canvasTopLeftCornerToolbar.visible && canvasTopLeftCornerToolbar.buttonIds.length > 0 ? (
           <CanvasTopLeftCornerToolbar
@@ -1673,18 +1685,25 @@ export const WorkbenchApp = observer(function WorkbenchApp({
             ) : null}
         */}
         {showRightDock ? <RightDock appHost={appHost} /> : null}
-        {showToolboxBottomDock ? <ToolboxBottomDock key={regional ? "regional-dock" : "pipeline-dock"} appHost={appHost} /> : null}
+        {showToolboxBottomDock ? <ToolboxBottomDock key={`toolbox-dock-${workbenchContent}`} appHost={appHost} /> : null}
         {showTimelineBottomDock ? <TimelineBottomDock appHost={appHost} /> : null}
         {showBottomStatusBar ? <BottomStatusBar appHost={appHost} /> : null}
         {appHost.state.settings.debugMode ? <DebugLogDialog appHost={appHost} /> : null}
-        <BaseSelectDialog appHost={appHost} readRegionalModeEnabled={() => settingsDialog.regionalModeEnabled} />
+        <BaseSelectDialog appHost={appHost} baseSwitch={baseSwitch} />
+        <OverlayStackLayer kind="system" layerId="base-switch" visible={baseSwitch.isSubmitting}>
+          {({ zIndex }) => (
+            <div className={cm(styles, "base-switch-overlay")} style={{ zIndex }}>
+              <div className={cm(styles, "base-switch-notice")} role="status">{t("workbench.base.switching")}</div>
+            </div>
+          )}
+        </OverlayStackLayer>
         <BlueprintFolderDialog appHost={appHost} controller={appHost.blueprintFolderDialog} />
         <BlueprintPreviewDialog appHost={appHost} controller={appHost.blueprintPreview} />
         <InspectorDialog appHost={appHost} />
         <SaveBlueprintDialog appHost={appHost} />
-        <ToolboxDialog key={regional ? "regional" : "pipeline"} appHost={appHost} />
+        <ToolboxDialog key={`toolbox-dialog-${workbenchContent}`} appHost={appHost} />
         <BlueprintPlannerDialog appHost={appHost} />
-        {!regional && <TimelineDialog appHost={appHost} />}
+        {supportsTimeline && <TimelineDialog appHost={appHost} />}
         <WarehouseStatsDialog appHost={appHost} />
         <EncyclopediaPickerDialog appHost={appHost} />
         <RecipePickerDialog appHost={appHost} />

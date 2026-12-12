@@ -8,6 +8,7 @@ import { SHORTCUT_KEY } from "@/app/actions/keyboard-shortcut-manager";
 import {
   hasPlaceableEntityDefinitionInCurrentBase,
   canPlaceEntityDefinitionInCurrentBase,
+  supportsLogisticsPlacementKind,
 } from "@/app/placement-zone-availability";
 import type { CanvasRightDockToolbarItemRequest } from "@/app/state/state-impl";
 import type { WorldDocument, WorldEntity } from "@/domain/document/world-document";
@@ -175,14 +176,12 @@ export function createHypergryphLogisticsPlacementGestureModule(): GestureMappin
       ] as const).map<ShortcutActionRoute<AppHost>>(([shortcutId, kind]) => ({
         id: `logistics-placement.switch-${kind}`,
         operation: "logistics-placement",
+        isSupported: canvas => supportsLogisticsPlacementKind(canvas, kind),
         actionId: shortcutId,
         binding: { kind: "configurable", shortcutId },
         scope: { inputLayers: ["canvas"], activeTools: ["select", "logistics-placement"] },
         triggerPolicy: { kind: "allow-any-additional-modifiers" },
         handle: action<ShortcutActionRoute<AppHost>["handle"]>((_event, context) => {
-          if (kind === LOGISTICS_KIND.pipe && !hasPlaceableEntityDefinitionInCurrentBase(context.canvas, "pipeLogistics")) {
-            return { status: "ignored" };
-          }
           const editor = context.canvas.editor;
           if (editor === null) return { status: "ignored" };
           enterLogisticsPlacementMode({
@@ -320,10 +319,8 @@ export function createHypergryphLogisticsPlacementGestureModule(): GestureMappin
       if (event.type === "ui-button-mouse-tap" && event.button === 0) {
         const kind = resolveKindFromOperationButton(event.uiButtonId);
         if (kind !== null) {
-          if (
-            kind === LOGISTICS_KIND.pipe
-            && !hasPlaceableEntityDefinitionInCurrentBase(context.canvas, "pipeLogistics")
-          ) {
+          if (!context.canvas.isOperationEnabled("logistics-placement")
+            || !supportsLogisticsPlacementKind(context.canvas, kind)) {
             return { status: "ignored" };
           }
 
@@ -340,10 +337,8 @@ export function createHypergryphLogisticsPlacementGestureModule(): GestureMappin
       if (event.type === "ui-button-touch-tap") {
         const kind = resolveKindFromOperationButton(event.uiButtonId);
         if (kind !== null) {
-          if (
-            kind === LOGISTICS_KIND.pipe
-            && !hasPlaceableEntityDefinitionInCurrentBase(context.canvas, "pipeLogistics")
-          ) {
+          if (!context.canvas.isOperationEnabled("logistics-placement")
+            || !supportsLogisticsPlacementKind(context.canvas, kind)) {
             return { status: "ignored" };
           }
 
@@ -557,12 +552,12 @@ function enterLogisticsPlacementMode(options: {
   runtime.phase = "idle";
   runtime.routeOrder = "vertical-first";
   options.canvas.state.runtime.selectingPlacementGroup = runtime.shortcutPlacementGroup;
-  options.canvas.editor?.actions.setLogisticsSuppression(
-    options.kind === LOGISTICS_KIND.belt
-      ? LOGISTICS_KIND.pipe
-      : LOGISTICS_KIND.belt,
-    true,
-  );
+  if (options.canvas.isOperationEnabled("suppress-logistics")) {
+    options.editor.actions.setLogisticsSuppression(
+      options.kind === LOGISTICS_KIND.belt ? LOGISTICS_KIND.pipe : LOGISTICS_KIND.belt,
+      true,
+    );
+  }
   options.canvas.actions.showCanvasTopLeftCornerToolbar(
     options.kind === LOGISTICS_KIND.belt
       ? ["canvas-top-left-corner-toolbar-button-toggle-pipe-off"]

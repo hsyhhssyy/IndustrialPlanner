@@ -282,7 +282,7 @@ export const CanvasPanel = observer(function CanvasPanel({ appHost, canvas = app
     // 仅阻止 pointer 事件可能不足（尤其 page.tap() 先派发 touch 后合成 pointer）
     const onNativeTouch = (e: TouchEvent) => {
       const el = canvasPanelRef.current;
-      if (!el) return;
+      if (!el || !e.cancelable) return;
       if (!(e.target instanceof Node) || !el.contains(e.target)) return;
       e.preventDefault();
     };

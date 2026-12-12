@@ -2,6 +2,7 @@ import type { EditorAction } from "@/domain/editor/editor-action";
 import { action, runInAction } from "mobx";
 import type { WorldEntity } from "@/domain/document/world-document";
 import { EntityCollectionType } from "@/domain/editor/types/editor-types";
+import { isRegionalBaseId } from "@/shared/simulation-engine";
 
 import {
   type DraftEntity,
@@ -11,6 +12,7 @@ import { cloneEntityConfig } from "../entity-config-clone";
 import { resolveEntityById } from "../entity-resolvers";
 import {
   resolveOutsideBasePlacementEntityIds,
+  resolvePlacementValidations,
   syncPlacementValidationState,
 } from "../placement-validation";
 import type { EditorActionsContext } from "./types";
@@ -107,15 +109,19 @@ export function createEditorMoveActions({
         drafts: state.drafts,
       });
 
-      const outsideBaseDraftIds = resolveOutsideBasePlacementEntityIds({
-        document: currentDocument,
-        entityIds: previewDrafts.map((draft) => draft.id),
-        state,
-        workspace,
-      });
-      const movablePreviewDrafts = previewDrafts.filter(
-        (draft) => !outsideBaseDraftIds.has(draft.id),
-      );
+      const placement = { document: currentDocument, state, workspace };
+      let movablePreviewDrafts = previewDrafts;
+      if (isRegionalBaseId(currentDocument.baseId)) {
+        // 全组使用同一次占地校验，避免部分提交后与留在原位的建筑重叠。
+        const validations = resolvePlacementValidations(placement);
+        if (previewDrafts.some((draft) => validations[draft.id]?.canPlace !== true)) return false;
+      } else {
+        const outsideBaseDraftIds = resolveOutsideBasePlacementEntityIds({
+          ...placement,
+          entityIds: previewDrafts.map((draft) => draft.id),
+        });
+        movablePreviewDrafts = previewDrafts.filter((draft) => !outsideBaseDraftIds.has(draft.id));
+      }
       if (movablePreviewDrafts.length === 0) {
         return false;
       }

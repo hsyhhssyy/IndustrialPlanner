@@ -146,7 +146,12 @@ export class CanvasInteractionController {
     return availability.supported && availability.enabled;
   }
   public getFloatingButtonAvailability(button: CanvasFloatingToolbarButtonId) {
-    const operations: Record<CanvasFloatingToolbarButtonId, CanvasOperationId> = {
+    if (button === "canvas-floating-toolbar-button-delete-many"
+      || button === "canvas-floating-toolbar-button-delete-upstream-segment"
+      || button === "canvas-floating-toolbar-button-delete-downstream-segment") {
+      return this.getOperationAvailability("delete-logistics-segment");
+    }
+    const operations = {
       "canvas-floating-toolbar-button-ok": this.state.activeTool === "move" ? "move" : "confirm-placement",
       "canvas-floating-toolbar-button-cancel": "cancel-placement",
       "canvas-floating-toolbar-button-rotate": "rotate-placement",
@@ -155,19 +160,18 @@ export class CanvasInteractionController {
       "canvas-floating-toolbar-button-copy": "copy",
       "canvas-floating-toolbar-button-save-blueprint": "save-blueprint",
       "canvas-floating-toolbar-button-delete": "delete",
-      "canvas-floating-toolbar-button-delete-many": "delete",
-      "canvas-floating-toolbar-button-delete-upstream-segment": "delete",
-      "canvas-floating-toolbar-button-delete-downstream-segment": "delete",
-    };
+    } as const;
     return this.getOperationAvailability(operations[button]);
   }
   public getTopLeftButtonAvailability(button: CanvasTopLeftCornerToolbarButtonId) {
-    const operations: Record<CanvasTopLeftCornerToolbarButtonId, CanvasOperationId> = {
-      "canvas-top-left-corner-toolbar-button-toggle-pipe": "select",
-      "canvas-top-left-corner-toolbar-button-toggle-belt": "select",
+    if (button === "canvas-top-left-corner-toolbar-button-toggle-pipe"
+      || button === "canvas-top-left-corner-toolbar-button-toggle-belt") {
+      return this.getOperationAvailability("suppress-logistics");
+    }
+    const operations = {
       "canvas-top-left-corner-toolbar-button-toggle-reverse-marquee": "toggle-marquee-selection",
       "canvas-top-left-corner-toolbar-button-toggle-continuous-placement": "continuous-placement",
-    };
+    } as const;
     return this.getOperationAvailability(operations[button]);
   }
   public isPaletteDefinitionAvailable(definitionId: string): boolean | null {
@@ -261,6 +265,24 @@ export class CanvasInteractionController {
     this.renderBinding?.dispose();
     this.renderBinding = null;
     this.suspensions.clear();
+  }
+
+  public resetDocumentInteraction(keepMousePlacement: boolean): void {
+    if (keepMousePlacement) {
+      // 鼠标单体放置在新视口收到下一次指针动作时重新创建预览。
+      this.cancelPendingPlacementPreparation();
+      this.pendingPlacementEnter = null;
+      this.overlapEntityMenu.cancel();
+      runInAction(() => {
+        this.state.runtime.placementAnchor = null;
+        if (!this.getOperationAvailability("continuous-placement").supported) {
+          this.state.runtime.singlePlacementContinuous = false;
+        }
+      });
+    } else {
+      this.cancelTransientInteraction();
+    }
+    this.actions.hideCanvasFloatingToolbar();
   }
 
   private cancelTransientInteraction(): void {

@@ -52,6 +52,7 @@ import { createInitialSimulationTimelineState } from "@/simulation/contracts";
 import { createSimulationHost } from "@/simulation/simulation-host";
 import { createFakeIndexedDbFactory } from "@/tests/shared/fake-indexed-db";
 import { createWorldDocument } from "@/domain/document/world-document";
+import { REGIONAL_BASE_ID, REGIONAL_BUILDING_ID, REGIONAL_DRAFT_ID } from "@/shared/simulation-engine";
 import { createSceneAttachmentReference, resolvePeriodicRangeRegions } from "@/app/canvas";
 import { loadPeriodicRangeConversionFixture } from "@/tests/simulation/periodic-range-conversion-fixture";
 
@@ -1268,6 +1269,184 @@ describe("WorkbenchApp", () => {
         uiButtonId: "canvas-floating-toolbar-button-delete-many",
       }),
     ]));
+  });
+
+  it("白垩洲工作台提供批量选择和 Inspector 移动删除，并隐藏物流专用工具", () => {
+    localStorage.setItem(WORKBENCH_STATE_LOCAL_STORAGE_KEY, JSON.stringify(createWorkbenchStorageSnapshot({
+      rightDockOpen: true,
+    })));
+    const workspace = createWorkspace();
+    const editor = createEditorTestHost(workspace, {
+      persistence: "memory", initialDocument: createWorldDocument({ baseId: REGIONAL_DRAFT_ID }),
+    });
+    placementEditors.add(editor);
+    editor.actions.createSinglePlacementDraft({
+      definitionId: REGIONAL_BUILDING_ID, entityId: "building", centerGridPoint: { x: 0, y: 0 },
+    });
+    expect(editor.actions.applyPlacementDraft()).toBe(true);
+    const appHost = createAppTestHost(workspace);
+    runInAction(() => {
+      appHost.internalState.settings.gameUseInspectorPanel = true;
+      appHost.internalActions.setActivePanel("placement");
+    });
+    act(() => {
+      root.render(<WorkbenchApp appHost={appHost} />);
+    });
+
+    const findButton = (id: string, within = container) =>
+      within.querySelector<HTMLButtonElement>(`[data-ui-button-id="${id}"]`);
+    const tap = (button: HTMLButtonElement | null) => {
+      if (button === null) throw new Error("未找到预期的工作台操作按钮");
+      const pointer = { pointerId: 1, pointerType: "mouse", clientX: 10, clientY: 10 };
+      act(() => {
+        dispatchPointerEvent(button, "pointerdown", { ...pointer, buttons: 1 });
+        dispatchPointerEvent(button, "pointerup", { ...pointer, buttons: 0 });
+      });
+    };
+
+    expect(findButton("placement-action-belt-draw")).toBeNull();
+    expect(findButton("placement-action-pipe-draw")).toBeNull();
+    tap(findButton("placement-tool-marquee"));
+    expect(appHost.mainCanvas.state.activeTool).toBe("marquee");
+    const reverse = findButton("canvas-top-left-corner-toolbar-button-toggle-reverse-marquee");
+    tap(reverse);
+    expect(reverse?.getAttribute("aria-pressed")).toBe("true");
+    expect(appHost.mainCanvas.state.toolInfo.marqueeType).toBe(EntityCollectionType.reverseMarquee);
+    expect(findButton("canvas-top-left-corner-toolbar-button-toggle-pipe")).toBeNull();
+    expect(findButton("canvas-top-left-corner-toolbar-button-toggle-belt")).toBeNull();
+    tap(findButton("placement-tool-select"));
+    expect(appHost.mainCanvas.state.activeTool).toBe("select");
+
+    const selectBuilding = () => act(() => {
+      editor.actions.addToCollection({ collectionType: EntityCollectionType.selection, entityId: "building" });
+    });
+    const findInspectorButton = (id: string) =>
+      container.querySelector<HTMLButtonElement>(`.dock-right [data-selection-action-strip] [data-ui-button-id="${id}"]`);
+    selectBuilding();
+    expect(findInspectorButton("canvas-floating-toolbar-button-delete-many")).toBeNull();
+    expect(findInspectorButton("canvas-floating-toolbar-button-delete-upstream-segment")).toBeNull();
+    expect(findInspectorButton("canvas-floating-toolbar-button-delete-downstream-segment")).toBeNull();
+    tap(findInspectorButton("canvas-floating-toolbar-button-move"));
+    expect(appHost.mainCanvas.state.activeTool).toBe("move");
+    expect(editor.state.collections.preview).toHaveLength(1);
+    tap(findButton("placement-tool-select"));
+    expect(editor.state.collections.preview).toHaveLength(0);
+
+    selectBuilding();
+    tap(findInspectorButton("canvas-floating-toolbar-button-delete"));
+    expect(editor.document.getSnapshot().entityOrder).toEqual([]);
+  });
+
+  it.each([
+    { baseId: "draft_box", supportsEditing: true, supportsLogistics: true },
+    { baseId: REGIONAL_DRAFT_ID, supportsEditing: true, supportsLogistics: false },
+    { baseId: REGIONAL_BASE_ID, supportsEditing: false, supportsLogistics: false },
+  ])("shows supported operations in the shared help and shortcut settings in $baseId", ({ baseId, supportsEditing, supportsLogistics }) => {
+    const workspace = createWorkspace();
+    const editor = createEditorTestHost(workspace, {
+      persistence: "memory", initialDocument: createWorldDocument({ baseId }),
+    });
+    placementEditors.add(editor);
+    const appHost = createAppTestHost(workspace);
+    act(() => root.render(<WorkbenchApp appHost={appHost} />));
+
+    const helpButton = container.querySelector<HTMLButtonElement>('button[title="帮助"]');
+    expect(helpButton).not.toBeNull();
+    act(() => helpButton?.click());
+    const shortcutsTab = container.querySelector<HTMLButtonElement>("#help-dialog-tab-shortcuts");
+    expect(shortcutsTab).not.toBeNull();
+    act(() => shortcutsTab?.click());
+    const guideLabels = Array.from(
+      container.querySelectorAll('.help-dialog [role="cell"]:first-child'),
+      (cell) => cell.textContent,
+    );
+    expect(guideLabels).toContain("旋转画布");
+    expect(guideLabels.includes("框选多个设备")).toBe(supportsEditing);
+    expect(guideLabels.includes("移动已选中设备")).toBe(supportsEditing);
+    expect(guideLabels.includes("删除单个设备")).toBe(supportsEditing);
+    expect(guideLabels.includes("切换传送带")).toBe(supportsLogistics);
+    expect(guideLabels.includes("删除整条物流线")).toBe(supportsLogistics);
+
+    act(() => {
+      appHost.internalActions.closeDialog("help");
+      appHost.internalActions.openDialog("settings");
+    });
+    const openSettings = Array.from(container.querySelectorAll<HTMLButtonElement>(".settings-dialog button"))
+      .find((button) => button.textContent?.trim() === "打开快捷键设置");
+    expect(openSettings).toBeDefined();
+    act(() => openSettings?.click());
+    const shortcutSettings = container.querySelector(".keyboard-shortcut-settings-dialog");
+    expect(shortcutSettings).not.toBeNull();
+    const hasShortcut = (id: string) => shortcutSettings?.querySelector(`[data-shortcut-id="${id}"]`) != null;
+    expect(hasShortcut(SHORTCUT_KEY.ROTATE_VIEWPORT)).toBe(true);
+    expect(hasShortcut(SHORTCUT_KEY.TOGGLE_BASE_PANEL)).toBe(true);
+    expect(hasShortcut(SHORTCUT_KEY.MARQUEE)).toBe(supportsEditing);
+    expect(hasShortcut(SHORTCUT_KEY.MOVE_SELECTION)).toBe(supportsEditing);
+    expect(hasShortcut(SHORTCUT_KEY.DELETE_DEVICE)).toBe(supportsEditing);
+    expect(hasShortcut(SHORTCUT_KEY.UNDO)).toBe(supportsEditing);
+    expect(hasShortcut(SHORTCUT_KEY.PLACE_CONVEYOR)).toBe(supportsLogistics);
+  });
+
+  it("从流水线切至白垩洲草稿箱时退出旧移动预览并更新规划入口", async () => {
+    localStorage.setItem(USER_SETTINGS_DIALOG_LOCAL_STORAGE_KEY, JSON.stringify({
+      selectedGroupId: "experimental",
+      values: { "other-experimental-features": true, "experimental-regional-mode": true },
+    }));
+    const workspace = createWorkspace();
+    const source = { ...createDummyWorldDocument(), baseId: "draft_box" };
+    const editor = createEditorTestHost(workspace, { initialDocument: source });
+    placementEditors.add(editor);
+    const appHost = createAppTestHost(workspace);
+    await editor.internalDocuments.ready();
+    act(() => root.render(<WorkbenchApp appHost={appHost} />));
+    const plannerButton = () => container.querySelector<HTMLButtonElement>('button[aria-label="规划"]');
+    expect(plannerButton()).toBeInstanceOf(HTMLButtonElement);
+
+    act(() => {
+      editor.actions.addToCollection({ collectionType: EntityCollectionType.selection, entityId: "dummy-entity-2" });
+      appHost.gestureAdapter.handleKeyDown({
+        code: "KeyM", key: "m", keyCode: 77, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false,
+      });
+    });
+    expect(appHost.mainCanvas.state.activeTool).toBe("move");
+    expect(editor.state.collections.preview).toHaveLength(1);
+
+    act(() => appHost.internalActions.openDialog("base-select"));
+    const baseDialog = () => container.querySelector(".base-select-dialog");
+    const selectByLabel = (label: string) => Array.from(baseDialog()?.querySelectorAll("button") ?? [])
+      .find((button) => button.textContent?.trim().startsWith(label));
+    const backButton = selectByLabel("返回地区");
+    expect(backButton).toBeDefined();
+    act(() => backButton?.click());
+    const region = selectByLabel("白垩洲");
+    expect(region).toBeDefined();
+    act(() => region?.click());
+    const target = baseDialog()?.querySelector<HTMLButtonElement>(`[data-base-id="${REGIONAL_DRAFT_ID}"]`);
+    expect(target).toBeInstanceOf(HTMLButtonElement);
+    expect(appHost.mainCanvas.state.activeTool).toBe("move");
+
+    await act(async () => {
+      target?.click();
+      await vi.waitFor(() => expect(editor.document.getSnapshot().baseId).toBe(REGIONAL_DRAFT_ID));
+    });
+
+    expect(appHost.mainCanvas.isOperationEnabled("move")).toBe(true);
+    expect(appHost.mainCanvas.state.activeTool).toBe("select");
+    expect(editor.state.collections.preview).toEqual([]);
+    expect(editor.state.collections.selection).toEqual([]);
+    expect(editor.document.getSnapshot().entityOrder).toEqual([]);
+    expect(plannerButton()).toBeNull();
+    await act(async () => appHost.blueprintPlannerDialog.open());
+    expect(appHost.blueprintPlannerDialog.dialogState.visible).toBe(false);
+
+    await act(async () => {
+      expect(await editor.actions.loadLatestBaseDocument("draft_box")).toBe(true);
+    });
+    expect(editor.document.getSnapshot().entities["dummy-entity-2"])
+      .toEqual(source.entities["dummy-entity-2"]);
+    expect(plannerButton()).toBeInstanceOf(HTMLButtonElement);
+    act(() => plannerButton()?.click());
+    expect(appHost.blueprintPlannerDialog.dialogState.visible).toBe(true);
   });
 
   it("saves the current multi-selection into blueprint storage from the save blueprint dialog", async () => {

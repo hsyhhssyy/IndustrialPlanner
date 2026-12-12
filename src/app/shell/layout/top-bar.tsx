@@ -12,7 +12,8 @@ import { FullscreenToggleButton } from "@/app/shell/layout/fullscreen-toggle-but
 import { preventTouchPointerCompatibilityMouseEvents } from "@/app/shell/shared/ui-shell-null-handlers";
 import { WorkbenchIcon } from "@/app/shell/shared/workbench-icons";
 import type { AppHost } from "@/app/host/app-host";
-import { useMultiBaseSetting, useRegionalWorkbench } from "../hooks";
+import { useMultiBaseSetting } from "../hooks";
+import { supportsDialog } from "@/app/industrial-workbench";
 import { observer } from "mobx-react-lite";
 import type {
   MouseEvent as ReactMouseEvent,
@@ -253,7 +254,7 @@ export const TimelineButton = observer(function TimelineButton({
   className: string;
 }) {
   const multiBase = useMultiBaseSetting(appHost);
-  if (useRegionalWorkbench(appHost)) return null;
+  if (!supportsDialog(appHost.workspace, "timeline")) return null;
   const label = appHost.actions.translate("timelineDialog.title");
   const active = appHost.internalState.workbench.dialogState.timeline.visible;
   const simulation = appHost.workspace.simulation;

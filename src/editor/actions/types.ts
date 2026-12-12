@@ -1,5 +1,6 @@
 import type { EditorServices } from "../editor-services";
 import type { EditorQuery } from "@/domain/editor/editor-query";
+import type { CanvasOperationAvailability, CanvasOperationId } from "@/domain/shared/canvas-operation";
 import type { WorldDocument } from "@/domain/document/world-document";
 import type { SnapshotStoreReadWrite } from "@/shared/snapshot/snapshot-store";
 
@@ -23,6 +24,7 @@ export interface EditorActionsContext {
   history: EditorHistoryRuntime;
   state: EditorStateReadWrite;
   queries: EditorQuery;
+  getOperationAvailabilityForBase(operation: CanvasOperationId, baseId: string): CanvasOperationAvailability;
   workspace: EditorServices;
 // AI-REMOVED 2026-11-12: Reason: 相机移至 View；Trigger: REQ-048 D4；Evidence: Editor 不再持有 viewport；Replacement: main 显式 View 绑定；Risk: 需回归；Human Review: Required
 // Original code:

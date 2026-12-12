@@ -380,11 +380,13 @@ function createRegionalBuildingScene(renderHost: RenderSurfaceContext): RenderSu
   const placement = createPreviewRectDecoration()
   const invalid = createInvalidPlacementDecoration()
   const hover = createHoverCornersDecoration()
-  const decorations = [grass, grid, boundary, placement, hover, invalid]
+  const marquee = createMarqueeRectDecoration()
+  const marqueeCanvas = createMarqueeCanvasDecoration()
+  const decorations = [grass, grid, boundary, placement, hover, invalid, marqueeCanvas, marquee]
   const materials: LogisticsMaterialFrameState = { entities: new Map(), beltSeconds: 0, animationEnabled: false }
 
   sprites.layers.background.addChild(grass.container, grid.container, boundary.container, placement.container)
-  sprites.layers.overlay.addChild(hover.container, invalid.container)
+  sprites.layers.overlay.addChild(invalid.container, marqueeCanvas.container, hover.container, marquee.container)
   sprites.attach(app.stage)
 
   let previousViewport: RenderViewportState | null = null
@@ -392,6 +394,8 @@ function createRegionalBuildingScene(renderHost: RenderSurfaceContext): RenderSu
   let viewportVersion = 0
   let presentationVersion = 0
   return {
+    needsContinuousFrame: () => input.source.snapshot.getSnapshot().interaction !== null
+      && input.presentation.getSnapshot().activeTool === "marquee",
     sync(frameTime) {
       const viewportState = readViewportState(renderHost)
       const presentation = input.presentation.getSnapshot()

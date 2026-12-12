@@ -137,7 +137,7 @@ function deleteSelection(
   editor: EditorContract,
   activeTool: CanvasInteractionController["state"]["activeTool"],
 ): GestureHandleResult {
-  if (editor.state.collections.selection.length === 0) {
+  if (!canvas.isOperationEnabled("delete") || editor.state.collections.selection.length === 0) {
     return { status: "ignored" };
   }
 
@@ -158,6 +158,7 @@ function batchDeleteStrictLogistics(
   activeTool: CanvasInteractionController["state"]["activeTool"],
   canvas: CanvasInteractionController,
 ): GestureHandleResult {
+  if (!canvas.isOperationEnabled("delete-logistics-segment")) return { status: "ignored" };
   const selectionIds = [...editor.state.collections.selection];
 
   if (selectionIds.length === 0) {
@@ -182,6 +183,7 @@ function directionalDeleteStrictLogistics(
   canvas: CanvasInteractionController,
   direction: "upstream" | "downstream",
 ): GestureHandleResult {
+  if (!canvas.isOperationEnabled("delete-logistics-segment")) return { status: "ignored" };
   const selectionIds = [...editor.state.collections.selection];
 
   if (selectionIds.length === 0) {

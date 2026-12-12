@@ -536,9 +536,9 @@ async function runAutoDownloadScenario(options: {
   await baseBtn.click();
   await page.waitForTimeout(1500);
 
-  await page.getByText("盈天台建设站", { exact: true }).click();
-  await page.getByRole("button", { name: "确定" }).last().click();
-  await page.waitForTimeout(1500);
+  const baseDialog = page.getByRole("dialog", { name: "选择基地", exact: true });
+  await baseDialog.getByText("盈天台建设站", { exact: true }).click();
+  await expect(baseDialog).toBeHidden();
   await expect(baseBtn).toContainText("盈天台建设站");
 
   // 获取当前文档 assetId（用于后续通过 API 直接推送远端新版本）

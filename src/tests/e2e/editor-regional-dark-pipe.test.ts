@@ -144,8 +144,9 @@ async function toggleMultiBase(page: Page): Promise<void> {
 async function selectBase(page: Page, baseId: string): Promise<void> {
   await dismissInspector(page);
   await page.locator('[data-ui-button-id="base-current-select"]').click();
-  await page.locator(`[data-base-id="${baseId}"]`).click();
-  await page.getByRole("dialog", { name: "选择基地" }).getByRole("button", { name: "确定", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "选择基地", exact: true });
+  await dialog.locator(`[data-base-id="${baseId}"]`).click();
+  await expect(dialog).toBeHidden();
   await expect.poll(() => page.evaluate(() => window.__industrialPlannerAppHost!.workspace.editor!.document.getSnapshot().baseId)).toBe(baseId);
 }
 

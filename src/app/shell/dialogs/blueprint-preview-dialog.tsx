@@ -30,6 +30,7 @@ import { BlueprintPreviewOfficialExport } from "./blueprint-preview-official-exp
 import type { AppHost } from "@/app/host/app-host";
 import { canPlaceBlueprintDocumentInCurrentBase } from "@/app/placement-zone-availability";
 import { isRegionalBaseId } from "@/shared/simulation-engine";
+import { supportsBlueprintPlanner } from "@/app/industrial-workbench";
 import { useEditorDocumentSnapshot } from "../hooks";
 import type { WorkbenchBlueprintPreviewController } from "@/app/shell/state/blueprint-preview-dialog-state";
 import { DialogShell } from "@/app/shell/shared/dialog-shell";
@@ -1738,7 +1739,7 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
                                               data-ui-button-id="blueprint-preview-optimize-button">{t("eda.optimize")}</button> : null}
                       */}
                       {appHost.blueprintPlannerDialog.blueprintPlanningEnabled
-                        && !isRegionalBaseId(currentBaseId ?? "") && !isRegionalBaseId(record.baseId) ? <button type="button" disabled={!record}
+                        && supportsBlueprintPlanner(appHost.workspace) && !isRegionalBaseId(record.baseId) ? <button type="button" disabled={!record}
                         onClick={() => withCurrentRecord((current) => {
                           if (currentBaseId !== appHost.workspace.editor?.document.getSnapshot()?.baseId || isRegionalBaseId(current.baseId)) return;
                           appHost.blueprintPlannerDialog.openBlueprint(current, resolveEffectiveActivityIds({ selectedActivityIds: appHost.internalState.settings.selectedActivityIds }));

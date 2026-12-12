@@ -1,4 +1,4 @@
-import { AVAILABLE_OPERATION, UNAVAILABLE_OPERATION, guardEditorActions, isRegionalEditorOperationSupported } from "./editor-operation-policy";
+import { AVAILABLE_OPERATION, EDITOR_OPERATION_PREREQUISITES, UNAVAILABLE_OPERATION, guardEditorActions, isRegionalEditorOperationSupported } from "./editor-operation-policy";
 import { isDraftBaseId, isRegionalBaseId } from "@/shared/simulation-engine";
 import type { SceneSpace } from "@/domain/shared/scene-space";
 import { validateSceneSpace } from "@/shared/geometry/scene-space";
@@ -173,12 +173,23 @@ export function createEditorRuntime<TIntent = undefined>(services: EditorService
     document: internalDocument, state: editorState, workspace,
     persistence,
   });
-  const getOperationAvailability = (operation: Parameters<EditorContract["queries"]["getOperationAvailability"]>[0]) => {
-    const { baseId } = internalDocument.getSnapshot();
+  const getOperationAvailability = (
+    operation: Parameters<EditorContract["queries"]["getOperationAvailability"]>[0],
+    baseId = internalDocument.getSnapshot().baseId,
+  ) => {
     if (disposed || (isRegionalBaseId(baseId) && !isRegionalEditorOperationSupported(operation, isDraftBaseId(baseId)))) {
       return UNAVAILABLE_OPERATION;
     }
-    return options.policy?.getOperationAvailability(operation) ?? AVAILABLE_OPERATION;
+    const availability = options.policy?.getOperationAvailability(operation) ?? AVAILABLE_OPERATION;
+    const prerequisite = EDITOR_OPERATION_PREREQUISITES[operation];
+    if (prerequisite === undefined || !availability.supported) return availability;
+    const prerequisiteAvailability = options.policy?.getOperationAvailability(prerequisite) ?? AVAILABLE_OPERATION;
+    if (!prerequisiteAvailability.supported) return UNAVAILABLE_OPERATION;
+    return prerequisiteAvailability.enabled ? availability : {
+      supported: true,
+      enabled: false,
+      reason: availability.reason ?? prerequisiteAvailability.reason,
+    };
   };
   const internalHistory = new EditorHistoryRuntime(editorState.history, { persistence });
   const internalDocumentWriter: EditorSessionWriter<TIntent> = createEditorDocumentWriter({
@@ -221,6 +232,7 @@ export function createEditorRuntime<TIntent = undefined>(services: EditorService
     state: editorState,
     workspace,
     queries,
+    getOperationAvailabilityForBase: getOperationAvailability,
 // AI-REMOVED 2026-11-12: Reason: 相机移至 View；Trigger: REQ-048 D4；Evidence: Editor 不再持有 viewport；Replacement: main 显式 View 绑定；Risk: 需回归；Human Review: Required
 // Original code:
 //     persistViewportSettings: () => viewportPersistence?.schedule(),

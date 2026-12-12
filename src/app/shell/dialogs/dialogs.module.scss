@@ -49,22 +49,23 @@
 }
 
 .inspector-dialog-body {
-  --inspector-pane-min-width: min(500px, 46vw);
-
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
   padding: 12px;
 }
 
 .inspector-dialog-body.has-neighborhood-preview {
+  --inspector-pane-min-width: min(500px, 46vw);
+
   grid-template-columns: minmax(0, 1.12fr) minmax(var(--inspector-pane-min-width), 0.9fr);
   gap: 10px;
 }
 
 .inspector-dialog-inspector-pane {
   box-sizing: border-box;
-  min-width: var(--inspector-pane-min-width);
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   padding: 10px;

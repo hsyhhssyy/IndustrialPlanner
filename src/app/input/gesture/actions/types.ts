@@ -64,6 +64,7 @@ export interface ShortcutActionRoute<THost = unknown> {
   readonly id: string;
   readonly actionId: string;
   readonly operation?: CanvasOperationId;
+  readonly isSupported?: (canvas: CanvasInteractionController) => boolean;
   readonly binding: ShortcutRouteBinding;
   readonly scope: ShortcutScope;
   readonly triggerPolicy: ShortcutTriggerPolicy;

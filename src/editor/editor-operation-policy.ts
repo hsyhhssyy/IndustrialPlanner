@@ -12,7 +12,13 @@ const REGIONAL_VIEW_OPERATIONS: ReadonlySet<CanvasOperationId> = new Set([
 ]);
 const REGIONAL_DRAFT_OPERATIONS: ReadonlySet<CanvasOperationId> = new Set([
   "confirm-placement", "cancel-placement", "rotate-placement", "undo", "redo", "quick-place",
+  "move", "delete", "delete-device", "toggle-marquee-selection", "marquee-select", "marquee-deselect", "exit-marquee",
 ]);
+export const EDITOR_OPERATION_PREREQUISITES: Partial<Record<CanvasOperationId, CanvasOperationId>> = {
+  "suppress-logistics": "select",
+  "select-logistics-segment": "marquee-select",
+  "delete-logistics-segment": "delete",
+};
 
 export function isRegionalEditorOperationSupported(operation: CanvasOperationId, draft: boolean): boolean {
   return REGIONAL_VIEW_OPERATIONS.has(operation) || (draft && REGIONAL_DRAFT_OPERATIONS.has(operation));
@@ -45,9 +51,10 @@ const ACTION_OPERATIONS: Record<keyof EditorAction, CanvasOperationId | null> = 
   createLogisticsDraftStart: "logistics-placement", moveLogisticEnd: "logistics-placement",
   applyLogisticDraft: "logistics-placement", cancelLogisticsDraft: null,
   undoDocumentHistory: "undo", redoDocumentHistory: "redo", restoreDocumentHistoryTo: "undo", clearDocumentHistory: null,
-  removeTransportComponent: "delete", removeTransportComponentUpstream: "delete", removeTransportComponentDownstream: "delete",
+  removeTransportComponent: "delete-logistics-segment", removeTransportComponentUpstream: "delete-logistics-segment",
+  removeTransportComponentDownstream: "delete-logistics-segment",
   loadLatestBaseDocument: null, applySynchronizedDocument: null, removeSynchronizedBaseDocument: null,
-  writeDocumentSettings: "configure-device", setLogisticsSuppression: "select",
+  writeDocumentSettings: "configure-device", setLogisticsSuppression: "suppress-logistics",
 };
 
 const HISTORY_OPERATIONS: Record<EditorHistoryActionType, CanvasOperationId | null> = {
@@ -83,13 +90,9 @@ export function guardEditorActions(actions: EditorAction, options: {
     const operation = ACTION_OPERATIONS[name];
     Object.defineProperty(actions, name, { configurable: true, enumerable: true, writable: true,
       value: (...args: unknown[]) => {
-        let requiredOperation = operation;
-        if ((operation === "move" || operation === "rotate-placement") && options.isRegionalDocument?.() === true) {
-          if (!isPlacementPreviewTransform(name, args[0])) return resolveRejectedActionResult(name);
-          requiredOperation = operation === "move" ? "confirm-placement" : operation;
-        }
         if (options.isDisposed() || (!options.allowDocumentMaintenance && ownerActions.has(name))
-          || (requiredOperation !== null && !isOperationAvailable(options.getOperationAvailability, requiredOperation))) {
+          || (options.isRegionalDocument?.() === true && isUnavailableInRegionalEditor(name, args[0]))
+          || (operation !== null && !isOperationAvailable(options.getOperationAvailability, operation))) {
           return resolveRejectedActionResult(name);
         }
         return Reflect.apply(original, actions, args);
@@ -99,14 +102,16 @@ export function guardEditorActions(actions: EditorAction, options: {
   return actions;
 }
 
-function isPlacementPreviewTransform(name: keyof EditorAction, argument: unknown): boolean {
+function isUnavailableInRegionalEditor(name: keyof EditorAction, argument: unknown): boolean {
   if (name === "moveCollectionTo" || name === "rotateCollectionToSnapOnBuilding") {
-    return typeof argument === "object" && argument !== null && "collectionType" in argument
-      && argument.collectionType === EntityCollectionType.preview;
+    return typeof argument !== "object" || argument === null || !("collectionType" in argument)
+      || argument.collectionType !== EntityCollectionType.preview;
   }
-  return (name === "moveCollectionCenterPointTo" || name === "rotateCollection"
-    || name === "rotateCollectionAroundCenterPoint" || name === "rotateCollectionAroundPivotCell")
-    && argument === EntityCollectionType.preview;
+  if (name === "moveCollectionCenterPointTo" || name === "rotateCollection"
+    || name === "rotateCollectionAroundCenterPoint" || name === "rotateCollectionAroundPivotCell") {
+    return argument !== EntityCollectionType.preview;
+  }
+  return false;
 }
 
 function resolveRejectedActionResult(name: keyof EditorAction): unknown {

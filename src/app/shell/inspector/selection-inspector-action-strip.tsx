@@ -58,7 +58,10 @@ export const SelectionInspectorActionStrip = observer(function SelectionInspecto
     canSaveBlueprint,
     canSwitchVariant,
     isDedicatedLogistics: isLogisticsSelection,
-  });
+  }).filter((buttonId) => appHost.mainCanvas.getFloatingButtonAvailability(buttonId).supported);
+  if (generalButtonIds.length === 0) {
+    return null;
+  }
 
   const locale = appHost.state.settings.locale;
 

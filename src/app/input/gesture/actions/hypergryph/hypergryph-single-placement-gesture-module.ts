@@ -265,6 +265,8 @@ export function createHypergryphSinglePlacementGestureModule(): GestureMappingMo
         .map<ShortcutActionRoute<AppHost>>(([group, shortcutId]) => ({
           id: `placement-group.${group}`,
           operation: "confirm-placement",
+          isSupported: canvas => canvas.canUseWorkbenchActions
+            && hasPlaceableEntityDefinitionInCurrentBase(canvas, group),
           actionId: shortcutId,
           binding: { kind: "configurable" as const, shortcutId },
           scope: { inputLayers: ["canvas"] as const, activeTools: ["select"] as const },
@@ -787,11 +789,6 @@ function handlePlacementEntryButtonTap(options: {
 //   return { status: "handled" };
 // }
 function handleSelectPlacementGroup(canvas: CanvasInteractionController, group: PlacementGroup): GestureHandleResult {
-  if (!canvas.canUseWorkbenchActions || !canvas.isOperationEnabled("confirm-placement")
-    || !hasPlaceableEntityDefinitionInCurrentBase(canvas, group)) {
-    return { status: "ignored" };
-  }
-
   canvas.state.runtime.selectingPlacementGroup = group;
   return { status: "handled" };
 }

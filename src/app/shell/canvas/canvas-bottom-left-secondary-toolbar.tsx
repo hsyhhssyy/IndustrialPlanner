@@ -6,6 +6,7 @@ import { WorkbenchIcon } from "@/app/shell/shared/workbench-icons";
 import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
+  ReactNode,
   WheelEvent as ReactWheelEvent,
 } from "react";
 import { useEffect, useState } from "react";
@@ -18,6 +19,7 @@ interface CanvasBottomLeftSecondaryToolbarProps {
   appHost: AppHost;
   offsetForFloatingTools: boolean;
   canvas?: CanvasInteractionController;
+  children?: ReactNode;
 }
 
 function joinClassNames(values: Array<string | undefined | false>): string {
@@ -28,6 +30,7 @@ export function CanvasBottomLeftSecondaryToolbar({
   appHost,
   offsetForFloatingTools,
   canvas = appHost.mainCanvas,
+  children,
 }: CanvasBottomLeftSecondaryToolbarProps) {
   const t = appHost.actions.translate;
   const label = t("action.rotateView");
@@ -170,6 +173,7 @@ export function CanvasBottomLeftSecondaryToolbar({
         ) : null}
         <span className={cm(styles, "sr-only")}>{label}</span>
       </button>
+      {children}
     </div>
   );
 }

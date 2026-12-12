@@ -4,6 +4,7 @@ import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import type { WorldEntity } from "@/domain/document/world-document";
 import { createWorkspaceState } from "@/domain/document/workspace-state";
 import { EntityCollectionType } from "@/domain/editor/types/editor-types";
+import { LOGISTICS_KIND } from "@/domain/shared/logistics";
 import { type EditorHost } from "@/editor/editor-host";
 import { createEditorTestHost } from "@/tests/helpers/app-test-workspace";
 import { createRegistryContract } from "@/registry";
@@ -65,6 +66,13 @@ async function loadPreviewBase(host: EditorHost, baseId: string) {
   expect(await host.actions.loadLatestBaseDocument(baseId)).toBe(true);
 }
 
+function placeRegionalTestBuilding(host: EditorHost, entityId: string, x: number) {
+  host.actions.createSinglePlacementDraft({
+    definitionId: REGIONAL_BUILDING_ID, entityId, centerGridPoint: { x, y: 0 },
+  });
+  expect(host.actions.applyPlacementDraft()).toBe(true);
+}
+
 describe("白垩洲草稿箱", () => {
   it("使用共享注册表放置建筑，保存重开后保留实例与撤销重做", async () => {
     const host = createHost();
@@ -95,6 +103,72 @@ describe("白垩洲草稿箱", () => {
     expect(host.document.getSnapshot().entityOrder).toEqual([]);
     expect(host.actions.redoDocumentHistory()).toBe(true);
     expect(host.document.getSnapshot().entities[entityId!]).toEqual(building);
+  });
+
+  it("白垩洲单个移动重叠时拒绝确认，取消后原件仍在", async () => {
+    const host = createHost();
+    await loadPreviewBase(host, REGIONAL_DRAFT_ID);
+    placeRegionalTestBuilding(host, "building-a", 0);
+    placeRegionalTestBuilding(host, "building-b", 8);
+    const original = host.document.getSnapshot();
+
+    host.actions.addToCollection({ collectionType: EntityCollectionType.selection, entityId: "building-a" });
+    host.actions.createMoveOperationDraft();
+    const [previewId] = host.state.collections.preview;
+    expect(previewId).toBeDefined();
+    host.actions.moveCollectionTo({
+      collectionType: EntityCollectionType.preview, startGridPoint: { x: 0, y: 0 }, endGridPoint: { x: 8, y: 0 },
+    });
+
+    expect(placementReasonCodes(host, previewId!)).toContain("overlap");
+    expect(host.actions.applyMoveOerationDraft()).toBe(false);
+    expect(host.state.collections.preview).toContain(previewId);
+    host.actions.cancelMoveOperationDraft();
+    expect(host.state.collections.preview).toHaveLength(0);
+    expect(host.state.collections.ghost).toHaveLength(0);
+    expect(host.document.getSnapshot()).toEqual(original);
+  });
+
+  it("白垩洲框选和反选后可批量移动、删除并撤销重做", async () => {
+    const host = createHost();
+    await loadPreviewBase(host, REGIONAL_DRAFT_ID);
+    placeRegionalTestBuilding(host, "building-a", 0);
+    placeRegionalTestBuilding(host, "building-b", 8);
+    placeRegionalTestBuilding(host, "building-c", 16);
+    const original = host.document.getSnapshot();
+
+    host.actions.setLogisticsSuppression(LOGISTICS_KIND.pipe, true);
+    expect(host.state.suppressPipes).toBe(false);
+    host.actions.setMarqueeRange(EntityCollectionType.marquee, { x: -4, y: -4, width: 24, height: 8 });
+    host.actions.applyMarquee();
+    expect([...host.state.collections.selection].sort()).toEqual(["building-a", "building-b", "building-c"]);
+    host.actions.setMarqueeRange(EntityCollectionType.reverseMarquee, { x: 13, y: -4, width: 7, height: 8 });
+    host.actions.applyMarquee();
+    expect([...host.state.collections.selection].sort()).toEqual(["building-a", "building-b"]);
+
+    host.actions.createMoveOperationDraft();
+    expect(host.state.collections.preview).toHaveLength(2);
+    host.actions.moveCollectionTo({
+      collectionType: EntityCollectionType.preview, startGridPoint: { x: 0, y: 0 }, endGridPoint: { x: 0, y: 8 },
+    });
+    expect(host.actions.applyMoveOerationDraft()).toBe(true);
+    const moved = host.document.getSnapshot();
+    for (const id of ["building-a", "building-b"]) {
+      const position = original.entities[id]!.position;
+      expect(moved.entities[id]).toEqual({ ...original.entities[id], position: { x: position.x, y: position.y + 8 } });
+    }
+    expect(moved.entities["building-c"]).toEqual(original.entities["building-c"]);
+
+    host.actions.deleteCollection(EntityCollectionType.selection);
+    expect(host.document.getSnapshot().entityOrder).toEqual(["building-c"]);
+    expect(host.actions.undoDocumentHistory()).toBe(true);
+    expect(host.document.getSnapshot().entities).toEqual(moved.entities);
+    expect(host.actions.undoDocumentHistory()).toBe(true);
+    expect(host.document.getSnapshot().entities).toEqual(original.entities);
+    expect(host.actions.redoDocumentHistory()).toBe(true);
+    expect(host.document.getSnapshot().entities).toEqual(moved.entities);
+    expect(host.actions.redoDocumentHistory()).toBe(true);
+    expect(host.document.getSnapshot().entityOrder).toEqual(["building-c"]);
   });
 });
 

@@ -130,7 +130,7 @@ const LeftDockView = observer(function LeftDockView({
           )}
           <div className={cm(styles, "section-body")}>
               {PANEL_ORDER.map((panelId) => {
-                if (!supportsPanel(regional, panelId)) return null;
+                if (!supportsPanel(appHost.workspace, panelId)) return null;
                 const PanelComponent = panelId === "base" && regional ? RegionalBasePanel : PANEL_COMPONENTS[panelId];
                 const isActive = panelId === activePanel;
 

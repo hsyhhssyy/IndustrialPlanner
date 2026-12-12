@@ -1,10 +1,9 @@
-import { isRegionalWorkbench } from "@/app/industrial-workbench";
 import { SHORTCUT_KEY, type ShortcutKeyId } from "@/app/actions/keyboard-shortcut-manager";
 import type { AppHost } from "@/app/host/app-host";
-import { hasPlaceableEntityDefinitionInCurrentBase } from "@/app/placement-zone-availability";
+import { supportsLogisticsPlacementKind } from "@/app/placement-zone-availability";
 import { WorkbenchIcon } from "@/app/shell/shared/workbench-icons";
 import type { UiKey } from "@/shared/i18n";
-import { LOGISTICS_KIND } from "@/domain/shared/logistics";
+import { LOGISTICS_KIND, type LogisticsKind } from "@/domain/shared/logistics";
 import { createDeviceIconAssetUrl } from "@/shared/browser/public-asset-url";
 import type { ComponentProps } from "react";
 
@@ -54,7 +53,8 @@ const MARQUEE_OPERATION_BUTTON: PlacementOperationButtonDefinition = {
   // Original code:
   // hotkey: "X",
   hotkeyKeyId: SHORTCUT_KEY.MARQUEE,
-  visibleWhen: (appHost) => !isRegionalWorkbench(appHost.workspace),
+  visibleWhen: (appHost) => appHost.workspace.editor === null
+    || appHost.mainCanvas.getOperationAvailability("marquee-select").supported,
   // AI-REMOVED 2026-09-10:
   // Reason: 操作模式总开关已废弃，不再保留关闭分支
   // Trigger: 用户要求彻底移除 hypergryphOperationMode。
@@ -68,12 +68,18 @@ const MARQUEE_OPERATION_BUTTON: PlacementOperationButtonDefinition = {
   activeWhen: (appHost) => appHost.mainCanvas.state.activeTool === "marquee",
 };
 
+function showsLogisticsPlacement(appHost: AppHost, kind: LogisticsKind): boolean {
+  const canvas = appHost.mainCanvas;
+  return (canvas.editor === null || canvas.getOperationAvailability("logistics-placement").supported)
+    && supportsLogisticsPlacementKind(canvas, kind);
+}
+
 const BELT_DRAW_OPERATION_BUTTON: PlacementOperationButtonDefinition = {
   uiButtonId: "placement-action-belt-draw",
   labelKey: "workbench.button.beltDraw",
   iconSrc: createDeviceIconAssetUrl("item_log_belt_01"),
   hotkeyKeyId: SHORTCUT_KEY.PLACE_CONVEYOR,
-  visibleWhen: (appHost) => !isRegionalWorkbench(appHost.workspace),
+  visibleWhen: appHost => showsLogisticsPlacement(appHost, LOGISTICS_KIND.belt),
   activeWhen: (appHost) =>
     appHost.mainCanvas.state.activeTool === "logistics-placement"
     && appHost.mainCanvas.state.runtime.logisticsPlacement.kind === LOGISTICS_KIND.belt,
@@ -84,7 +90,7 @@ const PIPE_DRAW_OPERATION_BUTTON: PlacementOperationButtonDefinition = {
   labelKey: "workbench.button.pipeDraw",
   iconSrc: createDeviceIconAssetUrl("item_log_pipe_01"),
   hotkeyKeyId: SHORTCUT_KEY.PLACE_PIPE,
-  visibleWhen: (appHost) => hasPlaceableEntityDefinitionInCurrentBase(appHost.mainCanvas, "pipeLogistics"),
+  visibleWhen: appHost => showsLogisticsPlacement(appHost, LOGISTICS_KIND.pipe),
   activeWhen: (appHost) =>
     appHost.mainCanvas.state.activeTool === "logistics-placement"
     && appHost.mainCanvas.state.runtime.logisticsPlacement.kind === LOGISTICS_KIND.pipe,

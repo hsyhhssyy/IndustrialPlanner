@@ -1168,6 +1168,39 @@ describe("createRenderSceneOrchestrator", () => {
     else expect(stage.addChildAt).not.toHaveBeenCalled()
   })
 
+  it("白垩洲绘制框选反馈和移动草稿，取消后释放草稿精灵", () => {
+    const { scene, host, orchestrator } = createOrchestratorTestHost(undefined, false,
+      createWorldDocument({ baseId: REGIONAL_DRAFT_ID }))
+    scene.editor.actions.createSinglePlacementDraft({
+      definitionId: REGIONAL_BUILDING_ID, entityId: "building", centerGridPoint: { x: 0, y: 0 },
+    })
+    expect(scene.editor.actions.applyPlacementDraft()).toBe(true)
+    orchestrator.sync({ nowMs: 1200, deltaMs: 0 })
+
+    scene.canvas.actions.setActiveTool("marquee")
+    scene.editor.actions.setMarqueeRange(EntityCollectionType.marquee, { x: -3, y: -3, width: 7, height: 7 })
+    orchestrator.sync({ nowMs: 1220, deltaMs: 20 })
+    expect(host.dom.marqueeGlowOverlay.classList.contains("is-active")).toBe(true)
+    expect(orchestrator.needsContinuousFrame()).toBe(true)
+
+    scene.editor.actions.applyMarquee()
+    scene.canvas.actions.setActiveTool("move")
+    scene.editor.actions.createMoveOperationDraft()
+    const [previewId] = scene.editor.state.collections.preview
+    expect(previewId).toBeDefined()
+    orchestrator.sync({ nowMs: 1240, deltaMs: 20 })
+    expect(host.dom.marqueeGlowOverlay.classList.contains("is-active")).toBe(false)
+    expect(orchestratorTestState.getCreatedSprites()).toContainEqual({
+      kind: "generic", entityId: previewId, definitionId: REGIONAL_BUILDING_ID,
+    })
+
+    scene.editor.actions.cancelMoveOperationDraft()
+    scene.canvas.actions.setActiveTool("select")
+    orchestrator.sync({ nowMs: 1260, deltaMs: 20 })
+    expect(orchestratorTestState.getDestroyedSprites().map(({ entityId }) => entityId)).toContain(previewId)
+    expect(orchestratorTestState.getDestroyedSprites().map(({ entityId }) => entityId)).not.toContain("building")
+  })
+
   it("leaves simulation playback advancement to the host scheduler", async () => {
     const { simulation, ticker, stage, orchestrator } = createOrchestratorTestHost("device", true)
     await simulation!.actions.start()

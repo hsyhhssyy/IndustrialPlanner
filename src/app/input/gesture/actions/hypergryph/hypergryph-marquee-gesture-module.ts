@@ -114,6 +114,7 @@ export function createHypergryphMarqueeGestureModule(): GestureMappingModule<App
       },
     }],
     acceptsLongPress(context, gridHasEntity) {
+      if (!context.canvas.isOperationEnabled("marquee-select")) return false;
       const tool = context.canvas.state.activeTool;
       if (tool === "marquee") {
         return true;
@@ -308,8 +309,8 @@ export function createHypergryphMarqueeGestureModule(): GestureMappingModule<App
           if (
             context.canvas.state.activeTool === "select"
             && context.canvas.workbench.state.settings.hypergryphImmediateMarquee
-            && event.pointerEntity === null
             && event.originButton !== 1
+            && editor.queries.findEntityAtClientPixelPoint(event.startPosition, context.canvas.view.state) === null
           ) {
             enterMarqueeMode({
               canvas: context.canvas,
@@ -411,12 +412,7 @@ function handleUiButtonTap(options: {
 }): GestureHandleResult {
   switch (options.uiButtonId) {
     case "placement-tool-marquee":
-      enterMarqueeMode({
-        canvas: options.canvas,
-        editor: options.editor,
-        source: options.source,
-      });
-      return { status: "handled" };
+      return enterMarqueeMode(options) ? { status: "handled" } : { status: "ignored" };
 
     case "canvas-right-dock-toolbar-button-exit":
       if (options.canvas.state.activeTool !== "marquee") {
@@ -427,7 +423,8 @@ function handleUiButtonTap(options: {
       return { status: "handled" };
 
     case TOGGLE_REVERSE_MARQUEE_ON:
-      if (options.canvas.state.activeTool !== "marquee") {
+      if (options.canvas.state.activeTool !== "marquee"
+        || !options.canvas.isOperationEnabled("toggle-marquee-selection")) {
         return { status: "ignored" };
       }
 
@@ -435,7 +432,8 @@ function handleUiButtonTap(options: {
       return { status: "handled" };
 
     case TOGGLE_REVERSE_MARQUEE_OFF:
-      if (options.canvas.state.activeTool !== "marquee") {
+      if (options.canvas.state.activeTool !== "marquee"
+        || !options.canvas.isOperationEnabled("toggle-marquee-selection")) {
         return { status: "ignored" };
       }
 
@@ -443,19 +441,19 @@ function handleUiButtonTap(options: {
       return { status: "handled" };
 
     case TOGGLE_PIPE_ON:
-      options.canvas.editor?.actions.setLogisticsSuppression(LOGISTICS_KIND.pipe, true);
-      return { status: "handled" };
-
     case TOGGLE_PIPE_OFF:
-      options.canvas.editor?.actions.setLogisticsSuppression(LOGISTICS_KIND.pipe, false);
+      if (!options.canvas.isOperationEnabled("suppress-logistics")) {
+        return { status: "ignored" };
+      }
+      options.editor?.actions.setLogisticsSuppression(LOGISTICS_KIND.pipe, options.uiButtonId === TOGGLE_PIPE_ON);
       return { status: "handled" };
 
     case TOGGLE_BELT_ON:
-      options.canvas.editor?.actions.setLogisticsSuppression(LOGISTICS_KIND.belt, true);
-      return { status: "handled" };
-
     case TOGGLE_BELT_OFF:
-      options.canvas.editor?.actions.setLogisticsSuppression(LOGISTICS_KIND.belt, false);
+      if (!options.canvas.isOperationEnabled("suppress-logistics")) {
+        return { status: "ignored" };
+      }
+      options.editor?.actions.setLogisticsSuppression(LOGISTICS_KIND.belt, options.uiButtonId === TOGGLE_BELT_ON);
       return { status: "handled" };
 
     default:
@@ -467,7 +465,8 @@ export function enterMarqueeMode(options: {
   canvas: CanvasInteractionController;
   editor: EditorContract | null;
   source: "mouse" | "touch";
-}): void {
+}): boolean {
+  if (options.editor !== null && !options.canvas.isOperationEnabled("marquee-select")) return false;
   const wasMarquee = options.canvas.state.activeTool === "marquee";
   options.canvas.workbench.internalActions.setAttachmentFocus(null);
   options.canvas.actions.setActiveTool("marquee");
@@ -487,10 +486,12 @@ export function enterMarqueeMode(options: {
   options.canvas.actions.showCanvasTopLeftCornerToolbar(
     resolveMarqueeTopLeftButtonIds(options.canvas),
   );
+  return true;
 }
 
 function resolveMarqueeTopLeftButtonIds(canvas: CanvasInteractionController) {
   return MARQUEE_TOP_LEFT_BUTTON_IDS.filter((buttonId) => {
+    if (!canvas.getTopLeftButtonAvailability(buttonId).supported) return false;
     if (buttonId === "canvas-top-left-corner-toolbar-button-toggle-pipe") {
       return hasPlaceableEntityDefinitionInCurrentBase(canvas, "pipeLogistics");
     }
@@ -669,7 +670,9 @@ function resolveStrictLogisticsSegmentSelectionIds(options: {
   entity: WorldEntity;
 }): readonly string[] {
   const registry = options.canvas.registry;
-  if (!registry.queries.isDedicatedLogisticsDevice(options.entity.definitionId)) {
+  const document = options.editor.document.getSnapshot();
+  if (!options.canvas.isOperationEnabled("select-logistics-segment")
+    || !registry.queries.isDedicatedLogisticsDevice(options.entity.definitionId)) {
     return [options.entity.id];
   }
 
@@ -688,7 +691,7 @@ function resolveStrictLogisticsSegmentSelectionIds(options: {
     startEntityId: options.entity.id,
     startEntity: options.entity,
     kind,
-    document: options.editor.document.getSnapshot(),
+    document,
     entityDefinitionMap,
     isDedicatedLogisticsDevice: registry.queries.isDedicatedLogisticsDevice.bind(registry.queries),
     resolveDedicatedLogisticsKind: registry.queries.resolveDedicatedLogisticsKind.bind(registry.queries),

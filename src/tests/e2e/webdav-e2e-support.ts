@@ -239,10 +239,11 @@ export async function switchBase(
     await expect(baseButton).toBeVisible({ timeout: 10_000 });
   }
   await baseButton.click();
-  const target = page.locator(`[data-base-id="${baseId}"]`);
+  const dialog = page.getByRole("dialog", { name: "选择基地", exact: true });
+  const target = dialog.locator(`[data-base-id="${baseId}"]`);
   await expect(target).toBeVisible({ timeout: 10_000 });
   await target.click();
-  await page.getByRole("button", { name: "确定" }).last().click();
+  await expect(dialog).toBeHidden();
   await expect(baseButton).toContainText(expectedName);
   await expect.poll(async () => await page.evaluate(() =>
     (window as unknown as BrowserTestWindow).__industrialPlannerAppHost

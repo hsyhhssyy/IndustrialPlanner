@@ -6,8 +6,9 @@ import {
   handleUiEvent,
 } from "@/app/shell/shared/ui-shell-null-handlers";
 import type { AppHost } from "@/app/host/app-host";
-import { useRegionalWorkbench } from "../hooks";
-import { supportsPanel } from "@/app/industrial-workbench";
+import { useEditorDocumentSnapshot } from "../hooks";
+import { supportsBlueprintPlanner, supportsPanel } from "@/app/industrial-workbench";
+import { selectDocumentBaseId } from "@/shared/snapshot/world-document-selection";
 import type { ActivePanel } from "@/app/state/state-impl";
 import styles from "@/app/shell/app-shell.module.scss";
 import { cm } from "@/app/shell/shared/css-module-class";
@@ -121,9 +122,9 @@ export const LeftToolbar = observer(function LeftToolbar({
   const plannerIndicator = plannerBusy && !plannerVisible;
   const plannerStatus = appHost.workspace.blueprintPlanner?.queries.getTask(appHost.blueprintPlannerDialog.activeTaskId ?? undefined)?.status;
   const plannerLabel = plannerBusy ? `${t("eda.toolbar")} · ${t(plannerStatus === "saving" ? "eda.saving" : "eda.running")}` : t("eda.toolbar");
-  const regional = useRegionalWorkbench(appHost);
+  useEditorDocumentSnapshot(appHost.workspace.editor, selectDocumentBaseId);
   const primaryToolbarItems = PRIMARY_TOOLBAR_ITEMS.filter((item) => {
-    if (!supportsPanel(regional, item.panel)) return false;
+    if (!supportsPanel(appHost.workspace, item.panel)) return false;
     if (item.panel === "region" && !appHost.state.settings.showRegionAnnotations) {
       return false;
     }
@@ -186,7 +187,7 @@ export const LeftToolbar = observer(function LeftToolbar({
                   <span className={cm(styles, "rail-button-label")}>{t("eda.toolbar")}</span>
                 </button> : null}
         */}
-        {!regional && <button
+        {supportsBlueprintPlanner(appHost.workspace) && <button
           type="button" aria-label={plannerLabel} title={plannerBusy ? plannerLabel : t("eda.title")}
           aria-pressed={plannerVisible}
           className={cm(styles, `rail-button rail-button-utility${plannerVisible ? " is-active" : ""}${plannerIndicator ? " eda-task-indicator" : ""}`)}

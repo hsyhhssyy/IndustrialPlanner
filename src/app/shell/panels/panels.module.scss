@@ -2223,6 +2223,13 @@
   min-width: 0;
 }
 
+.base-select-draft-divider {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
 .base-select-region-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
@@ -2259,7 +2266,7 @@
   flex: 1 1 0;
 }
 
-.base-select-option:not(:disabled):hover {
+.base-select-option:not(:disabled, .is-selected):hover {
   border-color: var(--line-strong);
   background: var(--surface-2);
 }
@@ -2301,7 +2308,7 @@
 
 .base-select-actions {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding-top: 8px;

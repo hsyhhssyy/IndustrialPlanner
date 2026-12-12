@@ -7,7 +7,7 @@ import { HELP_DIALOG_TAB_IDS, type HelpDialogTabId } from "@/app/state/state-imp
 import styles from "@/app/shell/app-shell.module.scss";
 import { cm } from "@/app/shell/shared/css-module-class";
 import { useEditorDocumentSnapshot } from "../hooks";
-import { isRegionalBaseId } from "@/shared/simulation-engine";
+import { supportsDialog } from "@/app/industrial-workbench";
 import { selectDocumentBaseId } from "@/shared/snapshot/world-document-selection";
 import { OperationGuideContent } from "@/app/shell/dialogs/help-dialog-operation-guide";
 import { ChangelogSection } from "@/app/shell/dialogs/changelog-section";
@@ -45,11 +45,9 @@ const HELP_DIALOG_TABS: Array<{
 export const HelpDialog = observer(function HelpDialog({ appHost }: { appHost: AppHost }) {
   const t = appHost.actions.translate;
   const dialogState = appHost.internalState.workbench.dialogState.help;
-  const baseId = useEditorDocumentSnapshot(appHost.workspace.editor, selectDocumentBaseId);
+  useEditorDocumentSnapshot(appHost.workspace.editor, selectDocumentBaseId);
   const isMobileCompactLayout = appHost.state.screenProfile.deviceClass === "mobile";
-  const visibleTabs = baseId !== null && isRegionalBaseId(baseId)
-    ? HELP_DIALOG_TABS.filter(tab => tab.id === "shortcuts" || tab.id === "version")
-    : HELP_DIALOG_TABS;
+  const visibleTabs = HELP_DIALOG_TABS.filter(tab => supportsDialog(appHost.workspace, "help", tab.id));
   const tabs: DialogShellTab[] = visibleTabs.map((tab) => {
     let content: ReactNode;
     if (tab.id === "getting-started") {
@@ -61,12 +59,7 @@ export const HelpDialog = observer(function HelpDialog({ appHost }: { appHost: A
     } else if (tab.id === "shortcuts") {
       content = (
         <div className={cm(styles, "help-dialog-content")}>
-          <OperationGuideContent
-            baseId={baseId}
-            deviceClass={appHost.state.screenProfile.deviceClass}
-            getShortcut={(key) => appHost.internalActions.getKeyboardShortcutFor(key)}
-            settings={appHost.state.settings}
-          />
+          <OperationGuideContent appHost={appHost} />
         </div>
       );
     } else if (tab.id === "feature-guide") {

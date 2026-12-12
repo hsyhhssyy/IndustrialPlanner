@@ -1,6 +1,7 @@
 import type { CanvasInteractionController } from "@/app/canvas";
 import type { AppHost } from "@/app/host/app-host";
 import { SHORTCUT_KEY, type ShortcutKeyId } from "@/app/actions/keyboard-shortcut-manager";
+import { supportsPanel } from "@/app/industrial-workbench";
 import type { GestureMappingModule } from "./types";
 import { ALL_SHORTCUT_ACTIVE_TOOLS } from "./shortcut-route-matching";
 
@@ -20,6 +21,7 @@ export function createPanelToggleGestureModule(): GestureMappingModule<AppHost> 
     ]>).map(([shortcutId, panel]) => ({
       id: `toggle-panel.${panel}`,
       actionId: shortcutId,
+      isSupported: canvas => supportsPanel(canvas.workbench.workspace, panel),
       binding: { kind: "configurable" as const, shortcutId },
       scope: { inputLayers: ["canvas"], activeTools: ALL_SHORTCUT_ACTIVE_TOOLS },
       triggerPolicy: { kind: "exact" as const },

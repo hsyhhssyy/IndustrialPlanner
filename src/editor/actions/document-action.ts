@@ -35,6 +35,7 @@ export function createEditorDocumentActions({
   document,
   documentWriter,
   documents,
+  getOperationAvailabilityForBase,
   beforeDocumentChange,
   canEnterBase,
   beforeBaseActivation,
@@ -102,7 +103,13 @@ export function createEditorDocumentActions({
         beforeDocumentChange();
         return await documents.activate(baseId, () => {
           if (changingBase) beforeBaseActivation?.(baseId);
-          runInAction(() => resetDocumentRuntimeState(state));
+          runInAction(() => {
+            resetDocumentRuntimeState(state);
+            if (!getOperationAvailabilityForBase("suppress-logistics", baseId).supported) {
+              state.suppressBelts = false;
+              state.suppressPipes = false;
+            }
+          });
         }, async (target) => {
           await documents.flushBaseWrites([source.baseId, baseId]);
           const targetKey = documents.peek(baseId)?.documentKey ?? target.documentKey;

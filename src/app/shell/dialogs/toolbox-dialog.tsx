@@ -10,6 +10,7 @@ import { observer } from "mobx-react-lite";
 import type { AppHost } from "@/app/host/app-host";
 import type { ModuleBalancingCustomModule } from "@/app/toolbox-types";
 import { useRegionalWorkbench } from "../hooks";
+import { supportsDialog } from "@/app/industrial-workbench";
 import { DialogShell, type DialogShellTab } from "@/app/shell/shared/dialog-shell";
 import { EncyclopediaPanel } from "@/app/shell/encyclopedia/encyclopedia-panel";
 import { ModuleBalancingPanel } from "@/app/shell/module-balancing/module-balancing-panel";
@@ -143,7 +144,7 @@ function createToolboxTabs(options: {
     }),
   };
 
-  const visibleTabs = regional ? TOOLBOX_DIALOG_TABS.slice(0, 1) : TOOLBOX_DIALOG_TABS;
+  const visibleTabs = TOOLBOX_DIALOG_TABS.filter(tab => supportsDialog(appHost.workspace, "toolbox", tab.id));
   const tabs: DialogShellTab[] = visibleTabs.map((tab) => {
     const customContent = tabContents[tab.id];
     return {

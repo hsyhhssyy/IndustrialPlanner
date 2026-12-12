@@ -10,12 +10,15 @@ for (const savedValue of [false, true]) {
       }));
     }, savedValue);
     await page.goto("/");
-    for (const baseId of ["wuling_protocol_core", "valley4_protocol_core"]) {
+    for (const [baseId, regionName] of [["wuling_protocol_core", /^武陵/], ["valley4_protocol_core", /^四号谷地/]] as const) {
       const baseButton = page.locator('[data-ui-button-id="base-current-select"]');
       if (!(await baseButton.isVisible())) await page.getByTitle("基地", { exact: true }).click();
       await baseButton.click();
-      await page.locator(`[data-base-id="${baseId}"]`).click();
-      await page.getByRole("dialog", { name: "选择基地" }).getByRole("button", { name: "确定", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "选择基地", exact: true });
+      await dialog.getByRole("button", { name: "返回地区", exact: true }).click();
+      await dialog.getByRole("button", { name: regionName }).click();
+      await dialog.locator(`[data-base-id="${baseId}"]`).click();
+      await expect(dialog).toBeHidden();
       await expect.poll(() => page.evaluate(() => ({
         baseId: window.__test__?.getAppState().baseId,
         engineKind: window.__test__?.getAppState().engineKind,

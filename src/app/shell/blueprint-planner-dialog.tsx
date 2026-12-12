@@ -40,8 +40,9 @@ import { describePlannerHistoryTask } from "./blueprint-planner-history";
 import { EdaRegressionController, EdaRegressionPanel } from "./eda-regression";
 import { BlueprintPlannerTaskTitle } from "./blueprint-planner-task-title";
 import { BlueprintPlannerResultPreview } from "./blueprint-planner-result-preview";
-import { useRegionalWorkbench } from "./hooks";
-import { isRegionalBaseId } from "@/shared/simulation-engine";
+import { useEditorDocumentSnapshot } from "./hooks";
+import { supportsBlueprintPlanner, supportsDialog } from "@/app/industrial-workbench";
+import { selectDocumentBaseId } from "@/shared/snapshot/world-document-selection";
 
 const OPTION_FIELDS: readonly { key: "warehouseBus" | "plantStartup" | "warehousePortPlacement"; label: UiKey; choices: readonly [string, UiKey][] }[] = [
   // AI-REMOVED 2026-10-03:
@@ -193,16 +194,17 @@ function PlannerTaskDeleteButton({ disabled, onConfirm, t }: {
 
 export const BlueprintPlannerDialog = observer(function BlueprintPlannerDialog({ appHost }: { appHost: AppHost }) {
   const controller = appHost.blueprintPlannerDialog;
-  const regional = useRegionalWorkbench(appHost);
+  useEditorDocumentSnapshot(appHost.workspace.editor, selectDocumentBaseId);
+  const available = supportsBlueprintPlanner(appHost.workspace);
   // 移动端和平板使用铺满工作台的不透明规划窗口；桌面最大化仍留有可见底图。
   const immersivePlanner = appHost.state.screenProfile.deviceClass !== "desktop";
   useEffect(() => {
-    if (regional) {
+    if (!available) {
       controller.close();
     } else if (controller.dialogState.visible && immersivePlanner) {
       return appHost.mainCanvas.renderBinding?.suspend();
     }
-  }, [appHost, controller, controller.dialogState.visible, immersivePlanner, regional]);
+  }, [appHost, available, controller, controller.dialogState.visible, immersivePlanner]);
   const blueprintPlanningEnabled = controller.blueprintPlanningEnabled;
   const planner = appHost.workspace.blueprintPlanner;
   const t = appHost.actions.translate;
@@ -312,7 +314,7 @@ export const BlueprintPlannerDialog = observer(function BlueprintPlannerDialog({
   //     if (inputsRef.current) inputsRef.current.open = !planningStarted;
   //   }, [selectedId, controller.draftRevision, planningStarted, controller.dialogState.visible]);
 
-  if (regional || !controller.dialogState.visible) return null;
+  if (!available || !controller.dialogState.visible) return null;
   const busy = controller.taskLocked || controller.switchingTask || fileBusy || controller.creatingProductionTask;
   const placementLocked = planningStarted;
   const anyBusy = controller.taskLocked;
@@ -513,13 +515,13 @@ export const BlueprintPlannerDialog = observer(function BlueprintPlannerDialog({
     act(() => controller.selectTask(id, request ?? undefined));
   };
   const openProductionPlanning = () => {
-    if (controller.taskLocked || fileBusy || isRegionalBaseId(appHost.workspace.editor?.document.getSnapshot()?.baseId ?? "")) return;
+    if (controller.taskLocked || fileBusy || !supportsDialog(appHost.workspace, "toolbox", "production-planning")) return;
     controller.close();
     appHost.internalActions.setDialogTab("toolbox", "production-planning");
     appHost.internalActions.openDialog("toolbox");
   };
   const startNewProductionPlanning = () => {
-    if (controller.taskLocked || fileBusy || isRegionalBaseId(appHost.workspace.editor?.document.getSnapshot()?.baseId ?? "")) return;
+    if (controller.taskLocked || fileBusy || !supportsDialog(appHost.workspace, "toolbox", "production-planning")) return;
     controller.close();
     appHost.internalActions.startNewProductionPlanning();
   };

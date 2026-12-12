@@ -360,10 +360,11 @@ async function switchBase(
   }
 
   await baseButton.click();
-  const target = page.locator(`[data-base-id="${baseId}"]`);
+  const dialog = page.getByRole("dialog", { name: "选择基地", exact: true });
+  const target = dialog.locator(`[data-base-id="${baseId}"]`);
   await expect(target).toBeVisible({ timeout: 10_000 });
   await target.click();
-  await page.getByRole("button", { name: "确定" }).last().click();
+  await expect(dialog).toBeHidden();
   await expect(baseButton).toContainText(expectedName);
   await expect.poll(async () => await page.evaluate(() =>
     (window as unknown as BrowserTestWindow).__industrialPlannerAppHost
@@ -895,9 +896,9 @@ async function runConflictScenario(options: {
   await baseBtn.click();
   await page.waitForTimeout(1500);
 
-  await page.getByText("盈天台建设站", { exact: true }).click();
-  await page.getByRole("button", { name: "确定" }).last().click();
-  await page.waitForTimeout(1500);
+  const baseDialog = page.getByRole("dialog", { name: "选择基地", exact: true });
+  await baseDialog.getByText("盈天台建设站", { exact: true }).click();
+  await expect(baseDialog).toBeHidden();
   await expect(baseBtn).toContainText("盈天台建设站");
 
   const remoteSeed = await page.evaluate(async () => {

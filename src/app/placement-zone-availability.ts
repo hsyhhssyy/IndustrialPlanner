@@ -2,6 +2,7 @@ import type { CanvasInteractionController } from "./canvas";
 import type { AppHost } from "@/app/host/app-host";
 import type { BlueprintDocument } from "@/domain/document/blueprint-document";
 import type { EntityDefinition } from "@/domain/registry/types/entity-definition";
+import { LOGISTICS_KIND, type LogisticsKind } from "@/domain/shared/logistics";
 // AI-REMOVED 2026-10-12:
 // Reason: 放置资格不再读取标签。
 // Trigger: 用户确认设备地图与区域白名单重构。
@@ -12,7 +13,7 @@ import type { EntityDefinition } from "@/domain/registry/types/entity-definition
 //
 // Original code:
 // import { ALL_REGION_ENTITIES_BASE_TAG, matchesEntityBaseOnlyTag } from "@/shared/base-tags";
-import { isEntityAvailableForBase, isRegionalBaseId } from "@/shared/simulation-engine";
+import { isEntityAvailableForBase } from "@/shared/simulation-engine";
 import { resolveBaseAreas } from "@/shared/geometry/base-areas";
 import { resolveEntityPlacementAreas } from "@/shared/entity-placement-whitelist";
 import { allowsFreeProtocolCorePlacement, isProtocolCoreDefinitionId } from "@/shared/protocol-core";
@@ -116,12 +117,15 @@ export function hasPlaceableEntityDefinitionInCurrentBase(
   );
 }
 
+export function supportsLogisticsPlacementKind(canvas: CanvasInteractionController, kind: LogisticsKind): boolean {
+  return kind !== LOGISTICS_KIND.pipe || hasPlaceableEntityDefinitionInCurrentBase(canvas, "pipeLogistics");
+}
+
 export function canPlaceBlueprintDocumentInCurrentBase(
   canvas: CanvasInteractionController,
   blueprint: BlueprintDocument,
 ): boolean {
-  const baseId = canvas.editor?.document.getSnapshot().baseId;
-  if (baseId !== undefined && isRegionalBaseId(baseId)) return false;
+  if (canvas.editor !== null && !canvas.getOperationAvailability("blueprint-placement").supported) return false;
   const definitionById = new Map(
     canvas.registry.entityDefinitions.map((definition) => [
       definition.id,

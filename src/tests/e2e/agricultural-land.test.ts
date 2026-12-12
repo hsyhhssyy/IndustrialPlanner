@@ -35,7 +35,7 @@ for (const profile of SCREEN_PROFILES) {
         const option = dialog.locator('[data-base-id="' + id + '"]');
         const group = await option.locator('xpath=ancestor::section[1]').getByRole('heading').innerText();
         await option.click();
-        await dialog.getByRole('button', { name: '确定', exact: true }).click();
+        await dialog.waitFor({ state: 'hidden' });
         await page.waitForFunction(id => window.__test__?.getAppState().baseId === id, id);
         if (await baseButton.getAttribute('aria-pressed') === 'true') await baseButton.click();
         return group;

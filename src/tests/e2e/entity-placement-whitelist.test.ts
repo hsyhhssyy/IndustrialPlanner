@@ -29,8 +29,11 @@ for (const profile of SCREEN_PROFILES) {
       const baseTab = page.locator('[class*="left-toolbar"]').getByRole('button',{name:'基地',exact:true});
       if (await baseTab.getAttribute('aria-pressed') !== 'true') await activate(baseTab);
       await activate(page.locator('[data-ui-button-id="base-current-select"]'));
-      await activate(page.locator('[data-base-id="valley4_protocol_core"]'));
-      await activate(page.locator('[data-dialog-key="base-select"] button[class*="save-blueprint-primary-button"]'));
+      const baseDialog = page.getByRole('dialog', {name:'选择基地',exact:true});
+      await activate(baseDialog.getByRole('button', {name:'返回地区',exact:true}));
+      await activate(baseDialog.getByRole('button', {name:/^四号谷地/}));
+      await activate(baseDialog.locator('[data-base-id="valley4_protocol_core"]'));
+      await baseDialog.waitFor({state:'hidden'});
       await page.waitForFunction(() => window.__test__.getAppState().baseId === 'valley4_protocol_core');
       await activate(placementTab);
       await main.waitFor({state:'visible'});
