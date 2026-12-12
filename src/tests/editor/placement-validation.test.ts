@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createEditorTestHost } from "@/tests/helpers/app-test-workspace";
-import type { BlueprintDocument } from "@/domain/document/blueprint-document";
+import { createBlueprintDocument, type BlueprintDocument } from "@/domain/document/blueprint-document";
 import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import {
   createWorldDocument,
@@ -730,6 +730,88 @@ describe("placement validation", () => {
     expect(
       Object.values(finalDoc.entities).some((e) => e.definitionId === "log_connector"),
     ).toBe(true);
+  });
+
+  it.each([
+    ["log_admission", "belt_straight_1x1"],
+    ["pipe_admission", "pipe_straight_1x1"],
+  ])("移动 %s 到同族物流段时标记重叠，提交后保留两者的无效状态", (admissionId, segmentId) => {
+    const editor = createEditorTestHost(createWorkspace(), { persistence: "memory" });
+    const originalPosition = { x: 5, y: 5 };
+    const occupiedPosition = { x: 7, y: 5 };
+    try {
+      editor.internalDocument.setSnapshot(createDocumentWithEntities([
+        createEntity("admission", admissionId, originalPosition.x, originalPosition.y),
+        createEntity("segment", segmentId, occupiedPosition.x, occupiedPosition.y),
+      ], "wuling_protocol_core"));
+      editor.actions.addToCollection({ collectionType: EntityCollectionType.selection, entityId: "admission" });
+      editor.actions.createMoveOperationDraft();
+      editor.actions.moveCollectionTo({
+        collectionType: EntityCollectionType.preview,
+        startGridPoint: originalPosition,
+        endGridPoint: occupiedPosition,
+      });
+      const draftId = editor.state.collections[EntityCollectionType.preview][0]!;
+
+      expect(editor.queries.getEntityPlacementValidation(draftId).reasons.map((reason) => reason.code)).toEqual(["overlap"]);
+      expect(editor.state.collections[EntityCollectionType.invalidPlacement].contains(draftId)).toBe(true);
+      expect(editor.queries.getEntityPlacementValidation("segment").canPlace).toBe(true);
+      expect(editor.actions.applyMoveOerationDraft()).toBe(true);
+
+      const { entities } = editor.document.getSnapshot();
+      for (const id of ["admission", "segment"]) {
+        expect(entities[id]?.position).toEqual(occupiedPosition);
+        expect(editor.queries.getEntityPlacementValidation(id).reasons.map((reason) => reason.code)).toEqual(["overlap"]);
+        expect(editor.state.collections[EntityCollectionType.invalidPlacement].contains(id)).toBe(true);
+      }
+    } finally {
+      editor.dispose();
+    }
+  });
+
+  it.each([
+    ["log_splitter", "belt_straight_1x1"],
+    ["pipe_splitter", "pipe_straight_1x1"],
+  ])("多成员蓝图中的 %s 覆盖同族物流段时不享有替换豁免", (splitterId, segmentId) => {
+    const editor = createEditorTestHost(createWorkspace(), { persistence: "memory" });
+    const baseId = "wuling_protocol_core";
+    const occupiedPosition = { x: 5, y: 5 };
+    const overlappingMember = createEntity("overlapping-member", splitterId, 0, 0);
+    const freeMember = createEntity("free-member", splitterId, 2, 0);
+    try {
+      editor.internalDocument.setSnapshot(createDocumentWithEntities([
+        createEntity("segment", segmentId, occupiedPosition.x, occupiedPosition.y),
+      ], baseId));
+      editor.actions.createBlueprintPlacementDraft!(createBlueprintDocument({
+        name: "同族物流覆盖",
+        baseId,
+        initialGridPoint: overlappingMember.position,
+        entities: { [overlappingMember.id]: overlappingMember, [freeMember.id]: freeMember },
+        entityOrder: [overlappingMember.id, freeMember.id],
+        slotLinks: [],
+      }), occupiedPosition);
+      const [overlappingDraftId, freeDraftId] = editor.state.collections[EntityCollectionType.preview];
+
+      expect(editor.queries.getEntityPlacementValidation(overlappingDraftId!).reasons.map((reason) => reason.code)).toEqual(["overlap"]);
+      expect(editor.state.collections[EntityCollectionType.invalidPlacement].contains(overlappingDraftId!)).toBe(true);
+      expect(editor.queries.getEntityPlacementValidation(freeDraftId!).canPlace).toBe(true);
+      expect(editor.actions.applyPlacementDraft()).toBe(true);
+      editor.actions.cancelPlacementDraft();
+
+      const { entities, entityOrder } = editor.document.getSnapshot();
+      expect(entityOrder).toHaveLength(3);
+      const overlappingSplitter = Object.values(entities).find((entity) =>
+        entity.definitionId === splitterId && entity.position.x === occupiedPosition.x,
+      );
+      expect(overlappingSplitter?.position).toEqual(occupiedPosition);
+      expect(entities.segment?.position).toEqual(occupiedPosition);
+      for (const id of ["segment", overlappingSplitter!.id]) {
+        expect(editor.queries.getEntityPlacementValidation(id).reasons.map((reason) => reason.code)).toEqual(["overlap"]);
+        expect(editor.state.collections[EntityCollectionType.invalidPlacement].contains(id)).toBe(true);
+      }
+    } finally {
+      editor.dispose();
+    }
   });
 
   it("allows pipe_admission placement over BeltFamily belt without overlap error", () => {

@@ -2276,6 +2276,13 @@
       "unknownDefinitionIds": []
     },
     {
+      "file": "src/tests/fixtures/blueprints/simulation/blockage-auto-clearance/scene-02-one-blocked-recipe.schema7.json",
+      "role": "test-scene",
+      "schemaVersion": 7,
+      "version": "fixture-v1",
+      "unknownDefinitionIds": []
+    },
+    {
       "file": "src/tests/fixtures/blueprints/simulation/bridge-direction/scene-01-bridge-direction-verify-a1e0eae4.schema7.json",
       "role": "test-scene",
       "schemaVersion": 7,
@@ -3299,6 +3306,13 @@
     },
     {
       "file": "src/tests/fixtures/blueprints/simulation/default-port-priorities/inlet-pipe-last.schema7.json",
+      "role": "test-scene",
+      "schemaVersion": 7,
+      "version": "fixture-v1",
+      "unknownDefinitionIds": []
+    },
+    {
+      "file": "src/tests/fixtures/blueprints/simulation/default-port-priorities/liquid-refinery-mixed-logistics.schema7.json",
       "role": "test-scene",
       "schemaVersion": 7,
       "version": "fixture-v1",

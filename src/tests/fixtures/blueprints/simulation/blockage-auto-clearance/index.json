@@ -1,9 +1,9 @@
 {
   "formatVersion": 1,
-  "fixtureRevision": 1,
+  "fixtureRevision": 2,
   "schemaVersion": 7,
   "source": "src/tests/simulation/blockage-auto-clearance.test.ts",
-  "sourceNote": "扩容反应池自动清堵回归。各变体使用相同的初始缓存，仅改变自动清堵开关和配置的配方频道数量。",
+  "sourceNote": "扩容反应池自动清堵与设备状态图标回归。场景 01 对比自动清堵开关和配方频道数量，场景 02 为第二个配方保留可用产物空间。",
   "scenes": {
     "scene-01": [
       {
@@ -31,6 +31,14 @@
         },
         "file": "scene-01-variant-3.schema7.json",
         "blueprintId": "fixture-blockage-auto-clearance-enabled-true-1-channel",
+        "version": "fixture-v1"
+      }
+    ],
+    "scene-02": [
+      {
+        "parameters": {},
+        "file": "scene-02-one-blocked-recipe.schema7.json",
+        "blueprintId": "fixture-device-status-one-blocked-recipe",
         "version": "fixture-v1"
       }
     ]

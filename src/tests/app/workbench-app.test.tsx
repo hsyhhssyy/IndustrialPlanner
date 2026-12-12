@@ -116,6 +116,7 @@ const DEFAULT_APP_SETTINGS_STORAGE = {
   gamePlayDeviceAudio: false,
   gameShowDeviceNames: true,
   gameShowDeviceIcons: false,
+  gameShowDeviceStatusIcons: false,
   gameUseInspectorPanel: false,
   gameShowHotkeys: false,
   collapseDeviceModes: true,
@@ -5634,6 +5635,31 @@ describe("WorkbenchApp", () => {
     expect(createAppTestHost(createWorkspace()).state.settings).toMatchObject({
       gameShowDiagonalGuide: false, gameAlwaysShowGridLines: false,
     });
+  });
+
+  it("旧设置默认关闭设备状态图标，并持久化开关切换", () => {
+    localStorage.setItem(APP_SETTINGS_LOCAL_STORAGE_KEY, JSON.stringify({ locale: "zh-CN" }));
+    const appHost = createAppTestHost(createWorkspace());
+    expect(appHost.state.settings.gameShowDeviceStatusIcons).toBe(false);
+
+    act(() => {
+      root.render(<WorkbenchApp appHost={appHost} />);
+    });
+    act(() => { appHost.internalActions.openDialog("settings"); });
+
+    const display = container.querySelector("#settings-dialog-group-display");
+    const toggle = display?.querySelector<HTMLInputElement>('input[name="game-show-device-status-icons"]');
+    expect(toggle?.checked).toBe(false);
+    expect(display?.textContent).toContain("启用设备状态图标");
+    expect(display?.textContent).toContain("开启后会在设备处于非正常工作状态下时显示图标，关闭时则只显示停电图标。");
+
+    act(() => { toggle?.click(); });
+    expect(toggle?.checked).toBe(true);
+    expect(createAppTestHost(createWorkspace()).state.settings.gameShowDeviceStatusIcons).toBe(true);
+
+    act(() => { toggle?.click(); });
+    expect(toggle?.checked).toBe(false);
+    expect(createAppTestHost(createWorkspace()).state.settings.gameShowDeviceStatusIcons).toBe(false);
   });
 
   it("writes always-show-power-range into AppSettings storage", () => {

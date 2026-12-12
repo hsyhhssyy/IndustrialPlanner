@@ -68,4 +68,24 @@ describe("扩容反应池自动清堵", () => {
       });
     }
   });
+
+  it("满槽未影响结算时无提示，有一条配方堵塞时即使另一路运行也会提示", async () => {
+    const report = await runBlueprintSimulation({
+      blueprint: loadBlueprintVariantFromFile(FIXTURES, "scene-02", {}),
+      maxDurationSeconds: 3,
+      engineKind: "factorio-dense",
+      registry: createRegistryContract(),
+    });
+    const runningTick = findFirstTick(report, (tick) =>
+      tick.devices[DEVICE_ID]?.channelRecipes.ch1?.state === "running");
+    expect(findSlot(report, runningTick.tickNumber, DEVICE_ID, BUFFER_ID, "input_slot_8")?.count).toBe(50);
+    expect(getDevice(report, runningTick.tickNumber, DEVICE_ID).statusWarning).toBeUndefined();
+
+    const blockedTick = findFirstTick(report, (tick) =>
+      tick.devices[DEVICE_ID]?.channelRecipes.ch1?.state === "waiting-output");
+    const device = getDevice(report, blockedTick.tickNumber, DEVICE_ID);
+    expect(device.channelRecipes.ch2?.state).toBe("running");
+    expect(device.statusWarning).toBe("blocked-output");
+    expect(findSlot(report, blockedTick.tickNumber, DEVICE_ID, BUFFER_ID, "input_slot_4")?.count).toBe(2);
+  });
 });

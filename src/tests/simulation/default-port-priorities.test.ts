@@ -16,6 +16,7 @@ const cases = [
   ["fluid-converger-line-last", [1, 1, 9, 5]],
   ["inlet-pipe-last", [1, 9]],
   ["outlet-converger", [9, 5]],
+  ["liquid-refinery-mixed-logistics", [9, 1, 1, 9, 9, 9, 5, 5]],
 ] as const;
 
 describe("拓扑默认端口组合规则", () => {

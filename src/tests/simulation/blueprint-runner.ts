@@ -392,6 +392,7 @@ function createTickReport(options: {
     devices[deviceId] = {
       slotItems: status.slotItems.map((slotItem) => ({ ...slotItem })),
       channelRecipes: { ...status.channelRecipes },
+      ...(status.statusWarning === undefined ? {} : { statusWarning: status.statusWarning }),
       ...(status.deviceState === undefined ? {} : { deviceState: { ...status.deviceState } }),
       ...(status.cultivation === undefined ? {} : { cultivation: { ...status.cultivation } }),
       admissionCounters: Object.fromEntries(

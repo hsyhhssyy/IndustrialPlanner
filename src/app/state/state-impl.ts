@@ -100,6 +100,7 @@ export interface AppSettingsReadWrite extends Omit<AppSettings, "regionalMultiBa
   gamePlayDeviceAudio: boolean;
   gameShowDeviceNames: boolean;
   gameShowDeviceIcons: boolean;
+  gameShowDeviceStatusIcons: boolean;
   gameUseInspectorPanel: boolean;
   gameShowHotkeys: boolean;
   collapseDeviceModes: boolean;
@@ -1013,6 +1014,7 @@ export class UiStateReadWriteImpl implements UiStateReadWrite {
     gamePlayDeviceAudio: false,
     gameShowDeviceNames: true,
     gameShowDeviceIcons: false,
+    gameShowDeviceStatusIcons: false,
     gameUseInspectorPanel: false,
     gameShowHotkeys: false,
     collapseDeviceModes: true,

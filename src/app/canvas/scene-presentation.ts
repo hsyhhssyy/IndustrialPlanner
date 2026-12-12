@@ -5,7 +5,8 @@ import { createSnapshotStore } from "@/shared/snapshot/snapshot-store";
 
 const PRESENTATION_KEYS = [
   "locale", "themeId", "gameUseBlueprintStyleDeviceImages", "gamePlayDeviceAnimations",
-  "gameShowDeviceNames", "gameShowDeviceIcons", "gameAlwaysShowGridLines", "gameAlwaysShowPowerRange",
+  "gameShowDeviceNames", "gameShowDeviceIcons", "gameShowDeviceStatusIcons",
+  "gameAlwaysShowGridLines", "gameAlwaysShowPowerRange",
   "gamePipeWallReflection", "gameShowPipeExactFluidPosition", "showGrassBackground", "showRegionAnnotations",
   "debugDisableCargoEntryAnimation", "debugMode", "regionalMultiBaseEnabled",
 ] as const satisfies readonly (keyof ScenePresentationSettings)[];

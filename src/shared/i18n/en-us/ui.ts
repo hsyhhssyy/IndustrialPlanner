@@ -981,6 +981,8 @@ const UI: Record<string, string> = {
     "settingsField.game-quick-placeDescription": "When enabled, use a shortcut to open the quick place popup at the mouse position.",
     "settingsField.game-show-device-icons": "Show Device Icons",
     "settingsField.game-show-device-iconsDescription": "Show icons on devices; locked on when simplified device icons are enabled.",
+    "settingsField.game-show-device-status-icons": "Enable Device Status Icons",
+    "settingsField.game-show-device-status-iconsDescription": "When enabled, icons indicate devices that cannot operate normally. When disabled, only the power outage icon is shown.",
     "settingsField.game-show-device-names": "Show Device Names",
     "settingsField.game-show-device-namesDescription": "Show name labels on devices.",
     "settingsField.game-show-region-annotations": "Show Region Annotations",

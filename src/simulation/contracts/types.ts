@@ -1,4 +1,8 @@
-import type { SimulationDeviceStateReadModel, SimulationCropCultivationReadModel } from "@/domain/simulation/types/simulation-types";
+import type {
+  SimulationDeviceStateReadModel,
+  SimulationCropCultivationReadModel,
+  SimulationDeviceRuntimeStatusReadModel,
+} from "@/domain/simulation/types/simulation-types";
 import type { LinkType } from "@/domain/document/world-document";
 import type {
   GridEdge,
@@ -657,6 +661,7 @@ export interface RuntimeSlotSnapshot {
 }
 
 export interface RuntimeDeviceSnapshot {
+  readonly statusWarning?: SimulationDeviceRuntimeStatusReadModel["statusWarning"];
   readonly deviceState?: SimulationDeviceStateReadModel;
   readonly cultivation?: SimulationCropCultivationReadModel;
   readonly deviceId: string;

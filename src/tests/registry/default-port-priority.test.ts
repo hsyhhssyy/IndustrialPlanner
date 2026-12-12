@@ -58,3 +58,44 @@ describe("Registry 特殊默认端口优先级", () => {
     ]);
   });
 });
+
+it.each([
+  [3, [9, 1, 1, 9]],
+  [1, [1, 9, 9, 1]],
+])("固液混合设备比较全部实际连接的上游，管道分流器顺序为 %s", (pipeSplitterOrder, expected) => {
+  const result = registry.queries.resolveDefaultPortPriorityGroups({
+    definitionId: "furnance_1_liquid",
+    connections: [
+      connection("in_s_0", "log_splitter", 0),
+      connection("in_s_1", "belt_straight_1x1", 2),
+      { portGroupId: "fluid_input", portId: "in_e_1", neighborDefinitionId: "pipe_splitter", neighborPlacementOrder: pipeSplitterOrder },
+    ],
+  });
+  expect(result?.map((port) => port.priorityGroup)).toEqual(expected);
+});
+
+it("分流器与汇流器只改变运输类型对应且方向正确的端口", () => {
+  expect(registry.queries.resolveDefaultPortPriorityGroups({
+    definitionId: "furnance_1_liquid",
+    connections: [
+      connection("in_s_0", "pipe_splitter", 0),
+      connection("in_s_1", "log_converger", 1),
+      { portGroupId: "fluid_input", portId: "in_e_1", neighborDefinitionId: "log_splitter", neighborPlacementOrder: 2 },
+      { portGroupId: "fluid_output", portId: "out_w_1", neighborDefinitionId: "log_converger", neighborPlacementOrder: 3 },
+      { portGroupId: "item_output", portId: "out_n_0", neighborDefinitionId: "pipe_converger", neighborPlacementOrder: 4 },
+      { portGroupId: "item_output", portId: "out_n_1", neighborDefinitionId: "log_splitter", neighborPlacementOrder: 5 },
+    ],
+  })).toBeNull();
+});
+
+it.each(["mix_pool_1", "mix_pool_2"])("%s 直连分流器和汇流器仍保留设备默认值", (definitionId) => {
+  expect(registry.queries.resolveDefaultPortPriorityGroups({
+    definitionId,
+    connections: [
+      connection("in_s_1", "log_splitter", 0),
+      { portGroupId: "item_output", portId: "out_n_1", neighborDefinitionId: "log_converger", neighborPlacementOrder: 1 },
+      { portGroupId: "fluid_input", portId: "in_e_1", neighborDefinitionId: "pipe_splitter", neighborPlacementOrder: 2 },
+      { portGroupId: "fluid_output_a", portId: "out_w_1", neighborDefinitionId: "pipe_converger", neighborPlacementOrder: 3 },
+    ],
+  })).toBeNull();
+});

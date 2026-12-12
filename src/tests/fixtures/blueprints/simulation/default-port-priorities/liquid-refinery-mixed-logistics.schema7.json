@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 7,
+  "blueprintId": "fixture:default-port-priorities:liquid-refinery-mixed-logistics",
+  "version": "fixture-v1",
+  "name": "liquid-refinery-mixed-logistics",
+  "description": "",
+  "baseId": "wuling_protocol_core",
+  "initialGridPoint": {
+    "x": 0,
+    "y": 0
+  },
+  "entities": {
+    "target": {
+      "id": "target",
+      "definitionId": "furnance_1_liquid",
+      "position": {
+        "x": 10,
+        "y": 10
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "belt-splitter": {
+      "id": "belt-splitter",
+      "definitionId": "log_splitter",
+      "position": {
+        "x": 12,
+        "y": 9
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "upstream-belt": {
+      "id": "upstream-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 11,
+        "y": 9
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "pipe-splitter": {
+      "id": "pipe-splitter",
+      "definitionId": "pipe_splitter",
+      "position": {
+        "x": 9,
+        "y": 11
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "indirect-belt-splitter": {
+      "id": "indirect-belt-splitter",
+      "definitionId": "log_splitter",
+      "position": {
+        "x": 11,
+        "y": 8
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "pipe-converger": {
+      "id": "pipe-converger",
+      "definitionId": "pipe_converger",
+      "position": {
+        "x": 13,
+        "y": 11
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "belt-converger": {
+      "id": "belt-converger",
+      "definitionId": "log_converger",
+      "position": {
+        "x": 12,
+        "y": 13
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    },
+    "downstream-belt": {
+      "id": "downstream-belt",
+      "definitionId": "belt_straight_1x1",
+      "position": {
+        "x": 11,
+        "y": 13
+      },
+      "rotation": 90,
+      "config": {},
+      "tags": []
+    },
+    "indirect-belt-converger": {
+      "id": "indirect-belt-converger",
+      "definitionId": "log_converger",
+      "position": {
+        "x": 11,
+        "y": 14
+      },
+      "rotation": 0,
+      "config": {},
+      "tags": []
+    }
+  },
+  "entityOrder": [
+    "target",
+    "belt-splitter",
+    "upstream-belt",
+    "pipe-splitter",
+    "indirect-belt-splitter",
+    "pipe-converger",
+    "belt-converger",
+    "downstream-belt",
+    "indirect-belt-converger"
+  ],
+  "slotLinks": [],
+  "regions": [],
+  "createdAt": "1970-01-01T00:00:00.000Z",
+  "updatedAt": "1970-01-01T00:00:00.000Z"
+}

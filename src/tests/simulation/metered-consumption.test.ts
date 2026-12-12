@@ -65,6 +65,7 @@ describeSimulationEngineMatrix("consumption channel device gate", (engineKind) =
 
     expect(getDevice(report, finalTick, "transmuter").channelRecipes.default ?? null)
       .toBeNull();
+    expect(getDevice(report, finalTick, "transmuter").statusWarning).toBe("missing-device-consumption");
     expect(findSlot(
       report,
       finalTick,
@@ -310,6 +311,35 @@ describe("consumption channel device mechanism", () => {
     expect(test.normal()?.progressTicks).toBeGreaterThan(frozen!);
   });
 
+  it("仅在设备消耗是唯一启动条件缺口时发出提示，并在供料后清除", () => {
+    const topology = compilePoweredBlueprint(loadBlueprintFromFile("src/tests/fixtures/blueprints/simulation/metered-consumption/scene-07-consumption-gated-transmuter-db40639e.schema7.json"));
+    const test = createConsumptionRuntime(topology, "transmuter");
+    const initialCheckpoint = test.kernel.createCheckpoint();
+    expect(test.snapshot().block).toBe(false);
+    test.at(0);
+    expect(test.statusWarning()).toBeUndefined();
+
+    test.put("liquid_input_buffer", "item_liquid_xiranite_enr", 2, true);
+    test.at(1);
+    expect(test.statusWarning()).toBe("missing-device-consumption");
+
+    test.kernel.setPowerConsumptionOverride(1_000_000);
+    test.kernel.setPowerMode("real");
+    test.at(2);
+    expect(test.statusWarning()).toBeUndefined();
+
+    test.kernel.setPowerMode("infinite");
+    expect(test.statusWarning()).toBe("missing-device-consumption");
+    test.put("consume_buffer", "item_liquid_xiranite", 1, true);
+    test.at(3);
+    expect(test.normal()?.state).toBe("running");
+    expect(test.statusWarning()).toBeUndefined();
+
+    test.kernel.restoreCheckpoint(initialCheckpoint);
+    expect(test.snapshot().block).toBe(false);
+    expect(test.statusWarning()).toBeUndefined();
+  });
+
   it("runs consumption without power and commits waiting output after power and consumption stop", () => {
     // AI-REMOVED 2026-09-14:
     // Reason: 场景构造已批量固化为带版本的蓝图文件。
@@ -344,6 +374,7 @@ describe("consumption channel device mechanism", () => {
     test.put("consume_buffer", "item_liquid_xiranite", 1);
     test.at(13);
     expect(test.normal()?.state).toBe("waiting-output");
+    expect(test.statusWarning()).toBe("blocked-output");
 
     test.kernel.setPowerMode("real");
     test.at(21);
@@ -354,6 +385,7 @@ describe("consumption channel device mechanism", () => {
     test.at(22);
     expect(test.normal() ?? null).toBeNull();
     expect(test.read("gas_output_buffer").count).toBe(50);
+    expect(test.statusWarning()).toBeUndefined();
   });
 });
 
@@ -410,9 +442,11 @@ function createConsumptionRuntime(topology: CompiledSimulationTopology, entityId
   const kernel = new FactorioDenseSimulationKernel(topology, layout, registry);
   const deviceIndex = layout.dictionary.deviceIds.indexOf(deviceId);
   const device = topology.devices[deviceId]!;
-  const recipes = () => kernel.createDeviceSnapshot(deviceIndex).channelRecipes;
+  const snapshot = () => kernel.createDeviceSnapshot(deviceIndex);
+  const recipes = () => snapshot().channelRecipes;
   return {
     kernel,
+    snapshot,
     put(group: string, itemType: string, count: number, fillRemaining = false) {
       const slot = getStorageSlot(topology, deviceId, group);
       kernel.patchRuntimeSlot({ entityId, storageGroupId: group, slotId: slot.sourceSlotId!,
@@ -429,5 +463,6 @@ function createConsumptionRuntime(topology: CompiledSimulationTopology, entityId
         return recipe?.state === "running" ? [recipe] : [];
       }),
     normal: () => recipes()[device.recipeChannels.find(channel => channel.type === "normal-channel")!.id],
+    statusWarning: () => snapshot().statusWarning,
   };
 }

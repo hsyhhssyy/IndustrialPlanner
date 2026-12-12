@@ -1864,7 +1864,16 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
     tags: ["ChevronHidden"],
     placementBehaviors: [
       { type: PLACEMENT_BEHAVIOR_TYPE.allowPipeOverlap },
-      { type: PLACEMENT_BEHAVIOR_TYPE.allowBeltOverlap },
+      // AI-REMOVED 2026-12-12:
+      // Reason: 带段与管道叠放只需要 allowPipeOverlap。
+      // Trigger: 物品准入口移动到传送带上未被标为重叠。
+      // Evidence: 双向互补校验将带段的 allowBeltOverlap 与同族设备的 allowPipeOverlap 误配。
+      // Replacement: 保留本定义的 allowPipeOverlap 及管道定义的 allowBeltOverlap。
+      // Risk: 旧布局中的非法同格带族实体会被标为重叠。
+      // Human Review: Required
+      //
+      // Original code:
+      // { type: PLACEMENT_BEHAVIOR_TYPE.allowBeltOverlap },
       { type: PLACEMENT_BEHAVIOR_TYPE.cannotBePlacedOutsideBase },
     ],
     requiresPower: false,
@@ -1925,7 +1934,16 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
     tags: ["ChevronHidden"],
     placementBehaviors: [
       { type: PLACEMENT_BEHAVIOR_TYPE.allowPipeOverlap },
-      { type: PLACEMENT_BEHAVIOR_TYPE.allowBeltOverlap },
+      // AI-REMOVED 2026-12-12:
+      // Reason: 带段与管道叠放只需要 allowPipeOverlap。
+      // Trigger: 物品准入口移动到传送带上未被标为重叠。
+      // Evidence: 双向互补校验将带段的 allowBeltOverlap 与同族设备的 allowPipeOverlap 误配。
+      // Replacement: 保留本定义的 allowPipeOverlap 及管道定义的 allowBeltOverlap。
+      // Risk: 旧布局中的非法同格带族实体会被标为重叠。
+      // Human Review: Required
+      //
+      // Original code:
+      // { type: PLACEMENT_BEHAVIOR_TYPE.allowBeltOverlap },
       { type: PLACEMENT_BEHAVIOR_TYPE.cannotBePlacedOutsideBase },
     ],
     requiresPower: false,
@@ -1982,7 +2000,16 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
     tags: ["ChevronHidden"],
     placementBehaviors: [
       { type: PLACEMENT_BEHAVIOR_TYPE.allowPipeOverlap },
-      { type: PLACEMENT_BEHAVIOR_TYPE.allowBeltOverlap },
+      // AI-REMOVED 2026-12-12:
+      // Reason: 带段与管道叠放只需要 allowPipeOverlap。
+      // Trigger: 物品准入口移动到传送带上未被标为重叠。
+      // Evidence: 双向互补校验将带段的 allowBeltOverlap 与同族设备的 allowPipeOverlap 误配。
+      // Replacement: 保留本定义的 allowPipeOverlap 及管道定义的 allowBeltOverlap。
+      // Risk: 旧布局中的非法同格带族实体会被标为重叠。
+      // Human Review: Required
+      //
+      // Original code:
+      // { type: PLACEMENT_BEHAVIOR_TYPE.allowBeltOverlap },
       { type: PLACEMENT_BEHAVIOR_TYPE.cannotBePlacedOutsideBase },
     ],
     requiresPower: false,

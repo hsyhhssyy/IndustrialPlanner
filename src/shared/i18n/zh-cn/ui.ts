@@ -974,6 +974,8 @@ const UI: Record<string, string> = {
     "settingsField.game-quick-placeDescription": "开启后，可用快捷键在鼠标位置打开快速放置浮窗。",
     "settingsField.game-show-device-icons": "显示设备图标",
     "settingsField.game-show-device-iconsDescription": "在设备上显示图标；开启蓝图样式设备图片时会锁定为开启。",
+    "settingsField.game-show-device-status-icons": "启用设备状态图标",
+    "settingsField.game-show-device-status-iconsDescription": "开启后会在设备处于非正常工作状态下时显示图标，关闭时则只显示停电图标。",
     "settingsField.game-show-device-names": "显示设备名称",
     "settingsField.game-show-device-namesDescription": "在设备上显示名称文本。",
     "settingsField.game-show-region-annotations": "显示区域标注",

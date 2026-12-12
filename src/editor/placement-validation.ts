@@ -280,14 +280,14 @@ export function resolvePlacementValidations(options: {
   applyScenePlacementReasons({ ...options, entries, reasonsByEntityId: mutableReasonsByEntityId });
 
   if (options.state !== undefined) {
-    const blueprintPreview = resolveBlueprintPlacementPreview({
+    const placementPreview = resolvePlacementPreview({
       ...options, state: options.state, drafts, reasonsByEntityId: mutableReasonsByEntityId,
     });
     applyCachedOverlapReasons({
-      ...options, state: options.state, entries, definitionMap, blueprintPreview, reasonsByEntityId: mutableReasonsByEntityId,
+      ...options, state: options.state, entries, definitionMap, placementPreview, reasonsByEntityId: mutableReasonsByEntityId,
     });
   } else {
-    applyOverlapReasons({ entries, registry: options.workspace.registry, reasonsByEntityId: mutableReasonsByEntityId });
+    applyOverlapReasons({ entries, reasonsByEntityId: mutableReasonsByEntityId });
     const ranges = resolvePlacementRanges(entries);
     if (ranges.length > 0) {
       applyRangePlacementReasons({
@@ -327,22 +327,23 @@ export function resolvePlacementValidations(options: {
   );
 }
 
-interface BlueprintPlacementPreview {
+interface PlacementPreview {
   readonly previewIds: ReadonlySet<string>;
   readonly skippedDraftIds: ReadonlySet<string>;
   readonly replacesCore: boolean;
   readonly singleCommittableDraft: WorldEntity | undefined;
 }
 
-function resolveBlueprintPlacementPreview(options: {
+function resolvePlacementPreview(options: {
   document: WorldDocument;
   workspace: EditorServices;
   state: EditorStateReadWrite;
   drafts: readonly WorldEntity[];
   reasonsByEntityId: ReadonlyMap<string, readonly EntityPlacementValidationReason[]>;
-}): BlueprintPlacementPreview | undefined {
+}): PlacementPreview | undefined {
   const { document, workspace, state, drafts, reasonsByEntityId } = options;
-  if (state.internalTransientState.placementHistoryAction?.type !== "blueprint.place") {
+  const placementType = state.internalTransientState.placementHistoryAction?.type;
+  if (placementType !== "blueprint.place" && placementType !== "entity.place") {
     return undefined;
   }
 
@@ -360,11 +361,11 @@ function resolveBlueprintPlacementPreview(options: {
       draft,
       outsideBase: reasonsByEntityId.get(draft.id)?.some((reason) => reason.code === "outside-base") ?? false,
     })) {
-      skippedDraftIds.add(draft.id);
+      if (placementType === "blueprint.place") skippedDraftIds.add(draft.id);
       continue;
     }
     committableDraft = draft;
-    replacesCore ||= shouldReplaceProtocolCore(draft, document, workspace);
+    replacesCore ||= placementType === "blueprint.place" && shouldReplaceProtocolCore(draft, document, workspace);
   }
 
   return {
@@ -845,10 +846,10 @@ function resolveOrderedDocumentEntities(document: WorldDocument): WorldEntity[] 
 
 function applyOverlapReasons(options: {
   entries: readonly PlacementValidationEntry[];
-  registry: EditorServices["registry"];
   reasonsByEntityId: Map<string, EntityPlacementValidationReason[]>;
 }): void {
   // 沿 x 轴扫描候选，跳过不可能相交的设备；所有碰撞与替换规则保持原样。
+  // AI-CORRECTION 2026-12-12: 预览的物流替换豁免由调用方按实际替换目标处理。
   const entries = [...options.entries].sort((left, right) => left.gridRect.x - right.gridRect.x);
   for (let leftIndex = 0; leftIndex < entries.length; leftIndex += 1) {
     const left = entries[leftIndex];
@@ -882,13 +883,22 @@ function applyOverlapReasons(options: {
         continue;
       }
 
-      if (isAllowedLogisticsPlacementReplacement({
-        left,
-        right,
-        registryQueries: options.registry.queries,
-      })) {
-        continue;
-      }
+      // AI-REMOVED 2026-12-12:
+      // Reason: 碰撞校验的成对判断无法确认本次放置是否会清除旧实体。
+      // Trigger: 多成员蓝图的同族虚影覆盖旧物流设备未标为重叠。
+      // Evidence: applyPlacementDraft 只为单成员解析替换目标。
+      // Replacement: applyCachedOverlapReasons 使用提交共用的替换目标。
+      // Risk: 多成员蓝图预览会显示原先被掩盖的同族重叠。
+      // Human Review: Required
+      //
+      // Original code:
+      // if (isAllowedLogisticsPlacementReplacement({
+      //   left,
+      //   right,
+      //   registryQueries: options.registry.queries,
+      // })) {
+      //   continue;
+      // }
 
       // 拖拽中 draft 与文档实体 overlap 时，仅标记 draft 为 invalid，
       // 文档中正式 entity 不显示 invalid。draft 放下后（变为普通 entity）
@@ -1409,46 +1419,55 @@ function resolveLogisticsKind(
   return null;
 }
 
-/**
- * 判定一对重叠实体是否为合法的物流放置替换。
- * 条件：
- *   1. 一方是 placement-draft 预览实体，另一方是 document 正式实体
- *   2. 双方属于同一物流族（BeltFamily / PipeFamily）
- *      AI-CORRECTION 2026-07-27: 同族关系由 isBeltFamily / isPipeFamily Query 判定，不再依赖 tag。
- *   3. 双方占据的 grid rect 完全相同
- * 满足以上条件时不报重叠错误，放置提交时由 applyPlacementDraft 执行实际替换。
- * 移动草稿（move-draft:）不满足条件 1，因此移动时仍然会报重叠。
- */
-function isAllowedLogisticsPlacementReplacement(options: {
-  left: PlacementValidationEntry;
-  right: PlacementValidationEntry;
-  registryQueries: RegistryQuery;
-}): boolean {
-  const leftIsPlacementDraft = options.left.entity.id.startsWith("placement-draft:");
-  const rightIsPlacementDraft = options.right.entity.id.startsWith("placement-draft:");
-
-  // 必须恰好一方是 placement draft
-  if (leftIsPlacementDraft === rightIsPlacementDraft) {
-    return false;
-  }
-
-  const leftFamily = resolveLogisticsKind(
-    options.left.definition,
-    options.registryQueries,
-  );
-  const rightFamily = resolveLogisticsKind(
-    options.right.definition,
-    options.registryQueries,
-  );
-
-  // 双方必须同族
-  if (leftFamily === null || leftFamily !== rightFamily) {
-    return false;
-  }
-
-  // grid rect 必须完全相同
-  return areGridRectsEqual(options.left.gridRect, options.right.gridRect);
-}
+// AI-REMOVED 2026-12-12:
+// Reason: 同族完全重合和 ID 前缀不足以证明本次确认会替换旧实体。
+// Trigger: 多成员蓝图中同族物流重叠不标红且确认后两者共存。
+// Evidence: applyPlacementDraft 只在单成员同锚点同族时删除替换对象。
+// Replacement: resolvePlacementPreview 与 resolvePlacementReplacementTargets。
+// Risk: 原先未标出的无效重叠将按正常碰撞规则显示。
+// Human Review: Required
+//
+// Original code:
+// /**
+//  * 判定一对重叠实体是否为合法的物流放置替换。
+//  * 条件：
+//  *   1. 一方是 placement-draft 预览实体，另一方是 document 正式实体
+//  *   2. 双方属于同一物流族（BeltFamily / PipeFamily）
+//  *      AI-CORRECTION 2026-07-27: 同族关系由 isBeltFamily / isPipeFamily Query 判定，不再依赖 tag。
+//  *   3. 双方占据的 grid rect 完全相同
+//  * 满足以上条件时不报重叠错误，放置提交时由 applyPlacementDraft 执行实际替换。
+//  * 移动草稿（move-draft:）不满足条件 1，因此移动时仍然会报重叠。
+//  */
+// function isAllowedLogisticsPlacementReplacement(options: {
+//   left: PlacementValidationEntry;
+//   right: PlacementValidationEntry;
+//   registryQueries: RegistryQuery;
+// }): boolean {
+//   const leftIsPlacementDraft = options.left.entity.id.startsWith("placement-draft:");
+//   const rightIsPlacementDraft = options.right.entity.id.startsWith("placement-draft:");
+//
+//   // 必须恰好一方是 placement draft
+//   if (leftIsPlacementDraft === rightIsPlacementDraft) {
+//     return false;
+//   }
+//
+//   const leftFamily = resolveLogisticsKind(
+//     options.left.definition,
+//     options.registryQueries,
+//   );
+//   const rightFamily = resolveLogisticsKind(
+//     options.right.definition,
+//     options.registryQueries,
+//   );
+//
+//   // 双方必须同族
+//   if (leftFamily === null || leftFamily !== rightFamily) {
+//     return false;
+//   }
+//
+//   // grid rect 必须完全相同
+//   return areGridRectsEqual(options.left.gridRect, options.right.gridRect);
+// }
 
 /**
  * 找出应被放置替换的现有文档实体。
@@ -1462,6 +1481,7 @@ function isAllowedLogisticsPlacementReplacement(options: {
  * 蓝图放置（多个 previewDrafts）不会被此函数处理，避免批量误删。
  * AI-CORRECTION 2026-12-11: 单成员蓝图同样可替换。提交匹配锚点与物流族，足印相等只用于碰撞规则。
  * 调用方在传入唯一预览草稿前已检查成员数。
+ * AI-CORRECTION 2026-12-12: 碰撞豁免现在也使用按锚点与物流族确定的实际替换目标。
  */
 export function resolvePlacementReplacementTargets(options: {
   previewDraft: WorldEntity | undefined;
@@ -1547,7 +1567,7 @@ function applyCachedOverlapReasons(options: {
   document: WorldDocument; state: EditorStateReadWrite; workspace: EditorServices;
   entries: readonly PlacementValidationEntry[];
   definitionMap: ReadonlyMap<string, EntityDefinition>;
-  blueprintPreview?: BlueprintPlacementPreview;
+  placementPreview?: PlacementPreview;
   reasonsByEntityId: Map<string, EntityPlacementValidationReason[]>;
   ignoredEntityIds?: ReadonlySet<string>;
 }): void {
@@ -1566,7 +1586,7 @@ function applyCachedOverlapReasons(options: {
       includeBaseBuiltins: workspace.includeBaseBuiltins,
       definitionMap: new Map(registry.entityDefinitions.map((definition) => [definition.id, definition])) });
     const reasons = new Map<string, EntityPlacementValidationReason[]>(entries.map((entry) => [entry.entity.id, []]));
-    applyOverlapReasons({ entries, registry, reasonsByEntityId: reasons });
+    applyOverlapReasons({ entries, reasonsByEntityId: reasons });
     const index = new GridRectIndex(entries, (entry) => entry.gridRect);
     const ranges = resolvePlacementRanges(entries);
     const rangeIndex = ranges.length === 0 ? null : new GridRectIndex(ranges, (range) => range.gridRect);
@@ -1595,21 +1615,18 @@ function applyCachedOverlapReasons(options: {
     placementOverlapCaches.set(state, cached);
   }
 
-  const { blueprintPreview, reasonsByEntityId } = options;
-  const replacedCoreIds = blueprintPreview?.replacesCore ? cached.documentCoreIds : undefined;
-  const replacedRangeIds = new Set(replacedCoreIds);
-  const singleDraft = blueprintPreview?.singleCommittableDraft;
-  if (singleDraft) {
-    const targets = resolvePlacementReplacementTargets({
-      previewDraft: singleDraft,
-      candidates: () => cached.index.at(singleDraft.position).flatMap(({ entity }) =>
-        document.entities[entity.id] === entity ? [[entity.id, entity] as const] : [],
-      ),
-      definitionMap: options.definitionMap,
-      registryQueries: registry.queries,
-    });
-    for (const id of Object.keys(targets)) replacedRangeIds.add(id);
-  }
+  const { placementPreview, reasonsByEntityId } = options;
+  const replacedCoreIds = placementPreview?.replacesCore ? cached.documentCoreIds : undefined;
+  const singleDraft = placementPreview?.singleCommittableDraft;
+  const replacementTargets = singleDraft === undefined ? {} : resolvePlacementReplacementTargets({
+    previewDraft: singleDraft,
+    candidates: () => cached.index.at(singleDraft.position).flatMap(({ entity }) =>
+      document.entities[entity.id] === entity ? [[entity.id, entity] as const] : [],
+    ),
+    definitionMap: options.definitionMap,
+    registryQueries: registry.queries,
+  });
+  const replacedRangeIds = new Set([...Object.keys(replacementTargets), ...(replacedCoreIds ?? [])]);
   for (const [id, reasons] of cached.reasons) {
     for (const reason of reasons) appendReason(reasonsByEntityId, id, reason.code);
   }
@@ -1636,8 +1653,8 @@ function applyCachedOverlapReasons(options: {
     appendReason(reasonsByEntityId, rightId, code);
   };
   const drafts = options.entries.filter((entry) => !cached.ids.has(entry.entity.id));
-  const rangeDrafts = blueprintPreview
-    ? drafts.filter((entry) => !blueprintPreview.skippedDraftIds.has(entry.entity.id))
+  const rangeDrafts = placementPreview
+    ? drafts.filter((entry) => !placementPreview.skippedDraftIds.has(entry.entity.id))
     : drafts;
   const draftRanges = resolvePlacementRanges(rangeDrafts);
   if (draftRanges.length > 0) {
@@ -1653,7 +1670,7 @@ function applyCachedOverlapReasons(options: {
   }
   for (let i = 0; i < drafts.length; i++) {
     const draft = drafts[i]!;
-    if (cached.rangeIndex && !blueprintPreview?.skippedDraftIds.has(draft.entity.id)) {
+    if (cached.rangeIndex && !placementPreview?.skippedDraftIds.has(draft.entity.id)) {
       for (const range of cached.rangeIndex.intersecting(draft.gridRect)) {
         applyRangeOccupancyReason(range, draft, registry.queries, reportConflict);
       }
@@ -1663,14 +1680,16 @@ function applyCachedOverlapReasons(options: {
       if (areGridRectsIntersecting(drafts[j]!.gridRect, draft.gridRect)) candidates.push(drafts[j]!);
     }
     const ignoresReplacedCore = replacedCoreIds !== undefined
-      && blueprintPreview?.previewIds.has(draft.entity.id) === true
+      && placementPreview?.previewIds.has(draft.entity.id) === true
       && isDraftEntity(draft.entity);
     for (const other of candidates) {
       // 只忽略此次蓝图与待移除文档核心之间的重叠。
-      if (ignoresReplacedCore && replacedCoreIds.has(other.entity.id)) {
+      // AI-CORRECTION 2026-12-12: 单成员放置也忽略该虚影与提交时实际替换的旧物流设备之间的重叠。
+      if ((ignoresReplacedCore && replacedCoreIds.has(other.entity.id))
+        || (draft.entity.id === singleDraft?.id && Object.hasOwn(replacementTargets, other.entity.id))) {
         continue;
       }
-      applyOverlapReasons({ entries: [other, draft], registry, reasonsByEntityId: options.reasonsByEntityId });
+      applyOverlapReasons({ entries: [other, draft], reasonsByEntityId });
     }
   }
 }

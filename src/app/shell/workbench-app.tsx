@@ -523,6 +523,14 @@ export const WorkbenchApp = observer(function WorkbenchApp({
           appHost.internalState.settings.gameShowDeviceIcons = value;
         }),
       },
+      "game-show-device-status-icons": {
+        readValue: () => appHost.state.settings.gameShowDeviceStatusIcons,
+        writeValue: action((value) => {
+          if (typeof value === "boolean") {
+            appHost.internalState.settings.gameShowDeviceStatusIcons = value;
+          }
+        }),
+      },
       "game-use-blueprint-style-device-images": {
         readValue: () => appHost.state.settings.gameUseBlueprintStyleDeviceImages,
         writeValue: action((value) => {

@@ -481,6 +481,13 @@ export const WORKBENCH_SETTINGS_GROUPS: readonly WorkbenchSettingsGroupDefinitio
           equals: false,
         },
       },
+      {
+        id: "game-show-device-status-icons",
+        kind: "switch",
+        labelKey: "settingsField.game-show-device-status-icons",
+        descriptionKey: "settingsField.game-show-device-status-iconsDescription",
+        defaultValue: false,
+      },
     ],
   },
   {

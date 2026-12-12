@@ -194,6 +194,7 @@ describe("作用范围放置校验", () => {
 
       const preview = editor.state.collections[EntityCollectionType.preview];
       expect(preview).toHaveLength(1);
+      expect(editor.queries.getEntityPlacementValidation(preview[0]!).canPlace).toBe(true);
       expect(rangeReasons(editor, preview[0]!)).toEqual([]);
       expect(rangeReasons(editor, source.id)).toEqual([]);
       expect(rangeReasons(editor, splitter.id)).toEqual([]);

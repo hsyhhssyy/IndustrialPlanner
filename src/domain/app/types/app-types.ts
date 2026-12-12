@@ -31,6 +31,7 @@ export interface AppSettings {
   readonly gamePlayDeviceAnimations: boolean;
   readonly gameShowDeviceNames: boolean;
   readonly gameShowDeviceIcons: boolean;
+  readonly gameShowDeviceStatusIcons: boolean;
   readonly gameUseInspectorPanel: boolean;
   readonly gameShowHotkeys: boolean;
   readonly collapseDeviceModes: boolean;

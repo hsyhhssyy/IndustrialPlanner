@@ -81,6 +81,24 @@ describe("ST2-RQ-046 Factorio 物流候选组合", () => {
     } finally { test.engine.dispose(); }
   });
 
+  it("配方完成但只是在等待搬运相位时，不提示产物堵塞", () => {
+    const test = scenario(families[0], { extras: { durationSeconds: 0.5 } });
+    try {
+      test.engine.advance();
+      expect(test.read().channelRecipes.default).toMatchObject({ recipeId: RECIPE_ID, state: "running" });
+      test.engine.advance();
+      test.engine.advance();
+      expect(test.read().channelRecipes.default).toMatchObject({
+        recipeId: RECIPE_ID, state: "waiting-output", progressTicks: 2, durationTicks: 2,
+      });
+      expect(test.read().statusWarning).toBeUndefined();
+
+      test.engine.advance();
+      test.engine.advance();
+      expect(test.read().channelRecipes.default).toBeNull();
+    } finally { test.engine.dispose(); }
+  });
+
   it("管道转化不得绕过既有流体域锁，不能混物或异常", () => {
     const test = scenario(families[2], { extras: { outputs: [{ itemId: "item_liquid_sewage", amount: 1 }] } });
     try {

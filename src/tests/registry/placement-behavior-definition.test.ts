@@ -33,4 +33,44 @@ describe("placement behavior definitions", () => {
       ).toEqual(expect.arrayContaining([behavior]));
     }
   });
+
+  it.each([
+    ["belt_straight_1x1", PLACEMENT_BEHAVIOR_TYPE.allowPipeOverlap],
+    ["belt_turn_cw_1x1", PLACEMENT_BEHAVIOR_TYPE.allowPipeOverlap],
+    ["belt_turn_ccw_1x1", PLACEMENT_BEHAVIOR_TYPE.allowPipeOverlap],
+    ["pipe_straight_1x1", PLACEMENT_BEHAVIOR_TYPE.allowBeltOverlap],
+    ["pipe_turn_cw_1x1", PLACEMENT_BEHAVIOR_TYPE.allowBeltOverlap],
+    ["pipe_turn_ccw_1x1", PLACEMENT_BEHAVIOR_TYPE.allowBeltOverlap],
+  ] as const)("%s 的重叠声明只允许另一种物流节", (definitionId, allowedOverlap) => {
+    const registry = createRegistryContract();
+    const definition = registry.queries.findEntityDefinition(definitionId);
+    const overlapBehaviors = definition?.placementBehaviors?.filter(({ type }) =>
+      type === PLACEMENT_BEHAVIOR_TYPE.allowBeltOverlap || type === PLACEMENT_BEHAVIOR_TYPE.allowPipeOverlap);
+
+    expect(overlapBehaviors).toEqual([{ type: allowedOverlap }]);
+  });
+
+  it("同一类物流节和设备的许可不会形成互补重叠", () => {
+    const registry = createRegistryContract();
+    const { allowBeltOverlap, allowPipeOverlap } = PLACEMENT_BEHAVIOR_TYPE;
+
+    for (const definition of registry.entityDefinitions) {
+      const behaviorTypes = definition.placementBehaviors?.map(({ type }) => type) ?? [];
+      if (registry.queries.isBeltFamily(definition.id)) {
+        expect(behaviorTypes, definition.id).not.toContain(allowBeltOverlap);
+      }
+      if (registry.queries.isPipeFamily(definition.id)) {
+        expect(behaviorTypes, definition.id).not.toContain(allowPipeOverlap);
+      }
+    }
+  });
+
+  it("管道准入口和作弊管口保留与传送带重叠的许可", () => {
+    const registry = createRegistryContract();
+
+    for (const definitionId of ["pipe_admission", "cheat_pipe_admission"]) {
+      expect(registry.queries.findEntityDefinition(definitionId)?.placementBehaviors)
+        .toContainEqual({ type: PLACEMENT_BEHAVIOR_TYPE.allowBeltOverlap });
+    }
+  });
 });

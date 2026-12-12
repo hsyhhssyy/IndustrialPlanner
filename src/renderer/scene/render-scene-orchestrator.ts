@@ -1726,6 +1726,7 @@ function createRenderPresentationSignature(renderHost: RenderSurfaceContext): st
     settings?.gamePipeWallReflection,
     settings?.gameShowDeviceNames,
     settings?.gameShowDeviceIcons,
+    settings?.gameShowDeviceStatusIcons,
     settings?.gameAlwaysShowGridLines,
     settings?.gameShowDiagonalGuide,
     settings?.gameAlwaysShowPowerRange,

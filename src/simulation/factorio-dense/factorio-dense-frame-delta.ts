@@ -1707,6 +1707,7 @@ function areDeviceSnapshotsEqual(
 ): boolean {
   return right !== undefined
     && left.block === right.block
+    && left.statusWarning === right.statusWarning
     && areJsonCompatibleValuesEqual(left.deviceState, right.deviceState)
     && areJsonCompatibleValuesEqual(left.cultivation, right.cultivation)
     && areJsonCompatibleValuesEqual(left.recipe, right.recipe)

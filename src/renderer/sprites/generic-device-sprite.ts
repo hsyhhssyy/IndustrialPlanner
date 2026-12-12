@@ -21,7 +21,7 @@ import { resolveRegistryDisplayName } from "@/shared/i18n";
 //   Assets,
 //   type TextStyleOptions,
 // } from "pixi.js"
-import { CanvasTextMetrics, Container, Graphics, Sprite, Text, TextStyle, Texture, TilingSprite, type TextStyleOptions } from "pixi.js";
+import { CanvasTextMetrics, Container, Graphics, Rectangle, Sprite, Text, TextStyle, Texture, TilingSprite, type TextStyleOptions } from "pixi.js";
 
 import { resolveAppThemeColorNumber } from "@/shared/theme/app-theme-color"
 import {
@@ -40,7 +40,7 @@ import { LOGISTICS_KIND, type LogisticsKind } from "@/domain/shared/logistics"
 import { EntityCollectionType } from "@/domain/editor/types/editor-types"
 import type { EntityDefinition } from "@/domain/registry/types/entity-definition"
 import type { RegistryQuery } from "@/domain/registry/registry-query"
-import type { SimulationDeviceOperatingStatus } from "@/domain/simulation"
+import type { SimulationDeviceOperatingStatus, SimulationDeviceRuntimeStatusReadModel } from "@/domain/simulation"
 import type { RenderSurfaceContext } from "@/renderer/render-surface-context"
 import {
   isBatchMove,
@@ -65,6 +65,11 @@ import { applyBitmapTextureConfig, type RenderTextureConfig } from "@/renderer/t
 import { createInsetItemIconTexture, isFallbackTexture, type DeviceAnimationTextures } from "../texture"
 import { DeviceAnimationState } from "./device-animation-state"
 import {
+  DEVICE_LABEL_WARNING_FRAMES,
+  resolveDeviceLabelWarningLayout,
+  type DeviceLabelWarningTextureKey,
+} from "./device-label-warning-layout"
+import {
   RenderSpriteLayout,
   RenderSpriteSyncContext,
 } from "./render-sprite"
@@ -84,6 +89,28 @@ const DEGREE_TO_RADIAN = Math.PI / 180
 const POWER_DISCONNECTED_TEXTURE_KEY = "texture-power-disconnected"
 // 取自游戏截图“供电桩放置-触碰到设备.png”中断电插头实心区域的主色。
 const POWER_DISCONNECTED_ICON_TINT = 0xfea737
+
+type DeviceStatusWarning = NonNullable<SimulationDeviceRuntimeStatusReadModel["statusWarning"]>;
+
+const DEVICE_STATUS_ICON_ASSETS = {
+  "missing-device-consumption": {
+    label: "device.missingDeviceConsumption",
+    textureKey: "texture-device-missing-consumption",
+  },
+  "blocked-output": {
+    label: "device.blockedOutput",
+    textureKey: "texture-device-blocked-output",
+  },
+} satisfies Record<DeviceStatusWarning, { label: string; textureKey: DeviceLabelWarningTextureKey }>;
+
+interface DeviceLabelWarningIcon {
+  readonly sprite: Sprite;
+  readonly textureKey: DeviceLabelWarningTextureKey;
+  loadStarted: boolean;
+  stopTextureRecovery: (() => void) | null;
+}
+
+const croppedDeviceLabelWarningTextures = new WeakMap<Texture, Texture>();
 
 // AI-REMOVED 2026-09-05:
 // Reason: 本体素材前缀收敛至统一展示解析入口。
@@ -327,7 +354,22 @@ export class GenericDeviceSprite extends BaseRenderSprite {
   private readonly previewMask: Sprite
   private readonly deviceLabelRoot: Container
   private readonly deviceIcon: Sprite
-  private readonly powerDisconnectedIcon: Sprite
+  private readonly powerDisconnectedIcon: DeviceLabelWarningIcon
+  private deviceStatusIcons: Partial<Record<DeviceStatusWarning, DeviceLabelWarningIcon>> | null = null
+  private shownDeviceStatusIcon: Sprite | null = null
+  // AI-REMOVED 2026-12-12:
+  // Reason: 设备状态图标来自原版贴图，各状态独立保留加载状态。
+  // Trigger: 用户要求 #55 使用 AKEData 原图。
+  // Evidence: BuildingCommon 原件及游戏 FacConst.lua 的状态映射。
+  // Replacement: deviceStatusIcons 与 loadDeviceLabelWarningIcon。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // private deviceStatusIcon: Graphics | null = null
+  // private powerDisconnectedIconLoadStarted = false
+  // private isPowerDisconnectedIconReady = false
+  // private stopPowerDisconnectedIconRecovery: (() => void) | null = null
   private readonly deviceNameText: Text
   private currentLayout: RenderSpriteLayout | null = null
   /** 足迹（不含 spriteOffset）在视口中的布局，用于绘制线框。仅有 spriteOffset 的设备才需要计算。 */
@@ -345,14 +387,11 @@ export class GenericDeviceSprite extends BaseRenderSprite {
   private textureLoadVersion = 0
   private deviceIconLoadVersion = 0
   private isDeviceIconReady = false
-  private powerDisconnectedIconLoadStarted = false
-  private isPowerDisconnectedIconReady = false
   private staticBodyTexture: Texture | null = null
   private staticMaskTexture: Texture | null = null
   private stopBodyTextureRecovery: (() => void) | null = null
   private stopMaskTextureRecovery: (() => void) | null = null
   private stopDeviceIconRecovery: (() => void) | null = null
-  private stopPowerDisconnectedIconRecovery: (() => void) | null = null
   private animationTextures: DeviceAnimationTextures | null = null
   private preparingAnimationTextures: DeviceAnimationTextures | null = null
   private animationVisible = true
@@ -491,13 +530,11 @@ export class GenericDeviceSprite extends BaseRenderSprite {
     this.primaryOutputRoot.visible = false
     this.deviceLabelRoot.addChild(this.primaryOutputRoot)
 
-    this.powerDisconnectedIcon = new Sprite(Texture.EMPTY)
-    this.powerDisconnectedIcon.label = "device.powerDisconnected"
-    this.powerDisconnectedIcon.anchor.set(0.5)
-    this.powerDisconnectedIcon.roundPixels = true
-    this.powerDisconnectedIcon.tint = POWER_DISCONNECTED_ICON_TINT
-    this.powerDisconnectedIcon.visible = false
-    this.deviceLabelRoot.addChild(this.powerDisconnectedIcon)
+    this.powerDisconnectedIcon = this.createDeviceLabelWarningIcon(
+      POWER_DISCONNECTED_TEXTURE_KEY,
+      "device.powerDisconnected",
+    )
+    this.powerDisconnectedIcon.sprite.tint = POWER_DISCONNECTED_ICON_TINT
 
     this.getRootOfLayer("entity").addChild(this.deviceLabelRoot)
 
@@ -1620,7 +1657,11 @@ export class GenericDeviceSprite extends BaseRenderSprite {
 
   private syncDeviceLabel(layout: RenderSpriteLayout): void {
     const app = this.renderHost.input.presentation.getSnapshot();
-    this.powerDisconnectedIcon.visible = false;
+    this.powerDisconnectedIcon.sprite.visible = false;
+    if (this.shownDeviceStatusIcon !== null) {
+      this.shownDeviceStatusIcon.visible = false;
+      this.shownDeviceStatusIcon = null;
+    }
     if (this.currentSuppressedAccessoryFamily !== null) {
       this.deviceLabelRoot.visible = false;
       this.deviceIcon.visible = false;
@@ -1644,10 +1685,18 @@ export class GenericDeviceSprite extends BaseRenderSprite {
     const avatarHidden = this.definition.tags.includes("AvatarHidden");
     const showDeviceName = avatarHidden ? false : (app.settings.gameShowDeviceNames ?? true);
     const showDeviceIconSetting = avatarHidden ? false : (app.settings.gameShowDeviceIcons ?? false);
+    const { source, simulation } = this.renderHost.input;
+    const labelEntityId = deviceLabelEntityId(source.queries.getEntityById(this.entityId), this.entityId);
+    const runtimeStatus = simulation && simulation.state.runningState !== "stop"
+      ? simulation.queries.getDeviceRuntimeStatus(labelEntityId)
+      : null;
+    const statusWarning = app.settings.gameShowDeviceStatusIcons && labelEntityId === this.entityId
+      ? runtimeStatus?.statusWarning
+      : undefined;
 
     // 仿真正运行中：尝试获取主要产物
     // AI-CORRECTION 2026-11-13: 无仿真的场景可声明计划生产的主要产物，与运行中设备共用标签。
-    const primaryOutputIds = this.resolvePrimaryOutputItemIds();
+    const primaryOutputIds = this.resolvePrimaryOutputItemIds(labelEntityId, runtimeStatus);
     const showPowerDisconnected = this.shouldShowPowerDisconnectedIcon();
 
     // 主要产物存在 → 始终显示（不受 showDeviceIcon 设置控制）
@@ -1655,7 +1704,8 @@ export class GenericDeviceSprite extends BaseRenderSprite {
     // AI-CORRECTION 2026-10-15: 断电提示改为独立图标，不再替代主要产物或设备 avatar。
     const hasPrimaryOutput = primaryOutputIds !== null && primaryOutputIds.length > 0;
 
-    if (!this.isTextureReady || (!showDeviceName && !showDeviceIconSetting && !hasPrimaryOutput && !showPowerDisconnected)) {
+    if (!this.isTextureReady || (!showDeviceName && !showDeviceIconSetting && !hasPrimaryOutput
+      && !showPowerDisconnected && statusWarning === undefined)) {
       this.deviceLabelRoot.visible = false;
       this.deviceIcon.visible = false;
       this.deviceNameText.visible = false;
@@ -1710,20 +1760,28 @@ export class GenericDeviceSprite extends BaseRenderSprite {
       this.primaryOutputRoot.visible = false;
     }
 
-    if (showPowerDisconnected) {
-      this.loadPowerDisconnectedIconTexture();
-      const zoomRatio = labelLayout.text.fontSize / DEVICE_LABEL_FONT_SIZE;
-      const size = DEVICE_LABEL_ICON_SIZE * zoomRatio;
+    if (showPowerDisconnected || statusWarning !== undefined) {
+      const { spacing } = labelLayout;
+      const size = labelLayout.icon.size;
       const labelTop = effectiveShowIcon
         ? labelLayout.icon.y - labelLayout.icon.size / 2
         : labelLayout.text.y - labelLayout.text.fontSize * DEVICE_LABEL_LINE_HEIGHT_RATIO / 2;
-      this.powerDisconnectedIcon.x = labelAnchorLayout.x + labelAnchorLayout.width / 2;
-      this.powerDisconnectedIcon.y = effectiveShowIcon || showDeviceName
-        ? labelTop - DEVICE_LABEL_GAP * zoomRatio - size / 2
-        : labelAnchorLayout.y + labelAnchorLayout.height / 2;
-      this.powerDisconnectedIcon.width = size;
-      this.powerDisconnectedIcon.height = size;
-      this.powerDisconnectedIcon.visible = this.isPowerDisconnectedIconReady;
+      const x = labelAnchorLayout.x + labelAnchorLayout.width / 2;
+      const centerY = labelAnchorLayout.y + labelAnchorLayout.height / 2;
+      let bottom = effectiveShowIcon || showDeviceName ? labelTop - spacing : null;
+      if (showPowerDisconnected) {
+        bottom = this.syncDeviceLabelWarningIcon(this.powerDisconnectedIcon, size, x, centerY, bottom) - spacing;
+      }
+      if (statusWarning !== undefined) {
+        this.deviceStatusIcons ??= {};
+        const asset = DEVICE_STATUS_ICON_ASSETS[statusWarning];
+        const icon = this.deviceStatusIcons[statusWarning] ??= this.createDeviceLabelWarningIcon(
+          asset.textureKey,
+          asset.label,
+        );
+        this.shownDeviceStatusIcon = icon.sprite;
+        this.syncDeviceLabelWarningIcon(icon, size, x, centerY, bottom);
+      }
     }
 
     if (showDeviceName) {
@@ -1756,6 +1814,74 @@ export class GenericDeviceSprite extends BaseRenderSprite {
     }
   }
 
+  // AI-REMOVED 2026-12-12:
+  // Reason: 自绘图标改用原版贴图，外观由资源决定。
+  // Trigger: 用户要求 #55 使用 AKEData 原图。
+  // Evidence: BuildingCommon 原件及游戏 FacConst.lua 的状态映射。
+  // Replacement: DEVICE_STATUS_ICON_ASSETS 与 syncDeviceLabelWarningIcon。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // private syncDeviceStatusIcon(
+  //   status: NonNullable<SimulationDeviceRuntimeStatusReadModel["statusWarning"]>,
+  //   x: number,
+  //   y: number,
+  //   zoomRatio: number,
+  // ): void {
+  //   if (this.deviceStatusIcon === null) {
+  //     this.deviceStatusIcon = this.deviceLabelRoot.addChild(new Graphics({ roundPixels: true }));
+  //   }
+  //   const icon = this.deviceStatusIcon;
+  //   const missing = status === "missing-device-consumption";
+  //   const label = missing ? "device.missingDeviceConsumption" : "device.blockedOutput";
+  //   if (icon.label !== label) {
+  //     icon.label = label;
+  //     icon.clear();
+  //     if (missing) {
+  //       icon.poly([0, -6.5, 6.5, 0, 0, 6.5, -6.5, 0]).fill(0x007784)
+  //         .stroke({ color: 0xffffff, width: 1 })
+  //         .roundRect(-0.9, -3.4, 1.8, 4.2, 0.7).fill(0xffffff)
+  //         .circle(0, 2.4, 0.9).fill(0xffffff);
+  //     } else {
+  //       icon.circle(0, 0, 6.5).fill(0xc52b43)
+  //         .stroke({ color: 0xffffff, width: 1 })
+  //         .roundRect(-3.5, -1, 7, 2, 0.6).fill(0xffffff);
+  //     }
+  //   }
+  //   icon.x = x;
+  //   icon.y = y;
+  //   icon.scale.set(zoomRatio);
+  //   icon.visible = true;
+  // }
+
+  private createDeviceLabelWarningIcon(textureKey: DeviceLabelWarningTextureKey, label: string): DeviceLabelWarningIcon {
+    const sprite = new Sprite(Texture.EMPTY);
+    sprite.label = label;
+    sprite.anchor.set(0.5);
+    sprite.roundPixels = true;
+    sprite.visible = false;
+    this.deviceLabelRoot.addChild(sprite);
+    return { sprite, textureKey, loadStarted: false, stopTextureRecovery: null };
+  }
+
+  private syncDeviceLabelWarningIcon(
+    icon: DeviceLabelWarningIcon,
+    diameter: number,
+    x: number,
+    centerY: number,
+    bottom: number | null,
+  ): number {
+    this.loadDeviceLabelWarningIcon(icon);
+    const { width, height, y } = resolveDeviceLabelWarningLayout(icon.textureKey, diameter, centerY, bottom);
+    icon.sprite.x = x;
+    icon.sprite.y = y;
+    icon.sprite.width = width;
+    icon.sprite.height = height;
+    icon.sprite.visible = icon.sprite.texture !== Texture.EMPTY;
+    return y - height / 2;
+  }
+
   private shouldShowPowerDisconnectedIcon(): boolean {
     const source = this.renderHost.input.source;
     const entity = source?.queries.getEntityById(this.entityId);
@@ -1781,23 +1907,34 @@ export class GenericDeviceSprite extends BaseRenderSprite {
     })).length === 0;
   }
 
-  private loadPowerDisconnectedIconTexture(): void {
-    if (this.powerDisconnectedIconLoadStarted) return;
-    this.powerDisconnectedIconLoadStarted = true;
+  private loadDeviceLabelWarningIcon(icon: DeviceLabelWarningIcon): void {
+    if (icon.loadStarted) return;
+    icon.loadStarted = true;
 
     const applyTexture = (texture: Texture): void => {
       if (this.disposed) return;
-      this.powerDisconnectedIcon.texture = texture;
-      this.isPowerDisconnectedIconReady = true;
+      let cropped = croppedDeviceLabelWarningTextures.get(texture);
+      if (cropped === undefined) {
+        const { x, y, width, height } = DEVICE_LABEL_WARNING_FRAMES[icon.textureKey];
+        cropped = new Texture({
+          source: texture.source,
+          label: texture.label,
+          frame: new Rectangle(texture.frame.x + x, texture.frame.y + y, width, height),
+        });
+        const croppedTexture = cropped;
+        texture.once("destroy", () => croppedTexture.destroy());
+        croppedDeviceLabelWarningTextures.set(texture, cropped);
+      }
+      icon.sprite.texture = cropped;
       if (this.currentLayout !== null) this.syncDeviceLabel(this.currentLayout);
     };
-    void this.renderHost.textureManager.getTexture(POWER_DISCONNECTED_TEXTURE_KEY).then((texture) => {
+    void this.renderHost.textureManager.getTexture(icon.textureKey).then((texture) => {
       if (this.disposed) return;
       if (isFallbackTexture(texture)) {
-        this.stopPowerDisconnectedIconRecovery = this.renderHost.textureManager.watchTextureRecovery(
-          POWER_DISCONNECTED_TEXTURE_KEY,
+        icon.stopTextureRecovery = this.renderHost.textureManager.watchTextureRecovery(
+          icon.textureKey,
           (recoveredTexture) => {
-            this.stopPowerDisconnectedIconRecovery = null;
+            icon.stopTextureRecovery = null;
             applyTexture(recoveredTexture);
           },
         );
@@ -1806,7 +1943,7 @@ export class GenericDeviceSprite extends BaseRenderSprite {
       applyTexture(texture);
     }).catch(() => {
       if (this.disposed) return;
-      this.powerDisconnectedIconLoadStarted = false;
+      icon.loadStarted = false;
     });
   }
 
@@ -1921,14 +2058,15 @@ export class GenericDeviceSprite extends BaseRenderSprite {
   //     return null;
   //   }
   // AI-CORRECTION 2026-11-13: 供料配置在停止时也可显示；运输物品只读真实运行输出槽。
-  private resolvePrimaryOutputItemIds(): readonly string[] | null {
+  private resolvePrimaryOutputItemIds(
+    entityId: string,
+    status: SimulationDeviceRuntimeStatusReadModel | null,
+  ): readonly string[] | null {
     const { source, simulation } = this.renderHost.input;
-    const entityId = deviceLabelEntityId(source.queries.getEntityById(this.entityId), this.entityId);
     if (!simulation) return this.renderHost.input.overlay.getSnapshot()?.deviceItemIds[entityId] ?? null;
     const configured = configuredDeviceItemIds(this.definition, entityId, source.snapshot.getSnapshot().document, source.registry);
-    if (simulation.state.runningState !== "stop") {
-      const status = simulation.queries.getDeviceRuntimeStatus(entityId);
-      const running = status ? runningDeviceItemIds(this.definition, status, source.registry) : [];
+    if (status !== null) {
+      const running = runningDeviceItemIds(this.definition, status, source.registry);
       if (running.length) return running;
     }
     return configured.length ? configured : null;
@@ -2708,11 +2846,15 @@ export class GenericDeviceSprite extends BaseRenderSprite {
     this.stopBodyTextureRecovery?.()
     this.stopMaskTextureRecovery?.()
     this.stopDeviceIconRecovery?.()
-    this.stopPowerDisconnectedIconRecovery?.()
+    this.powerDisconnectedIcon.stopTextureRecovery?.()
+    this.powerDisconnectedIcon.stopTextureRecovery = null
+    for (const icon of Object.values(this.deviceStatusIcons ?? {})) {
+      icon.stopTextureRecovery?.()
+      icon.stopTextureRecovery = null
+    }
     this.stopBodyTextureRecovery = null
     this.stopMaskTextureRecovery = null
     this.stopDeviceIconRecovery = null
-    this.stopPowerDisconnectedIconRecovery = null
     this.animationLoadVersion += 1
     this.animationFrameLoadVersion += 1
     this.animationState = null
@@ -2895,6 +3037,7 @@ function resolveDeviceLabelLayout(options: {
   allowInlineDeviceIcon: boolean;
   gridCellPixelSize: number;
 }): {
+  spacing: number;
   icon: {
     x: number;
     y: number;
@@ -2921,10 +3064,12 @@ function resolveDeviceLabelLayout(options: {
   const zoomRatio = Number.isFinite(gridCellPixelSize) && gridCellPixelSize > 0
     ? gridCellPixelSize / WORLD_GRID_CELL_PIXEL_SIZE
     : 1;
-  const iconSize = showDeviceIcon ? DEVICE_LABEL_ICON_SIZE * zoomRatio : 0;
+  const iconSize = DEVICE_LABEL_ICON_SIZE * zoomRatio;
+  const shownIconSize = showDeviceIcon ? iconSize : 0;
   const fontSize = DEVICE_LABEL_FONT_SIZE * zoomRatio;
   const lineHeight = showDeviceName ? fontSize * DEVICE_LABEL_LINE_HEIGHT_RATIO : 0;
-  const gap = showDeviceIcon && showDeviceName ? DEVICE_LABEL_GAP * zoomRatio : 0;
+  const spacing = DEVICE_LABEL_GAP * zoomRatio;
+  const gap = showDeviceIcon && showDeviceName ? spacing : 0;
   const maxWidth = Math.max(
     DEVICE_LABEL_MIN_TEXT_WIDTH * zoomRatio,
     layout.width * DEVICE_LABEL_TEXT_WIDTH_RATIO,
@@ -2951,6 +3096,7 @@ function resolveDeviceLabelLayout(options: {
     const left = centerX - totalWidth / 2;
 
     return {
+      spacing,
       icon: {
         x: left + iconSize / 2,
         y: centerY,
@@ -2965,16 +3111,17 @@ function resolveDeviceLabelLayout(options: {
     };
   }
 
-  const totalHeight = iconSize + gap + lineHeight;
+  const totalHeight = shownIconSize + gap + lineHeight;
   const top = centerY - totalHeight / 2;
   const iconY = showDeviceIcon
     ? top + iconSize / 2
     : centerY;
   const textY = showDeviceName
-    ? top + iconSize + gap + lineHeight / 2
+    ? top + shownIconSize + gap + lineHeight / 2
     : centerY;
 
   return {
+    spacing,
     icon: {
       x: centerX,
       y: iconY,

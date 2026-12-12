@@ -485,6 +485,7 @@ function resolveDeviceRuntimeStatus(options: {
   //     : convertSimulationTicksToSeconds(deviceSnapshot.recipe.durationTicks),
   return {
     channelRecipes,
+    ...(deviceSnapshot.statusWarning === undefined ? {} : { statusWarning: deviceSnapshot.statusWarning }),
     ...(deviceSnapshot.deviceState === undefined ? {} : { deviceState: deviceSnapshot.deviceState }),
     ...(deviceSnapshot.cultivation === undefined ? {} : { cultivation: deviceSnapshot.cultivation }),
     // AI-REMOVED 2026-07-23:

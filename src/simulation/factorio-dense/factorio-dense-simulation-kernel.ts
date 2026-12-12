@@ -255,6 +255,7 @@ export class FactorioDenseSimulationKernel {
   private readonly channelReservations: Array<readonly FactorioDenseRecipeReservation[] | null>;
   private readonly channelInputItems: Array<readonly FactorioDenseRecipeInputItem[] | null>;
   private readonly deviceTransportPeriods: Uint32Array;
+  private readonly deviceStatusWarnings: Array<RuntimeDeviceSnapshot["statusWarning"]>;
   private readonly edgePhysicalConnectionIndexes: Uint32Array;
   private readonly physicalConnectionCount: number;
   private readonly usedPhysicalConnectionFlags: Uint8Array;
@@ -375,6 +376,9 @@ export class FactorioDenseSimulationKernel {
     this.channelRecipeIndexes.fill(FACTORIO_DENSE_INDEX_NONE);
     this.channelProgressTicks = new Float64Array(this.recipePrograms.channels.length);
     this.channelStates = new Uint8Array(this.recipePrograms.channels.length);
+    this.deviceStatusWarnings = new Array<RuntimeDeviceSnapshot["statusWarning"]>(
+      layout.dictionary.deviceIds.length,
+    ).fill(undefined);
     this.channelRunIds = new Uint32Array(this.recipePrograms.channels.length);
     this.channelReservations = Array.from(
       { length: this.recipePrograms.channels.length },
@@ -548,6 +552,7 @@ export class FactorioDenseSimulationKernel {
   public setPowerMode(powerMode: "real" | "infinite"): void {
     this.powerMode = powerMode;
     this.refreshPowerState(false);
+    if (this.currentTickNumber > 0) this.updateDeviceBlockStates(false);
   }
 
   public setPowerConsumptionOverride(powerConsumptionOverride: number | undefined): void {
@@ -559,6 +564,7 @@ export class FactorioDenseSimulationKernel {
     }
     this.powerConsumptionOverride = powerConsumptionOverride;
     this.refreshPowerState(false);
+    if (this.currentTickNumber > 0) this.updateDeviceBlockStates(false);
   }
 
   public patchRuntimeSlot(patch: SimulationRuntimeSlotPatch): void {
@@ -780,6 +786,7 @@ export class FactorioDenseSimulationKernel {
     this.refreshEnvironmentChannels();
     this.activeEnvironments = this.recipePrograms.environment.snapshots();
     this.refreshPowerState(false);
+    this.updateDeviceBlockStates(false);
     this.periodicEnvironment?.seek(this.periodicTime());
     this.state.clearDirtyState();
   }
@@ -959,10 +966,10 @@ export class FactorioDenseSimulationKernel {
     this.restoreMigratedRoutingCursors(previous, preservedDeviceIds);
     this.restoreMigratedWarehouseStats(previous);
     this.resetConflictingMigratedTransportComponents();
-    this.updateDeviceBlockStates();
     this.refreshEnvironmentChannels();
     this.activeEnvironments = this.recipePrograms.environment.snapshots();
     this.refreshPowerState(false);
+    this.updateDeviceBlockStates();
     this.periodicEnvironment?.seek(this.periodicTime());
     this.state.clearDirtyState();
   }
@@ -1033,9 +1040,11 @@ export class FactorioDenseSimulationKernel {
       }
       firstRecipe ??= recipe;
     }
+    const statusWarning = this.deviceStatusWarnings[deviceIndex];
     return {
       deviceId: this.layout.dictionary.deviceIds[deviceIndex]!,
       block: this.state.deviceFlags[deviceIndex] !== 0,
+      ...(statusWarning === undefined ? {} : { statusWarning }),
       recipe: firstRecipe,
       channelRecipes,
       admissionCounters: this.createAdmissionCounterSnapshots(deviceIndex),
@@ -1227,9 +1236,9 @@ export class FactorioDenseSimulationKernel {
         });
     }
     this.applyBlockageAutoClearance();
-    this.updateDeviceBlockStates();
     this.refreshEnvironmentChannels();
     this.activeEnvironments = this.recipePrograms.environment.snapshots();
+    this.updateDeviceBlockStates();
     this.commitWarehouseStatsTick();
   }
 
@@ -1379,8 +1388,7 @@ export class FactorioDenseSimulationKernel {
       if (channel.startPolicy === "environment-demand" && !isSimulationWholeSecondTick(this.currentTickNumber, this.topology.standardTickRate)) continue;
       let requestedRecipeIndex = -1;
       if (channel.startPolicy === "state") {
-        const machineIndex = this.stateMachineByChannel[channel.index]!;
-        requestedRecipeIndex = machineIndex < 0 ? -1 : this.stateRecipeIndexes[machineIndex]![this.deviceStates.indexes[machineIndex]!] ?? -1;
+        requestedRecipeIndex = this.resolveStateStartRecipeIndex(channel.index);
         if (requestedRecipeIndex < 0) continue;
       }
       if (
@@ -1404,13 +1412,7 @@ export class FactorioDenseSimulationKernel {
         const recipe = channel.candidates[recipeIndex]!;
         if (executable !== null && hasExecutableOrdinary && recipe.probability === undefined) continue;
         if (channel.startPolicy === "state" && recipeIndex !== requestedRecipeIndex) continue;
-        if (channel.startPolicy === "environment-demand" && (recipe.environmentBinding.providerIndex < 0 || this.recipePrograms.environment.providerDemand[recipe.environmentBinding.providerIndex] === 0)) continue;
-        if (
-          !this.recipePrograms.environment.satisfied(recipe.environmentBinding)
-          || this.isRecipeAlreadyRunningOnSiblingChannel(channel, recipe.recipeId)
-        ) {
-          continue;
-        }
+        if (!this.canSelectRecipeInputs(channel, recipe)) continue;
         const reservations = this.selectRecipeInputs(channel, recipe);
         if (reservations === null) {
           continue;
@@ -1580,6 +1582,25 @@ export class FactorioDenseSimulationKernel {
     this.channelInputItems[channel.index] = null;
     this.state.dirtyDeviceIndexes.add(channel.deviceIndex);
     return true;
+  }
+
+  private resolveStateStartRecipeIndex(channelIndex: number): number {
+    const machineIndex = this.stateMachineByChannel[channelIndex]!;
+    return machineIndex < 0
+      ? -1
+      : this.stateRecipeIndexes[machineIndex]![this.deviceStates.indexes[machineIndex]!] ?? -1;
+  }
+
+  private canSelectRecipeInputs(
+    channel: FactorioDenseRecipeChannelProgram,
+    recipe: FactorioDenseRecipeProgram,
+  ): boolean {
+    const { environment } = this.recipePrograms;
+    const { providerIndex } = recipe.environmentBinding;
+    return (channel.startPolicy !== "environment-demand"
+        || (providerIndex >= 0 && environment.providerDemand[providerIndex] !== 0))
+      && environment.satisfied(recipe.environmentBinding)
+      && !this.isRecipeAlreadyRunningOnSiblingChannel(channel, recipe.recipeId);
   }
 
   private selectRecipeInputs(
@@ -3789,7 +3810,7 @@ export class FactorioDenseSimulationKernel {
     for (const channel of this.recipePrograms.providerChannelIndexes) this.dirtyEnvironmentChannels.add(channel);
   }
 
-  private updateDeviceBlockStates(): void {
+  private updateDeviceBlockStates(refreshBlockState = true): void {
     for (let deviceIndex = 0; deviceIndex < this.layout.dictionary.deviceIds.length; deviceIndex += 1) {
       const start = this.recipePrograms.deviceChannelOffsets[deviceIndex]!;
       const end = this.recipePrograms.deviceChannelOffsets[deviceIndex + 1]!;
@@ -3798,6 +3819,8 @@ export class FactorioDenseSimulationKernel {
       }
       let hasRunning = false;
       let hasWaiting = false;
+      let hasActiveProductionRecipe = false;
+      let hasBlockedOutput = false;
       let hasRequestedWork = false;
       for (let offset = start; offset < end; offset += 1) {
         const channelIndex = this.recipePrograms.deviceChannelIndexes[offset]!;
@@ -3805,14 +3828,64 @@ export class FactorioDenseSimulationKernel {
         hasRequestedWork ||= channel.startPolicy !== "environment-demand"
           || channel.candidates.some(recipe => recipe.environmentBinding.providerIndex >= 0
             && this.recipePrograms.environment.providerDemand[recipe.environmentBinding.providerIndex]! > 0);
-        hasRunning ||= this.channelStates[channelIndex] === CHANNEL_RUNNING;
-        hasWaiting ||= this.channelStates[channelIndex] === CHANNEL_WAITING_OUTPUT;
+        const state = this.channelStates[channelIndex];
+        hasRunning ||= state === CHANNEL_RUNNING;
+        hasWaiting ||= state === CHANNEL_WAITING_OUTPUT;
+        hasActiveProductionRecipe ||= !channel.consumptionChannel && state !== CHANNEL_IDLE;
+        if (state === CHANNEL_WAITING_OUTPUT && !hasBlockedOutput) {
+          // 等待搬运相位也会保留 waiting-output，只有当前产物无处放置才显示堵塞。
+          hasBlockedOutput = this.selectRecipeOutputs(
+            channel,
+            this.getRunningProgram(channel),
+            this.channelReservations[channelIndex] ?? [],
+            this.channelInputItems[channelIndex] ?? [],
+          ) === null;
+        }
       }
       const machine = this.stateMachineByDevice?.[deviceIndex] ?? -1;
       const currentState = machine < 0 ? -1 : this.deviceStates.indexes[machine]!;
       const waitingForTime = currentState >= 0 && Number.isFinite(this.deviceStates.deadlineSeconds[machine]!);
-      this.state.setDeviceBlocked(deviceIndex, hasWaiting || (!hasRunning && !waitingForTime && hasRequestedWork));
+      if (refreshBlockState) {
+        this.state.setDeviceBlocked(deviceIndex, hasWaiting || (!hasRunning && !waitingForTime && hasRequestedWork));
+      }
+
+      let statusWarning: RuntimeDeviceSnapshot["statusWarning"];
+      if (this.currentTickNumber > 0) {
+        statusWarning = hasBlockedOutput ? "blocked-output"
+          : !hasActiveProductionRecipe && this.isDeviceMissingConsumption(deviceIndex, start, end)
+          ? "missing-device-consumption"
+          : undefined;
+      }
+      if (this.deviceStatusWarnings[deviceIndex] !== statusWarning) {
+        this.deviceStatusWarnings[deviceIndex] = statusWarning;
+        this.state.dirtyDeviceIndexes.add(deviceIndex);
+      }
     }
+  }
+
+  private isDeviceMissingConsumption(deviceIndex: number, start: number, end: number): boolean {
+    if (this.requireDevice(deviceIndex).consumptionChannelCount === 0
+      || !this.hasDevicePower(deviceIndex)
+      || this.isDeviceConsumptionAuthorized(deviceIndex)) return false;
+
+    let hasReadyProductionRecipe = false;
+    for (let offset = start; offset < end; offset += 1) {
+      const channel = this.recipePrograms.channels[this.recipePrograms.deviceChannelIndexes[offset]!]!;
+      if (channel.startPolicy === "state") {
+        const recipe = channel.candidates[this.resolveStateStartRecipeIndex(channel.index)];
+        if (recipe !== undefined && this.canSelectRecipeInputs(channel, recipe)
+          && this.selectRecipeInputs(channel, recipe) !== null) {
+          hasReadyProductionRecipe = true;
+        }
+        continue;
+      }
+
+      const hasReadyRecipe = channel.candidates.some(recipe => this.canSelectRecipeInputs(channel, recipe)
+        && this.selectRecipeInputs(channel, recipe) !== null);
+      if (channel.consumptionChannel && hasReadyRecipe) return false;
+      hasReadyProductionRecipe ||= hasReadyRecipe;
+    }
+    return hasReadyProductionRecipe;
   }
 
   private requireDevice(deviceIndex: number): CompiledSimulationDevice {

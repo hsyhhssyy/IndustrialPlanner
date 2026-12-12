@@ -410,6 +410,9 @@ export function normalizePersistedAppSettings(
       : fallback.gamePlayDeviceAudio,
     gameShowDeviceNames,
     gameShowDeviceIcons,
+    gameShowDeviceStatusIcons: typeof persistedAppSettings.gameShowDeviceStatusIcons === "boolean"
+      ? persistedAppSettings.gameShowDeviceStatusIcons
+      : fallback.gameShowDeviceStatusIcons,
     gameUseInspectorPanel: typeof persistedAppSettings.gameUseInspectorPanel === "boolean"
       ? persistedAppSettings.gameUseInspectorPanel
       : fallback.gameUseInspectorPanel,

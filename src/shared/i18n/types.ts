@@ -856,6 +856,8 @@ export type UiKey =
   | "settingsField.game-show-device-iconsDescription"
   | "settingsField.game-show-device-names"
   | "settingsField.game-show-device-namesDescription"
+  | "settingsField.game-show-device-status-icons"
+  | "settingsField.game-show-device-status-iconsDescription"
   | "settingsField.game-show-region-annotations"
   | "settingsField.game-show-region-annotationsDescription"
   | "settingsField.game-show-grass-background"

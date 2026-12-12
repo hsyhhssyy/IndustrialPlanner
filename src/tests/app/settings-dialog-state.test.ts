@@ -127,6 +127,7 @@ describe("WorkbenchSettingsDialogController", () => {
       // Original code:
       // "game-show-region-annotations",
       "game-show-device-icons",
+      "game-show-device-status-icons",
     ]);
     expect(resolveGroupSettingIds("experimental")).toContain("game-show-region-annotations");
     expect(resolveGroupSettingIds("interaction-mode")).toEqual([
@@ -237,6 +238,7 @@ describe("WorkbenchSettingsDialogController", () => {
         "game-show-device-names": true,
         "game-show-region-annotations": false,
         "game-show-device-icons": true,
+        "game-show-device-status-icons": false,
         "game-show-hotkeys": true,
         "game-pipe-wall-reflection": false,
         "game-show-pipe-exact-fluid-position": false,
@@ -752,6 +754,7 @@ describe("WorkbenchSettingsDialogController", () => {
         "game-show-device-names": true,
         "game-show-region-annotations": false,
         "game-show-device-icons": false,
+        "game-show-device-status-icons": false,
         "game-show-hotkeys": true,
         "game-pipe-wall-reflection": false,
         "game-show-pipe-exact-fluid-position": false,

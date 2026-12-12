@@ -121,6 +121,8 @@ export interface SimulationDeviceRuntimeChannelRecipeStatus {
 //   readonly progressSeconds: number | null;
 //   readonly desiredSeconds: number | null;
 export interface SimulationDeviceRuntimeStatusReadModel {
+  /** 设备未因缺少消耗品启动，或至少一条配方无法结算产物时的画布提示。 */
+  readonly statusWarning?: "missing-device-consumption" | "blocked-output";
   readonly deviceState?: SimulationDeviceStateReadModel;
   readonly cultivation?: SimulationCropCultivationReadModel;
   /** 每个 channel 的运行时配方状态，key 为 channel id */

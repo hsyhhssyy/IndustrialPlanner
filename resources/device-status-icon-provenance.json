@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "source": "AKEData",
+  "indexUrl": "https://data.akedata.wiki/asset-sync-index.json",
+  "revision": "2026-12-02T14:11:12.251225+00:00",
+  "indexSha256": "80ef8101f590aef8c405ced99f356c5db4c5cc38f819d2e757a6c6388b291757",
+  "runtimeMappingSource": "https://github.com/rmxlinux/EndfieldData/blob/3ac2c39c0b9ceafd6d8d656b34b0ba62b988195b/LuaScripts/Const/FacConst.lua#L266-L288",
+  "encoding": {
+    "tool": "cwebp 1.6.0",
+    "options": [
+      "-lossless",
+      "-exact",
+      "-metadata",
+      "all"
+    ]
+  },
+  "images": {
+    "missing-device-consumption": {
+      "assetPath": "assets/beyond/dynamicassets/gameplay/ui/sprites/factory/buildingcommon/icon_ui_machinestate10.png",
+      "sourceUrl": "https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites/factory/buildingcommon/icon_ui_machinestate10.png",
+      "version": "1.6.4@11529267-11",
+      "sourceSize": 1087,
+      "sourceMd5": "8267d3bfcf354d2fd1ae7fa43f39b658",
+      "sourceSha256": "1fa0e424a8abc1f11085b8b460de91226c7385467c751da3b932f8b4543011c3",
+      "publishedFile": "textures/device-missing-consumption.webp",
+      "publishedSize": 656,
+      "publishedSha256": "fc0900028840780c43ce3c7b8e74927b36ca53bb6db3c7385dab38fb5ff4c97d",
+      "width": 48,
+      "height": 48,
+      "rgbaSha256": "d34e7a92e6194683d28c263d0c053368ec0b6a97a9306f1c6430af2290c9b644"
+    },
+    "blocked-output": {
+      "assetPath": "assets/beyond/dynamicassets/gameplay/ui/sprites/factory/buildingcommon/icon_ui_power_pole_machine_state_2.png",
+      "sourceUrl": "https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites/factory/buildingcommon/icon_ui_power_pole_machine_state_2.png",
+      "version": "1.6.4@11529267-11",
+      "sourceSize": 940,
+      "sourceMd5": "dcb1a08a8c8e67bc592c9fae9a038a13",
+      "sourceSha256": "40f41be5595973d5e7c9b830eebf99ba34921787742778bf6e9aeafc60737381",
+      "publishedFile": "textures/device-blocked-output.webp",
+      "publishedSize": 594,
+      "publishedSha256": "2deb05ecd95f8da0fded47753cfa49d3656c304df40e52615fe6a1cab76b9803",
+      "width": 48,
+      "height": 48,
+      "rgbaSha256": "83d316b96c66f2c055a4b2f18747795c1c323bbb937cfd83ce3946ee8bc59c20"
+    }
+  }
+}
