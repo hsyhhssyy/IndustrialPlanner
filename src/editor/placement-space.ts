@@ -2,6 +2,7 @@ import type { WorldDocument, WorldEntity } from "@/domain/document/world-documen
 import type { SceneSpace } from "@/domain/shared/scene-space";
 import { resolveBaseAreas } from "@/shared/geometry/base-areas";
 import { resolveEntityPlacementAreas } from "@/shared/entity-placement-whitelist";
+import { isEntityAvailableForBase } from "@/shared/simulation-engine";
 import type { EditorServices } from "./editor-services";
 
 const EMPTY_SPACE: SceneSpace = Object.freeze({ areas: Object.freeze([]) });
@@ -15,6 +16,9 @@ export function resolveEditorSceneSpace(services: EditorServices, document: Worl
 /** 资格由会话决定，所有消费者再共用同一空间几何算法。 */
 export function resolveEditorPlacementGeometry(services: EditorServices, document: WorldDocument, entity: WorldEntity) {
   const space = resolveEditorSceneSpace(services, document);
+  if (!isEntityAvailableForBase(entity.definitionId, document.baseId)) {
+    return { space, allowedAreaIds: [] };
+  }
   if (services.placement !== undefined) {
     return { space, allowedAreaIds: services.placement.resolvePlacementAreaIds(entity, space) };
   }

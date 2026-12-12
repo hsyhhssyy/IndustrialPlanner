@@ -880,6 +880,7 @@ export const ProductionPlanningPanel = observer(function ProductionPlanningPanel
       return;
     }
     void appHost.blueprintPlannerDialog.open(plan).then(() => {
+      if (appHost.workspace.editor?.document.getSnapshot()?.baseId !== document.baseId) return;
       if (appHost.blueprintPlannerDialog.dialogState.visible) {
         appHost.internalActions.closeDialog("toolbox");
       } else {
@@ -887,6 +888,7 @@ export const ProductionPlanningPanel = observer(function ProductionPlanningPanel
         setEdaNoticeVisible(true);
       }
     }, (error: unknown) => {
+      if (appHost.workspace.editor?.document.getSnapshot()?.baseId !== document.baseId) return;
       logger.error("自动规划产线失败：规划器拒绝任务", { error, ...context });
       setEdaNoticeVisible(true);
     });

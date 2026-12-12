@@ -7,7 +7,7 @@ describe("Factorio 区域会话", () => {
   it("后台基地入仓的蓝铁块可被另一基地取用", { timeout: 15_000 }, async () => {
     const registry = createRegistryContract();
     const [currentBaseId, producerBaseId] = registry.baseDefinitions
-      .filter(definition => definition.tag === "武陵")
+      .filter(definition => definition.tag === "武陵" && !definition.isDraft)
       .map(definition => definition.id);
 
     // AI-REMOVED 2026-09-14:

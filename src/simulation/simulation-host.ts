@@ -2,7 +2,7 @@ import { observable, runInAction } from "mobx";
 import type { SimulationContract, SimulationEngineKind } from "@/domain/simulation";
 import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import { assertDataMigrationIdle } from "@/shared/data-migration";
-import { resolveSimulationEngineForBase } from "@/shared/simulation-engine";
+import { isDraftBase, resolveSimulationEngineForBase } from "@/shared/simulation-engine";
 import { BlueprintExecutionClient } from "./blueprint";
 import { BLUEPRINT_RUNNERS } from "./blueprint-runners";
 import {
@@ -16,6 +16,7 @@ import {
   type SimulationTickPullStatus,
 } from "./contracts";
 import { createFactorioDenseSimulationHost } from "./factorio-dense/host";
+import { createRegionalSimulationHost } from "./regional-workbench";
 
 export type { SimulationEngineKind } from "@/domain/simulation/types/simulation-types";
 export type {
@@ -29,11 +30,17 @@ export type {
 
 const SIMULATION_ENGINE_REGISTRY = {
   "factorio-dense": createFactorioDenseSimulationHost,
+  regional: createRegionalSimulationHost,
 } satisfies Record<SimulationEngineKind, SimulationHostFactory>;
 
 /** 所有公开可选的仿真引擎；测试矩阵与运行时入口共用这一份注册表。 */
+// AI-CORRECTION 2026-12-12: 现有测试矩阵复用流水线独立执行器，区域实验通过工作台普通 Worker 验证。
 export const SUPPORTED_SIMULATION_ENGINE_KINDS = Object.freeze(
   Object.keys(SIMULATION_ENGINE_REGISTRY) as SimulationEngineKind[],
+);
+
+export const SUPPORTED_BLUEPRINT_ENGINE_KINDS = Object.freeze(
+  Object.keys(BLUEPRINT_RUNNERS) as SimulationEngineKind[],
 );
 
 export function createSimulationHost(
@@ -90,15 +97,18 @@ export function createSimulationHost(
     get simulationMode() { return currentState().simulationMode; },
     get simulationSpeed() { return currentState().simulationSpeed; },
     get timeline() { return currentState().timeline; },
+    get regional() { return currentState().regional; },
   };
   const unavailableStart: SimulationStartResult = { status: "failed", topologyId: null, diagnostics: [] };
   const unsubscribe = (() => {
     try {
       return workspace.editor?.document.subscribe(({ baseId }) => {
         if (disposed) return;
-        const regionTag = registry.baseDefinitions.find((base) => base.id === baseId)?.tag;
+        const base = registry.baseDefinitions.find((candidate) => candidate.id === baseId);
+        const regionTag = base?.tag;
         // 无注册条目的基地也必须结束上一地区的会话。
-        const identity = regionTag === undefined ? `base:${baseId}` : `region:${regionTag}`;
+        // 草稿箱拥有独立会话。同地区的正式基地共享地区会话。
+        const identity = base === undefined || isDraftBase(base) ? `base:${baseId}` : `region:${regionTag}`;
         if (identity === regionIdentity) return;
         runInAction(() => {
           const previous = active.get();
@@ -121,6 +131,7 @@ export function createSimulationHost(
   const host: MapSimulationHost = {
     workspace,
     get engineKind() { return active.get()?.engineKind ?? null; },
+    get speedOptions() { return active.get()?.speedOptions; },
     state,
     actions: {
       runBlueprint,
@@ -132,7 +143,14 @@ export function createSimulationHost(
       pause: () => active.get()?.actions.pause(),
       resume: () => active.get()?.actions.resume(),
       stop: () => active.get()?.actions.stop(),
-      setSimulationSpeed: (speed) => active.get()?.actions.setSimulationSpeed(speed),
+      setSimulationSpeed: (speed) => {
+        const session = active.get();
+        if (session === null) return;
+        if (session.speedOptions !== undefined && !session.speedOptions.includes(speed)) {
+          throw new Error(`Unsupported simulation speed: ${speed}.`);
+        }
+        session.actions.setSimulationSpeed(speed);
+      },
       advancePlaybackByDeltaMs: (delta) => perform((session) => session.actions.advancePlaybackByDeltaMs(delta), undefined),
       setWarehouseItemStock: (item, target) => perform((session) => session.actions.setWarehouseItemStock(item, target), undefined),
       patchRuntimeSlot: (patch) => perform((session) => session.actions.patchRuntimeSlot(patch), undefined),

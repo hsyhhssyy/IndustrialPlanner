@@ -7,6 +7,7 @@ import { EntityCollectionType } from "@/domain/editor/types/editor-types";
 import { type EditorHost } from "@/editor/editor-host";
 import { createEditorTestHost } from "@/tests/helpers/app-test-workspace";
 import { createRegistryContract } from "@/registry";
+import { REGIONAL_BUILDING_ID, REGIONAL_DRAFT_ID, WULING_DRAFT_ID } from "@/shared/simulation-engine";
 import { createFakeIndexedDbFactory } from "../shared/fake-indexed-db";
 import { loadBlueprintFromFile } from "../simulation/blueprint-test-helpers";
 
@@ -63,6 +64,39 @@ async function loadPreviewBase(host: EditorHost, baseId: string) {
   await host.internalDocuments.ready();
   expect(await host.actions.loadLatestBaseDocument(baseId)).toBe(true);
 }
+
+describe("白垩洲草稿箱", () => {
+  it("使用共享注册表放置建筑，保存重开后保留实例与撤销重做", async () => {
+    const host = createHost();
+    await loadPreviewBase(host, REGIONAL_DRAFT_ID);
+    const initial = host.document.getSnapshot();
+    expect(initial.entityOrder).toEqual([]);
+    expect(coreIds(host)).toEqual([]);
+
+    host.actions.createSinglePlacementDraft({
+      definitionId: REGIONAL_BUILDING_ID,
+      centerGridPoint: { x: 0, y: 0 },
+    });
+    expect(host.actions.applyPlacementDraft()).toBe(true);
+    const placed = host.document.getSnapshot();
+    expect(placed.entityOrder).toHaveLength(1);
+    const [entityId] = placed.entityOrder;
+    const building = placed.entities[entityId!];
+    expect(building?.definitionId).toBe(REGIONAL_BUILDING_ID);
+    await host.internalDocuments.flush();
+
+    await loadPreviewBase(host, WULING_DRAFT_ID);
+    expect(coreIds(host)).toEqual(["protocol-core:draft_box"]);
+    expect(host.document.getSnapshot().entities[entityId!]).toBeUndefined();
+    await loadPreviewBase(host, REGIONAL_DRAFT_ID);
+    expect(host.document.getSnapshot().documentKey).toBe(initial.documentKey);
+    expect(host.document.getSnapshot().entities[entityId!]).toEqual(building);
+    expect(host.actions.undoDocumentHistory()).toBe(true);
+    expect(host.document.getSnapshot().entityOrder).toEqual([]);
+    expect(host.actions.redoDocumentHistory()).toBe(true);
+    expect(host.document.getSnapshot().entities[entityId!]).toEqual(building);
+  });
+});
 
 describe("草稿箱协议核心", () => {
   it("首次创建初始化一个核心，删除后切换和启动重载都不补回，删除支持撤销与重做", async () => {

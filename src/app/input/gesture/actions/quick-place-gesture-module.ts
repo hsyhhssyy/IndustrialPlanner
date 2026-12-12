@@ -229,17 +229,18 @@ function selectQuickPlaceFavorite(
   shortcutIndex: number,
   event: KeyboardGestureEvent,
 ) {
-  const entries = buildCurrentQuickPlaceEntries(context);
   const favorites = normalizeQuickPlaceFavorites(
     context.canvas.workbench.internalState.workbench.quickPlaceFavoriteEntityIds,
-    new Set(entries.map((entry) => entry.id)),
+    new Set(context.canvas.registry.entityDefinitions.map((definition) => definition.id)),
   );
   const deviceId = favorites[shortcutIndex];
   if (deviceId === null || deviceId === undefined) {
     return { status: "ignored" as const };
   }
 
-  selectQuickPlaceDevice(context.canvas, deviceId, event);
+  if (buildCurrentQuickPlaceEntries(context).some((entry) => entry.id === deviceId)) {
+    selectQuickPlaceDevice(context.canvas, deviceId, event);
+  }
   return { status: "handled" as const, consume: true };
 }
 

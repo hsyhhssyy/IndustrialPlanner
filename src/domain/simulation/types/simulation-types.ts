@@ -1,7 +1,7 @@
 import type { SimulationMode } from "../../shared/simulation-mode";
 import type { GridRotation } from "../../shared/grid";
 
-export type SimulationEngineKind = "factorio-dense";
+export type SimulationEngineKind = "factorio-dense" | "regional";
 export type SimulationRunState = "stop" | "starting" | "start" | "pause";
 
 /** 设备在当前仿真快照中的互斥运行状态；不包含项目无法判定的游戏 INACTIVE 状态。 */
@@ -50,6 +50,8 @@ export interface SimulationPerformanceDiagnosticsReadModel {
 }
 
 export interface SimulationState {
+  /** 区域经营引擎最近一次发布的运行结果。 */
+  readonly regional?: { readonly buildingCount: number; readonly tickNumber: number };
   readonly runningState: SimulationRunState;
   /** 当前编辑与下一次编译使用的仿真模式；仿真停止时同样可观察。 */
   /** AI-CORRECTION 2026-09-20: 该字段只表示当前或最近一次启动时固化的会话模式；停止态的下一次会话选择必须读取 AppSettings。 */

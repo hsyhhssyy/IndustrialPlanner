@@ -1,3 +1,4 @@
+import { isEntityAvailableForBase } from "@/shared/simulation-engine";
 import { selectDocumentBaseId } from "@/shared/snapshot/world-document-selection";
 import {
   useEffect,
@@ -228,7 +229,10 @@ export const QuickPlacePopup = observer(function QuickPlacePopup({ appHost }: { 
   const popupStyle = resolvePopupStyle(anchor.x, anchor.y);
   const favoriteSlots = Array.from({ length: QUICK_PLACE_FAVORITE_LIMIT }, (_, index) => {
     const id = favorites[index];
-    return id !== null && id !== undefined && availableEntityIds.has(id) ? id : null;
+    if (id == null) return null;
+    // 其他工业模式的收藏保留专用槽位，同模式下受地块限制的收藏沿用空槽显示。
+    if (currentBaseId !== null && !isEntityAvailableForBase(id, currentBaseId)) return id;
+    return availableEntityIds.has(id) ? id : null;
   });
 
   // AI-REMOVED 2026-08-30:
@@ -447,6 +451,14 @@ export const QuickPlacePopup = observer(function QuickPlacePopup({ appHost }: { 
   }
 
   function commitDragPayloadAtSlot(payload: QuickPlaceDragPayload, slotIndex: number): void {
+    const currentDeviceId = favoriteSlots[slotIndex];
+    if (
+      !availableEntityIds.has(payload.deviceId)
+      || (currentDeviceId != null && !availableEntityIds.has(currentDeviceId))
+      || (payload.source === "favorite" && favorites[payload.index] !== payload.deviceId)
+    ) {
+      return;
+    }
     const nextFavorites = payload.source === "favorite"
       ? moveQuickPlaceFavoriteToSlot(favorites, payload.index, slotIndex)
       : placeQuickPlaceFavoriteAtSlot(favorites, payload.deviceId, slotIndex);
@@ -461,15 +473,14 @@ export const QuickPlacePopup = observer(function QuickPlacePopup({ appHost }: { 
     updateDropTargetIndex(null);
   }
 
-  function commitPendingDropAtDragEnd(): boolean {
+  function commitPendingDropAtDragEnd(): void {
     const payload = activeDragPayloadRef.current;
     const targetIndex = dropTargetIndexRef.current;
     if (favoriteDropHandledRef.current || payload === null || targetIndex === null) {
-      return false;
+      return;
     }
 
     commitDragPayloadAtSlot(payload, targetIndex);
-    return true;
   }
 
   function handleMenuDragEnd(event: DragEvent<HTMLElement>): void {
@@ -481,10 +492,10 @@ export const QuickPlacePopup = observer(function QuickPlacePopup({ appHost }: { 
   function handleFavoriteDragEnd(event: DragEvent<HTMLElement>, slotIndex: number): void {
     event.stopPropagation();
 
-    const droppedOnFavoriteSlot = favoriteDropHandledRef.current;
-    const committedPendingDrop = commitPendingDropAtDragEnd();
+    const droppedOnFavoriteSlot = favoriteDropHandledRef.current || dropTargetIndexRef.current !== null;
+    commitPendingDropAtDragEnd();
     finishDrag();
-    if (droppedOnFavoriteSlot || committedPendingDrop || isPointInsideElement(event, favoritesRef.current)) {
+    if (droppedOnFavoriteSlot || isPointInsideElement(event, favoritesRef.current)) {
       return;
     }
 
@@ -508,10 +519,11 @@ export const QuickPlacePopup = observer(function QuickPlacePopup({ appHost }: { 
       >
         {favoriteSlots.map((deviceId, index) => {
           const entry = deviceId === null ? null : entryById.get(deviceId) ?? null;
+          const unavailable = deviceId !== null && entry === null;
           const variant = entry === null ? undefined : variantById.get(entry.id);
           const shortcut = QUICK_PLACE_SLOT_SHORTCUTS[index];
           const label = entry === null
-            ? `${t("workbench.quickPlace.emptyFavorite")} ${shortcut}`
+            ? `${t(unavailable ? "workbench.quickPlace.unavailableFavorite" : "workbench.quickPlace.emptyFavorite")} ${shortcut}`
             : `${shortcut} ${entry.name}${variant === undefined ? "" : ` · ${t(variant.longNameKey)}`}`;
 
           return (
@@ -520,10 +532,11 @@ export const QuickPlacePopup = observer(function QuickPlacePopup({ appHost }: { 
               className={cm(
                 styles,
                 "quick-place-favorite-slot",
-                entry === null && "is-empty",
+                deviceId === null && "is-empty",
                 draggingFavoriteIndex === index && "is-dragging",
-                dropTargetIndex === index && "is-drop-target",
+                !unavailable && dropTargetIndex === index && "is-drop-target",
               )}
+              disabled={unavailable}
               draggable={entry !== null}
               key={shortcut}
               onClick={(event) => {
@@ -538,9 +551,13 @@ export const QuickPlacePopup = observer(function QuickPlacePopup({ appHost }: { 
                 }
               }}
               onDragOver={(event) => {
+                updateDropTargetIndex(index);
+                if (unavailable) {
+                  event.dataTransfer.dropEffect = "none";
+                  return;
+                }
                 event.preventDefault();
                 event.dataTransfer.dropEffect = draggingFavoriteIndex === null ? "copy" : "move";
-                updateDropTargetIndex(index);
               }}
               onDragEnter={() => updateDropTargetIndex(index)}
               onDragLeave={(event) => {

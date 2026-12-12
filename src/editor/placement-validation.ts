@@ -27,6 +27,7 @@ import type { GridEdge, GridRect } from "@/domain/shared/grid";
 import { getRotatedGridFootprint } from "@/shared/geometry/grid";
 import { resolveBaseAreas } from "@/shared/geometry/base-areas";
 import { allowsFreeProtocolCorePlacement, resolveProtocolCoreDefinitionIdForBase } from "@/shared/protocol-core";
+import { isEntityAvailableForBase } from "@/shared/simulation-engine";
 import { intersectsSceneBounds, isRectInSceneBounds, resolveSceneBoundarySegments } from "@/shared/geometry/scene-space";
 // AI-REMOVED 2026-10-12:
 // Reason: 地图和区域标签规则退役。
@@ -162,7 +163,7 @@ export function isPlacementDraftCommittable(options: {
   outsideBase: boolean;
 }): boolean {
   const { document, workspace, draft, outsideBase } = options;
-  return !outsideBase
+  return !outsideBase && isEntityAvailableForBase(draft.definitionId, document.baseId)
     && !(resolveProtocolCoreDefinitionIdForBase(document.baseId) === null
       && !allowsFreeProtocolCorePlacement(document.baseId, workspace.registry.baseDefinitions)
       && workspace.registry.queries.isProtocolCore(draft.definitionId));

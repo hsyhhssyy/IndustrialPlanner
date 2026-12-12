@@ -50,11 +50,16 @@
     opacity 120ms ease;
 }
 
-.quick-place-favorite-slot:hover,
+.quick-place-favorite-slot:enabled:hover,
 .quick-place-favorite-slot:focus-visible {
   border-color: var(--accent-strong);
   background: var(--surface-1);
   outline: none;
+}
+
+.quick-place-favorite-slot:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
 }
 
 .quick-place-favorite-slot.is-empty {

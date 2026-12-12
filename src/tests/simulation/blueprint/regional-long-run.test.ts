@@ -7,7 +7,7 @@ describe("Factorio 区域会话", () => {
   it("连续运行十分钟保持库存非负", { timeout: 120_000 }, async () => {
     const registry = createRegistryContract();
     const [currentBaseId, producerBaseId] = registry.baseDefinitions
-      .filter(definition => definition.tag === "武陵")
+      .filter(definition => definition.tag === "武陵" && !definition.isDraft)
       .map(definition => definition.id);
 
     // AI-REMOVED 2026-09-14:

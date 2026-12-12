@@ -8,6 +8,7 @@ import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 
 import type { AppHost } from "@/app/host/app-host";
+import { useRegionalWorkbench } from "../hooks";
 import type {
   ToolboxWikiNavigationEntry as NavEntry,
 } from "@/app/toolbox-types";
@@ -46,6 +47,10 @@ function isSameNavigationEntry(left: NavEntry | null, right: NavEntry | null): b
   }
 
   return left.type === right.type && left.id === right.id;
+}
+
+function isNavigationEntryAvailable(index: EncyclopediaIndex, entry: NavEntry): boolean {
+  return entry.type === "item" ? index.itemById.has(entry.id) : index.entityById.has(entry.id);
 }
 
 // AI-REMOVED 2026-09-17:
@@ -522,7 +527,8 @@ function DetailView({
         t={t}
       />
 
-      {asInputRecipes.length === 0
+      {!index.regional
+        && asInputRecipes.length === 0
         && asOutputRecipes.length === 0
         && liquidFillingRecipes.length === 0
         && liquidDismantleRecipes.length === 0
@@ -545,6 +551,7 @@ export const EncyclopediaPanel = observer(function EncyclopediaPanel({
   isTouch: boolean;
 }) {
   const registry = appHost.workspace.registry;
+  const regional = useRegionalWorkbench(appHost);
   const t = appHost.actions.translate;
   const showAllActivityContent = appHost.internalState.settings.toolboxShowAllActivityContent;
   const selectedActivityIds = appHost.internalState.settings.selectedActivityIds;
@@ -561,13 +568,15 @@ export const EncyclopediaPanel = observer(function EncyclopediaPanel({
         ? registry.recipeDefinitions
         : registry.recipeDefinitions.filter((recipe) => isRecipeAvailableByActivity(recipe, effectiveActivityIds));
 
-      return buildEncyclopediaIndex(registry, items, recipes);
+      return buildEncyclopediaIndex(registry, items, recipes, regional);
     },
-    [effectiveActivityIds, registry, showAllActivityContent],
+    [effectiveActivityIds, regional, registry, showAllActivityContent],
   );
 
   const wikiState = appHost.internalState.workbench.toolbox.wiki;
-  const navStack = wikiState.navigationStack;
+  const [regionalQuery, setRegionalQuery] = useState("");
+  const savedNavigation = wikiState.navigationStack;
+  const navStack = savedNavigation.filter((entry) => isNavigationEntryAvailable(index, entry));
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(
     () => new Set(["asInput", "asOutput", "liquidFilling", "liquidDismantle", "asMachine"]),
   );
@@ -578,18 +587,20 @@ export const EncyclopediaPanel = observer(function EncyclopediaPanel({
       return null;
     }
 
-    return { type: openedPage.kind, id: openedPageId };
-  }, [openedPage.kind, openedPageId]);
+    const entry = { type: openedPage.kind, id: openedPageId };
+    return isNavigationEntryAvailable(index, entry) ? entry : null;
+  }, [openedPage.kind, openedPageId, index]);
 
   const persistNavigation = useCallback((nextNavigationStack: NavEntry[]) => {
     runInAction(() => {
-      wikiState.navigationStack = nextNavigationStack;
-      const activeEntry = nextNavigationStack[nextNavigationStack.length - 1] ?? null;
+      const availableEntries = nextNavigationStack.filter((entry) => isNavigationEntryAvailable(index, entry));
+      wikiState.navigationStack = availableEntries;
+      const activeEntry = availableEntries[availableEntries.length - 1] ?? null;
       wikiState.openedPage = activeEntry === null
         ? { kind: "browser" }
         : { kind: activeEntry.type, id: activeEntry.id };
     });
-  }, [wikiState]);
+  }, [index, wikiState]);
 
   const navigateTo = useCallback((entry: NavEntry | null) => {
     if (entry === null) {
@@ -597,12 +608,12 @@ export const EncyclopediaPanel = observer(function EncyclopediaPanel({
       return;
     }
 
-    if (isSameNavigationEntry(currentEntry, entry)) {
+    if (!isNavigationEntryAvailable(index, entry) || isSameNavigationEntry(currentEntry, entry)) {
       return;
     }
 
     persistNavigation([...wikiState.navigationStack, entry]);
-  }, [currentEntry, persistNavigation, wikiState]);
+  }, [currentEntry, index, persistNavigation, wikiState]);
 
   const navigateToIndex = useCallback((stackIndex: number) => {
     if (stackIndex < 0) {
@@ -626,17 +637,15 @@ export const EncyclopediaPanel = observer(function EncyclopediaPanel({
   }, [navigateTo]);
 
   useEffect(() => {
-    if (currentEntry === null) {
+    if (currentEntry === null && openedPageId !== null) {
+      persistNavigation([]);
       return;
     }
-
-    if (
-      (currentEntry.type === "item" && !index.itemById.has(currentEntry.id))
-      || (currentEntry.type === "entity" && !index.entityById.has(currentEntry.id))
-    ) {
-      persistNavigation([]);
+    if (navStack.length !== savedNavigation.length) {
+      const alreadyOpen = isSameNavigationEntry(navStack.at(-1) ?? null, currentEntry);
+      persistNavigation(currentEntry && !alreadyOpen ? [...navStack, currentEntry] : navStack);
     }
-  }, [currentEntry, index, persistNavigation]);
+  }, [currentEntry, navStack, openedPageId, persistNavigation, savedNavigation.length]);
 
   const toggleGroup = useCallback((group: string) => {
     setExpandedGroups((prev) => {
@@ -670,7 +679,7 @@ export const EncyclopediaPanel = observer(function EncyclopediaPanel({
           expandedGroups={expandedGroups}
           onToggleGroup={toggleGroup}
           isTouch={isTouch}
-          showActivityIcons={showAllActivityContent}
+          showActivityIcons={showAllActivityContent && !regional}
           locale={appHost.state.settings.locale}
           t={t}
         />
@@ -699,12 +708,16 @@ export const EncyclopediaPanel = observer(function EncyclopediaPanel({
         });
       }}
       onQueryChange={(nextQuery) => {
+        if (regional) {
+          setRegionalQuery(nextQuery);
+          return;
+        }
         runInAction(() => {
           wikiState.searchQuery = nextQuery;
         });
       }}
       onSelectedCustomFilterChange={() => {}}
-      query={wikiState.searchQuery}
+      query={regional ? regionalQuery : wikiState.searchQuery}
       t={t}
     />
   );

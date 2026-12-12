@@ -54,6 +54,8 @@ export interface BaseDefinition {
   //   readonly subAreas?: readonly BaseSubAreaDefinition[];
   readonly areas: readonly SceneAreaDefinition[];
   tag: string;
+  /** 草稿沿用所属地区的工业模式，独立保存和运行，不参加正式联算。 */
+  readonly isDraft?: boolean;
   /** 语义标签，如 "maxPipeLogistics=128"。新增于 2026-07-25。 */
   tags: string[];
   readonly builtinEntities?: readonly BaseBuiltinEntityDefinition[];

@@ -7,6 +7,7 @@ import { resolveBaseAreas } from "./geometry/base-areas";
 import { isRectInSceneBounds } from "./geometry/scene-space";
 import { getRotatedGridFootprint } from "./geometry/grid";
 import { resolveRotatedPortGeometry } from "./geometry/port";
+import { isDraftBase, isRegionalMember } from "./simulation-engine";
 
 type FacilityDocument = Pick<WorldDocument, "baseId" | "entities">;
 
@@ -59,19 +60,19 @@ function resolveRegionFacilities(
   base: BaseDefinition,
 ): Readonly<Record<string, readonly number[]>> {
   return registry.baseDefinitions.find((definition) =>
-    definition.tag === base.tag && definition.facilityLimits?.regionFacilities !== undefined
+    isRegionalMember(definition, base) && definition.facilityLimits?.regionFacilities !== undefined
   )?.facilityLimits?.regionFacilities ?? {};
 }
 
 export function resolveBaseFacilityScopeBaseIds(registry: RegistryContract, baseId: string): readonly string[] {
   const base = registry.baseDefinitions.find((definition) => definition.id === baseId);
-  if (base === undefined) return [];
+  if (base === undefined || isDraftBase(base)) return [];
 
   const mapIds = new Set(base.areas.map((area) => resolveAreaMapId(base, area)));
   const hasRegionLimits = Object.keys(resolveRegionFacilities(registry, base)).length > 0;
   return registry.baseDefinitions.filter((definition) =>
-    definition.id !== baseId && (
-      (hasRegionLimits && definition.tag === base.tag)
+    definition.id !== baseId && !isDraftBase(definition) && (
+      (hasRegionLimits && isRegionalMember(definition, base))
       || definition.areas.some((area) => mapIds.has(resolveAreaMapId(definition, area)))
     )
   ).map((definition) => definition.id);
@@ -89,7 +90,9 @@ export function collectBaseFacilityUsage({
   if (currentBase === undefined) return { maps: [], areas: [], regionFacilities: [] };
 
   const mapDefinitions = new Map(registry.baseDefinitions.flatMap((base) =>
-    (base.facilityLimits?.maps ?? []).map((map) => [map.id, map] as const)
+    (isDraftBase(currentBase) ? base.id === currentBase.id : !isDraftBase(base))
+      ? (base.facilityLimits?.maps ?? []).map((map) => [map.id, map] as const)
+      : [],
   ));
   const mapTotals = new Map(currentBase.areas.map((area) => [
     resolveAreaMapId(currentBase, area),

@@ -11,6 +11,7 @@ import type { RegistryContract } from "@/domain/registry/registry-contract";
 // import { collectPlannerItemBoundaries, normalizePlannerProductionInput, PlannerItemRules, projectPlannerItemPolicies } from "@/shared/planner-item-policy";
 import { collectPlannerItemBoundaries, normalizePlannerProductionInput, projectPlannerItemPolicies } from "@/shared/planner-item-policy";
 import { PlannerSupplyRules } from "@/shared/planner-supply";
+import { isRegionalBaseId } from "@/shared/simulation-engine";
 import type { BlueprintPlannerBlueprintBoundary, BlueprintPlannerContract, BlueprintPlannerItemPolicy, BlueprintPlannerOptions, BlueprintPlannerProductionPlan, BlueprintPlannerRequest, BlueprintPlannerSupplyPolicy, BlueprintPlannerTaskRequest } from "@/domain/blueprint-planner";
 // AI-REMOVED 2026-10-14:
 // Reason: 自动规划产线（EDA）转为正式功能，不再保留实验性启用开关。
@@ -91,6 +92,7 @@ export class BlueprintPlannerDialogController {
     private readonly getPlanner: () => BlueprintPlannerContract | null,
     private readonly registry: RegistryContract,
     private readonly sceneFactories: SceneSessionFactories,
+    private readonly canOpenUi: () => boolean = () => true,
     // AI-REMOVED 2026-10-14:
     // Reason: 自动规划产线（EDA）转为正式功能，不再保留实验性启用开关。
     // Trigger: 用户要求 EDA 默认可用且不再需要开启。
@@ -163,8 +165,9 @@ export class BlueprintPlannerDialogController {
 //       // AI-CORRECTION 2026-10-03：复选框关闭保存为 1；旧多 Worker 数字仍迁移为自动。
 //       if (saved.concurrency === 1) this.options = { ...this.options, concurrency: 1 };
 //     }
-    makeAutoObservable<BlueprintPlannerDialogController, "getPlanner" | "registry" | "sceneFactories" | "pendingProductionWrites">(this, {
+    makeAutoObservable<BlueprintPlannerDialogController, "getPlanner" | "registry" | "sceneFactories" | "pendingProductionWrites" | "canOpenUi">(this, {
       sceneFactories: false,
+      canOpenUi: false,
       // AI-REMOVED 2026-10-14:
       // Reason: 自动规划产线（EDA）转为正式功能，不再保留实验性启用开关。
       // Trigger: 用户要求 EDA 默认可用且不再需要开启。
@@ -262,11 +265,11 @@ export class BlueprintPlannerDialogController {
 
 
   async open(plan?: BlueprintPlannerProductionPlan): Promise<void> {
-    if (this.switchingTask) return;
+    if (this.switchingTask || !this.canOpenUi() || (plan && isRegionalBaseId(plan.sourceBaseId))) return;
     const activeTaskId = this.activeTaskId;
     if (plan !== undefined && activeTaskId !== null) {
       await this.selectTask(activeTaskId, this.getPlanner()?.queries.getLastRequest(activeTaskId) ?? undefined);
-      this.dialogState.visible = true;
+      if (this.canOpenUi()) runInAction(() => { this.dialogState.visible = true; });
       return;
     }
     if (plan !== undefined) {
@@ -327,7 +330,7 @@ export class BlueprintPlannerDialogController {
 //
   openBlueprint(blueprint: BlueprintDocument, activeActivityIds: readonly string[] = [],
     boundaries: readonly BlueprintPlannerBlueprintBoundary[] = []): void {
-    if (this.switchingTask || !this.blueprintPlanningEnabled) return;
+    if (this.switchingTask || !this.blueprintPlanningEnabled || !this.canOpenUi() || isRegionalBaseId(blueprint.baseId ?? "")) return;
     if (this.taskLocked) { this.open(); return; }
     this.wizard.createDraft();
     this.draftTitle = "";
@@ -381,7 +384,7 @@ export class BlueprintPlannerDialogController {
   }
 
   async selectTask(taskId: string | null, request?: BlueprintPlannerTaskRequest): Promise<void> {
-    if (this.switchingTask) return;
+    if (this.switchingTask || !this.canOpenUi()) return;
     if (!this.isTaskVisible(request ?? (taskId === null ? null : this.getPlanner()?.queries.getLastRequest(taskId)))) return;
     if (this.taskLocked && taskId !== this.activeTaskId) return;
     // 先捕获当前快照再禁用编辑；保存失败保留旧会话与历史供修正。
@@ -389,6 +392,7 @@ export class BlueprintPlannerDialogController {
     this.switchingTask = true;
     try {
     await save;
+    if (!this.canOpenUi()) return;
     const selectedRequest = taskId === null ? request : this.getPlanner()?.queries.getLastRequest(taskId) ?? request;
     runInAction(() => {
     this.wizard.selectTask(taskId, selectedRequest?.options, !!selectedRequest && (isBlueprintRecognitionRequest(selectedRequest) || !!selectedRequest.blueprintSource));

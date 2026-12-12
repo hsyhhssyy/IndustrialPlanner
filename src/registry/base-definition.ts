@@ -12,6 +12,7 @@ import { WULING_FENCE_BUILTIN_ENTITIES, YUANYUAN_FENCE_BUILTIN_ENTITIES } from "
 // Original code:
 // import { ALL_REGION_ENTITIES_BASE_TAG, DRAFT_BOX_BASE_TAG } from "@/shared/base-tags";
 import { DRAFT_BOX_BASE_TAG } from "@/shared/base-tags";
+import { REGIONAL_BASE_ID, REGIONAL_DRAFT_ID, REGIONAL_REGION, VALLEY_DRAFT_ID, WULING_DRAFT_ID } from "@/shared/simulation-engine";
 
 const VALLEY4_BUILTIN_BUS_SOURCE_ID = "valley4_bus_source";
 const WAREHOUSE_BUS_SEED_CONFIG_KEY = "warehouseBusSeed";
@@ -76,6 +77,22 @@ const YUANYUAN_FACILITY_MAP = { id: "map02_lv010", name: "祀的画" };
 const WULING_REGION_FACILITIES = { xiranite_oven_1: [1, 2, 4, 8, 12, 16] };
 const WULING_OUTPOST_FACILITIES = { log_hongs_bus: 12, log_hongs_bus_source: 2 };
 const VALLEY4_BUILTIN_BUS_DEFINITION_IDS = ["log_hongs_bus", "log_hongs_bus_source"];
+
+/** 独立草稿与实验地区先使用方形画布，正式地形由后续地区数据提供。 */
+function createOpenBase(id: string, tag: string, isDraft: boolean): BaseDefinition {
+  const size = tag === REGIONAL_REGION ? 64 : 320;
+  const margin = tag === REGIONAL_REGION ? 5 : 20;
+  const origin = tag === REGIONAL_REGION ? -size / 2 : 0;
+  return {
+    id, tag, isDraft, name: isDraft ? "草稿箱" : tag,
+    tags: isDraft ? [DRAFT_BOX_BASE_TAG] : [],
+    areas: [{
+      id,
+      bounds: { minX: origin, minY: origin, maxX: origin + size, maxY: origin + size },
+      outerRing: { top: margin, right: margin, bottom: margin, left: margin },
+    }],
+  };
+}
 
 export const BASE_DEFINITIONS: BaseDefinition[] = [
   {
@@ -606,7 +623,8 @@ export const BASE_DEFINITIONS: BaseDefinition[] = [
     builtinEntities: createValley4SmallBaseBuiltinEntities(),
   },
   {
-    id: "draft_box",
+    id: WULING_DRAFT_ID,
+    isDraft: true,
     name: "草稿箱",
     // AI-REMOVED 2026-11-12:
     // Reason: 主区域和分区统一使用世界坐标 SceneAreaDefinition。
@@ -647,7 +665,7 @@ export const BASE_DEFINITIONS: BaseDefinition[] = [
     //   placeableArea: { width: 0, height: 0 },
     //   outerRing: { top: 20, right: 20, bottom: 20, left: 20 },
     // }],
-    tag: "草稿箱",
+    tag: "武陵",
 // AI-REMOVED 2026-10-12:
 // Reason: 草稿箱不再通过标签放宽设备地理资格。
 // Trigger: 用户确认设备地图与区域白名单重构。
@@ -660,4 +678,7 @@ export const BASE_DEFINITIONS: BaseDefinition[] = [
 //     tags: [ALL_REGION_ENTITIES_BASE_TAG, DRAFT_BOX_BASE_TAG],
     tags: [DRAFT_BOX_BASE_TAG],
   },
+  createOpenBase(VALLEY_DRAFT_ID, "四号谷地", true),
+  createOpenBase(REGIONAL_BASE_ID, REGIONAL_REGION, false),
+  createOpenBase(REGIONAL_DRAFT_ID, REGIONAL_REGION, true),
 ];

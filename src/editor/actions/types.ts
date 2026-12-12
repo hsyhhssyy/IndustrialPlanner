@@ -28,5 +28,7 @@ export interface EditorActionsContext {
 // Original code:
 //   persistViewportSettings(): void;
   beforeDocumentChange(): void;
+  canEnterBase?: (baseId: string) => boolean;
+  beforeBaseActivation?: (baseId: string) => void;
   captureOperationGuard(): () => boolean;
 }

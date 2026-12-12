@@ -5,6 +5,7 @@ import { syncPlacementValidationState } from "../placement-validation";
 import { action } from "mobx";
 import type { EditorActionsContext } from "./types";
 import { isLocalSlotLinkEndpoint } from "@/shared/slot-link";
+import { isEntityAvailableForBase } from "@/shared/simulation-engine";
 
 type EditorDefinitionActions = Pick<EditorAction, "replaceEntityDefinition">;
 
@@ -16,11 +17,12 @@ export function createEditorDefinitionActions({
 }: EditorActionsContext): EditorDefinitionActions {
   return {
     replaceEntityDefinition: action((entityId, nextDefinitionId) => {
-      if (!hasEntityDefinition(workspace.registry.entityDefinitions, nextDefinitionId)) {
+      const currentDocument = document.getSnapshot();
+      if (!isEntityAvailableForBase(nextDefinitionId, currentDocument.baseId)
+        || !hasEntityDefinition(workspace.registry.entityDefinitions, nextDefinitionId)) {
         return false;
       }
 
-      const currentDocument = document.getSnapshot();
       const documentEntity = currentDocument.entities[entityId];
       if (documentEntity !== undefined) {
         const committedDocument = documentWriter.commit({

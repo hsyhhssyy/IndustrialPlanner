@@ -113,6 +113,8 @@ import {
 import styles from "@/app/shell/app-shell.module.scss";
 import { cm } from "@/app/shell/shared/css-module-class";
 import panelStyles from "@/app/shell/panels/panels.module.scss";
+import { baseDisplayName } from "@/app/industrial-workbench";
+import { isDraftBaseId, isRegionalMember, WULING_DRAFT_ID } from "@/shared/simulation-engine";
 import { RegionalResourcesCard } from "@/app/shell/panels/regional-resources-card";
 
 const BASE_PANEL_POWER_INTERVAL_MS = 250;
@@ -218,8 +220,9 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
   const currentBaseId = currentDocument?.baseId ?? DEFAULT_WORLD_BASE_ID;
   const currentBase = appHost.workspace.registry.baseDefinitions.find(
     (definition) => definition.id === currentBaseId,
-  ) ?? appHost.workspace.registry.baseDefinitions[0] ?? null;
-  const currentBaseName = currentBase?.name ?? currentBaseId;
+  ) ?? null;
+  const draft = isDraftBaseId(currentBaseId);
+  const currentBaseName = currentBase ? baseDisplayName(currentBase, t) : currentBaseId;
   const [regionalHelpTutorialVisible, setRegionalHelpTutorialVisible] = useState(false);
   // AI-REMOVED 2026-09-25:
   // Reason: Dense 支持单基地合图，基地数量不再决定区域开关是否可用。
@@ -382,8 +385,8 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
   // AI-CORRECTION 2026-09-20: ST2-RQ-035 后静态 UI 读取 AppSettings 投影；RegionalSettingsController 仅保存同步资产原值。
   // AI-CORRECTION 2026-12-06: AppSettings 同时校验当前地图资格和地区设置资产保存的选择。
   // AI-CORRECTION 2026-12-06: AppSettings 恢复只读取地区选择；地图资格仍由基地面板独立校验。
-  const multiBaseEnabled = appHost.state.settings.regionalMultiBaseEnabled;
-  const regionalMultiBaseSupported = appHost.workspace.simulation?.engineKind === "factorio-dense";
+  const multiBaseEnabled = !draft && appHost.state.settings.regionalMultiBaseEnabled;
+  const regionalMultiBaseSupported = !draft && appHost.workspace.simulation?.engineKind === "factorio-dense";
   const currentUnknownEntityProblems = useMemo<RegionalUnknownEntityProblem[]>(() => {
     if (currentDocument === null) return [];
     return collectUnknownWorldEntityDefinitionIssues({
@@ -471,7 +474,7 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
   const siblingBases = useMemo(() => {
     if (!multiBaseEnabled || activeDocumentBaseId === null || currentBase === null) return [];
     return registry.baseDefinitions.filter((definition) =>
-      definition.tag === currentBase.tag && definition.id !== activeDocumentBaseId
+      isRegionalMember(definition, currentBase) && definition.id !== activeDocumentBaseId
     );
   }, [activeDocumentBaseId, currentBase, multiBaseEnabled, registry.baseDefinitions]);
 
@@ -952,6 +955,9 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
       <article className={cm(styles, "inspector-card")}>
         <div className={cm(styles, "card-header")}>
           <h3>{t("rightDock.base")}</h3>
+          {draft && <span className={cm(styles, "regional-resources-region")}>
+            {currentBaseId === WULING_DRAFT_ID ? t("workbench.base.wuling") : t("workbench.base.valley4")}
+          </span>}
         </div>
         <button
           className={cm(styles, "base-current-button")}
@@ -962,7 +968,7 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
           }}
           type="button"
         >
-          <span className={cm(styles, "base-current-button-label")}>{currentBaseName}</span>
+          <span className={cm(styles, "base-current-button-label")} title={currentBaseName}>{currentBaseName}</span>
           <span className={cm(styles, "base-current-button-icon")}>
             <WorkbenchIcon kind="edit" />
           </span>
@@ -1070,10 +1076,12 @@ export const BasePanel = observer(function BasePanel({ appHost, active = true }:
           />
         </div>
       </article>
-      <RegionalResourcesCard
-        appHost={appHost}
-        regionTag={currentBase?.tag ?? currentBaseName}
-      />
+      {(!draft || currentBaseId === WULING_DRAFT_ID) && (
+        <RegionalResourcesCard
+          appHost={appHost}
+          regionTag={draft ? "草稿箱" : currentBase?.tag ?? currentBaseName}
+        />
+      )}
       <article className={cm(styles, "inspector-card")}>
         <div className={cm(styles, "card-header")}>
           <h3>{t("rightDock.power")}</h3>

@@ -8,18 +8,20 @@ import { installWorkerEndpoint } from "@/shared/worker/worker-endpoint";
 import { FactorioDenseWorkerRuntime } from "./factorio-dense/factorio-dense-worker-runtime";
 import { collectFactorioDenseFrameTransferables } from "./factorio-dense/factorio-dense-frame-delta";
 import { type FactorioDenseWorkerRequest, type FactorioDenseWorkerResponse } from "./factorio-dense/factorio-dense-worker-protocol";
+import { createRegionalWorkerRuntime, type RegionalWorkerRequest, type RegionalWorkerResponse } from "./regional-workbench/worker-runtime";
 
 let registry: RegistryContract | undefined;
 let runtime: FactorioDenseWorkerRuntime | undefined;
+let regionalRuntime: ReturnType<typeof createRegionalWorkerRuntime> | undefined;
 let blueprintAbortController: AbortController | null = null;
 const workerScope = globalThis as unknown as {
-  postMessage(response: FactorioDenseWorkerResponse | BlueprintWorkerResponse, transfer?: Transferable[]): void;
+  postMessage(response: FactorioDenseWorkerResponse | BlueprintWorkerResponse | RegionalWorkerResponse, transfer?: Transferable[]): void;
 };
 
 installWorkerEndpoint({
   workerKind: "simulation",
   handleMessage: async (event, registrySnapshot) => {
-    const message = event.data as FactorioDenseWorkerRequest | BlueprintWorkerRequest;
+    const message = event.data as FactorioDenseWorkerRequest | BlueprintWorkerRequest | RegionalWorkerRequest;
     if (message.type === "cancel-blueprint") {
       blueprintAbortController?.abort();
       return;
@@ -28,7 +30,7 @@ installWorkerEndpoint({
     if (message.type === "run-blueprint") {
       if (blueprintAbortController !== null) throw new Error("Blueprint worker is already running.");
       const engineKind = resolveSimulationEngineForBase(activeRegistry.baseDefinitions, message.request.blueprint.baseId);
-      if (engineKind === null || engineKind !== message.engineKind) {
+      if (engineKind !== "factorio-dense" || engineKind !== message.engineKind) {
         throw new Error("Blueprint worker base has no matching simulation engine.");
       }
       const controller = new AbortController();
@@ -46,6 +48,11 @@ installWorkerEndpoint({
       } finally {
         blueprintAbortController = null;
       }
+      return;
+    }
+    if (message.type === "regional-initialize" || message.type === "regional-advance") {
+      regionalRuntime ??= createRegionalWorkerRuntime(activeRegistry);
+      workerScope.postMessage(regionalRuntime(message));
       return;
     }
     runtime ??= new FactorioDenseWorkerRuntime(activeRegistry);

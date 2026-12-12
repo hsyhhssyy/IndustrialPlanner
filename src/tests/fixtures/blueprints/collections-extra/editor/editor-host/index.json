@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "fixtureRevision": 14,
+  "fixtureRevision": 15,
   "schemaVersion": 7,
   "source": "src/tests/editor/editor-host.test.ts",
   "createdAt": "2026-09-14",
@@ -725,6 +725,13 @@
           "definitionId": "cheat_pipe_admission"
         },
         "file": "scene-08-cheat_pipe_admission.schema7.json",
+        "version": "fixture-v1"
+      },
+      {
+        "parameters": {
+          "definitionId": "regional_test_building"
+        },
+        "file": "scene-08-regional_test_building.schema7.json",
         "version": "fixture-v1"
       }
     ]

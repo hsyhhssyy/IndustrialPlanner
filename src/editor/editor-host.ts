@@ -1,4 +1,5 @@
-import { AVAILABLE_OPERATION, guardEditorActions } from "./editor-operation-policy";
+import { AVAILABLE_OPERATION, UNAVAILABLE_OPERATION, guardEditorActions, isRegionalEditorOperationSupported } from "./editor-operation-policy";
+import { isDraftBaseId, isRegionalBaseId } from "@/shared/simulation-engine";
 import type { SceneSpace } from "@/domain/shared/scene-space";
 import { validateSceneSpace } from "@/shared/geometry/scene-space";
 import { freezeSnapshot } from "@/shared/snapshot/freeze-snapshot";
@@ -79,6 +80,9 @@ export interface EditorRuntimeOptions<TIntent = undefined> {
   // placementBounds?: "base" | "unbounded";
   space?: SceneSpace;
   beforeDocumentChange?: () => void;
+  /** 仅限制浏览器工作台的启动恢复和进入另一个基地。 */
+  canEnterBase?: (baseId: string) => boolean;
+  beforeBaseActivation?: (baseId: string) => void;
   /** 由交互 owner 捕获异步提交资格；Editor 不读取 App 工具状态。 */
   captureOperationGuard?: () => () => boolean;
   initialIntent?: TIntent;
@@ -169,8 +173,13 @@ export function createEditorRuntime<TIntent = undefined>(services: EditorService
     document: internalDocument, state: editorState, workspace,
     persistence,
   });
-  const getOperationAvailability = (operation: Parameters<EditorContract["queries"]["getOperationAvailability"]>[0]) => disposed ? { supported: false, enabled: false, reason: null }
-    : options.policy?.getOperationAvailability(operation) ?? AVAILABLE_OPERATION;
+  const getOperationAvailability = (operation: Parameters<EditorContract["queries"]["getOperationAvailability"]>[0]) => {
+    const { baseId } = internalDocument.getSnapshot();
+    if (disposed || (isRegionalBaseId(baseId) && !isRegionalEditorOperationSupported(operation, isDraftBaseId(baseId)))) {
+      return UNAVAILABLE_OPERATION;
+    }
+    return options.policy?.getOperationAvailability(operation) ?? AVAILABLE_OPERATION;
+  };
   const internalHistory = new EditorHistoryRuntime(editorState.history, { persistence });
   const internalDocumentWriter: EditorSessionWriter<TIntent> = createEditorDocumentWriter({
     document: internalDocument,
@@ -216,8 +225,15 @@ export function createEditorRuntime<TIntent = undefined>(services: EditorService
 // Original code:
 //     persistViewportSettings: () => viewportPersistence?.schedule(),
     beforeDocumentChange: (): void => { options.beforeDocumentChange?.(); },
+    canEnterBase: options.canEnterBase,
+    beforeBaseActivation: options.beforeBaseActivation,
     captureOperationGuard: () => options.captureOperationGuard?.() ?? (() => true),
-  }), { getOperationAvailability, isDisposed: () => disposed, allowDocumentMaintenance: persistence === "browser" });
+  }), {
+    getOperationAvailability,
+    isDisposed: () => disposed,
+    allowDocumentMaintenance: persistence === "browser",
+    isRegionalDocument: () => isRegionalBaseId(internalDocument.getSnapshot().baseId),
+  });
 
 
   const publicState: EditorContract["state"] = {
@@ -286,7 +302,9 @@ export function createEditorRuntime<TIntent = undefined>(services: EditorService
   disposers.push(hookPlacementValidation(host));
   disposers.push(hookPoweredCollection(host));
   if (persistence === "browser") disposers.push(hookLocalstorage(host));
-  disposers.push(hookDocumentStorage(host, { persistence, initialDocument: options.initialDocument }));
+  disposers.push(hookDocumentStorage(host, {
+    persistence, initialDocument: options.initialDocument, canEnterBase: options.canEnterBase,
+  }));
 // AI-REMOVED 2026-10-08:
 // Reason: 迁移必须在业务初始化前统一执行。
 // Trigger: REQ-041 全局迁移。

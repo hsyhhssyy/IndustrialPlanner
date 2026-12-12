@@ -2,6 +2,7 @@ import { useCallback, type CSSProperties } from "react";
 import { observer } from "mobx-react-lite";
 
 import type { AppHost } from "@/app/host/app-host";
+import { useRegionalWorkbench } from "../hooks";
 import { EditSelectionInspector } from "@/app/shell/inspector/edit-selection-inspector";
 import { InspectorNeighborhoodPreview } from "@/app/shell/inspector/inspector-neighborhood-preview";
 import { DialogShell } from "@/app/shell/shared/dialog-shell";
@@ -21,11 +22,12 @@ export const InspectorDialog = observer(function InspectorDialog({ appHost }: { 
   const isMobileCompactLayout = appHost.state.screenProfile.deviceClass === "mobile";
   const isPhoneLayout = appHost.state.screenProfile.deviceClass === "mobile";
   const selectionCount = appHost.workspace.editor?.state.collections.selection.length ?? 0;
-  const shouldShowNeighborhoodPreview = selectionCount === 1;
+  const regional = useRegionalWorkbench(appHost);
+  const shouldShowNeighborhoodPreview = !regional && selectionCount === 1;
   const initialShellStyle: CSSProperties | undefined = dialogState.width === null && dialogState.height === null
     ? {
-      width: isPhoneLayout ? "90%" : "min(1180px, 82vw)",
-      height: isPhoneLayout ? "90%" : "min(760px, 84vh)",
+      width: regional ? "min(420px, 90vw)" : isPhoneLayout ? "90%" : "min(1180px, 82vw)",
+      height: regional ? "auto" : isPhoneLayout ? "90%" : "min(760px, 84vh)",
     }
     : undefined;
 

@@ -5,6 +5,7 @@ import { EntityCollectionType } from "@/domain/editor/types/editor-types";
 import type { EditorSessionPolicy } from "@/domain/editor/types/editor-session-types";
 import { createEditorRuntime } from "@/editor/editor-host";
 import { createRegistryContract } from "@/registry";
+import { REGIONAL_BUILDING_ID, REGIONAL_DRAFT_ID, WULING_DRAFT_ID } from "@/shared/simulation-engine";
 
 interface Intent { enabled: boolean; members: readonly string[] }
 const dispose: Array<() => void> = [];
@@ -35,6 +36,29 @@ function place(editor: ReturnType<typeof createRuntime>, entityId = "stable-node
     config: { nested: { value: "retained" } },
   });
 }
+
+it("独立内存 Editor 按各自基地选取编辑能力", () => {
+  const registry = createRegistryContract();
+  const create = (baseId: string) => {
+    const editor = createEditorRuntime({ registry }, {
+      persistence: "memory", initialDocument: createWorldDocument({ baseId }), initialIntent: null,
+    });
+    dispose.push(editor.dispose);
+    return editor;
+  };
+  const pipeline = create(WULING_DRAFT_ID);
+  const regional = create(REGIONAL_DRAFT_ID);
+
+  expect(pipeline.queries.getOperationAvailability("logistics-placement").supported).toBe(true);
+  expect(regional.queries.getOperationAvailability("logistics-placement").supported).toBe(false);
+  const centerGridPoint = { x: 0, y: 0 };
+  pipeline.actions.createSinglePlacementDraft({ definitionId: REGIONAL_BUILDING_ID, centerGridPoint: { x: 35, y: 35 } });
+  expect(pipeline.actions.applyPlacementDraft()).toBe(false);
+  regional.actions.createSinglePlacementDraft({ definitionId: REGIONAL_BUILDING_ID, centerGridPoint, entityId: "test-building" });
+  expect(regional.actions.applyPlacementDraft()).toBe(true);
+  expect(regional.document.getSnapshot().entityOrder).toEqual(["test-building"]);
+  expect(pipeline.document.getSnapshot().entityOrder).toEqual([]);
+});
 
 describe("会话原子事务与稳定身份", () => {
   it("原位确认接受合法移动并清理预览，不增加历史；策略拒绝仍保留预览", () => {

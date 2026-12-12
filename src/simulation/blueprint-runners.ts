@@ -4,4 +4,4 @@ import { executeFactorioDenseBlueprint } from "./factorio-dense/blueprint-execut
 
 export const BLUEPRINT_RUNNERS = {
   "factorio-dense": executeFactorioDenseBlueprint,
-} satisfies Record<SimulationEngineKind, BlueprintRunner>;
+} satisfies Partial<Record<SimulationEngineKind, BlueprintRunner>>;

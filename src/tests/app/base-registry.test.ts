@@ -6,6 +6,10 @@ import {
 } from "@/domain/registry/types/base-definition";
 import { WATER_PURIFIER_NODE_ENTITY_ID } from "@/shared/water-purifier-node";
 import { LOGISTICS_KIND } from "@/domain/shared/logistics";
+import {
+  isDraftBase, isEntityAvailableForBase, isRegionalMember, REGIONAL_BASE_ID, REGIONAL_BUILDING_ID,
+  REGIONAL_DRAFT_ID, resolveIndustrialModeForBase, resolveSimulationEngineForBase, VALLEY_DRAFT_ID, WULING_DRAFT_ID,
+} from "@/shared/simulation-engine";
 import { describe, expect, it } from "vitest";
 
 describe("createRegistryContract", () => {
@@ -185,12 +189,14 @@ describe("createRegistryContract", () => {
     }
   });
 
-  it("registers one 320×320 draft base with a 20-cell outer ring and no subareas", () => {
-    const draftBases = BASE_DEFINITIONS.filter((definition) => definition.tag === "草稿箱");
+  it("retains Wuling’s original 320×320 draft base with a 20-cell outer ring and no subareas", () => {
+    const draftBases = BASE_DEFINITIONS.filter((definition) => definition.tag === "武陵" && isDraftBase(definition));
     expect(draftBases).toHaveLength(1);
     expect(draftBases[0]).toMatchObject({
       id: "draft_box",
       name: "草稿箱",
+      tag: "武陵",
+      isDraft: true,
       // AI-REMOVED 2026-11-12:
       // Reason: 主区域和分区统一使用世界坐标 SceneAreaDefinition。
       // Trigger: REQ-048 已授权 D1 数据模型迁移。
@@ -243,6 +249,44 @@ describe("createRegistryContract", () => {
       // }],
     });
     expect(draftBases[0]?.areas).toHaveLength(1);
+  });
+
+  it("按基地类型装配三个地区的独立草稿，武陵联算只纳入六个正式基地", () => {
+    const { baseDefinitions } = createRegistryContract();
+    expect(baseDefinitions.filter(isDraftBase).map(({ id, tag }) => [id, tag])).toEqual([
+      [WULING_DRAFT_ID, "武陵"],
+      [VALLEY_DRAFT_ID, "四号谷地"],
+      [REGIONAL_DRAFT_ID, "白垩洲"],
+    ]);
+
+    const wuling = baseDefinitions.find(({ id }) => id === "wuling_protocol_core")!;
+    const draft = baseDefinitions.find(({ id }) => id === WULING_DRAFT_ID)!;
+    const members = baseDefinitions.filter((base) => isRegionalMember(base, wuling)).map(({ id }) => id);
+    expect(members).toHaveLength(6);
+    expect(members).toContain(wuling.id);
+    expect(members).not.toContain(draft.id);
+    expect(baseDefinitions.filter((base) => isRegionalMember(base, draft))).toEqual([]);
+
+    expect(resolveIndustrialModeForBase(baseDefinitions, REGIONAL_BASE_ID)).toBe("regional");
+    expect(resolveIndustrialModeForBase(baseDefinitions, REGIONAL_DRAFT_ID)).toBe("regional");
+    expect(resolveIndustrialModeForBase(baseDefinitions, WULING_DRAFT_ID)).toBe("factorio");
+    expect(resolveIndustrialModeForBase(baseDefinitions, VALLEY_DRAFT_ID)).toBe("factorio");
+    expect(resolveSimulationEngineForBase(baseDefinitions, REGIONAL_BASE_ID)).toBeNull();
+    expect(resolveSimulationEngineForBase(baseDefinitions, REGIONAL_DRAFT_ID)).toBe("regional");
+  });
+
+  it("在共用 Registry 中只向白垩洲草稿开放测试建筑", () => {
+    const { baseDefinitions, entityDefinitions } = createRegistryContract();
+    const definitions = entityDefinitions.filter(({ id }) => id === REGIONAL_BUILDING_ID);
+    expect(definitions).toHaveLength(1);
+    expect(definitions[0]).toMatchObject({
+      footprint: { width: 3, height: 3 },
+      placementWhitelist: [{ baseId: REGIONAL_DRAFT_ID }],
+    });
+    expect(baseDefinitions.filter(({ id }) => isEntityAvailableForBase(REGIONAL_BUILDING_ID, id)).map(({ id }) => id))
+      .toEqual([REGIONAL_DRAFT_ID]);
+    expect(isEntityAvailableForBase("furnance_1", REGIONAL_DRAFT_ID)).toBe(false);
+    expect(isEntityAvailableForBase("furnance_1", WULING_DRAFT_ID)).toBe(true);
   });
 
   it("classifies dedicated and general logistics devices by definition id", () => {

@@ -9,6 +9,9 @@ import {
   type ShortcutKeyId,
 } from "@/app/actions";
 import type { AppHost } from "@/app/host";
+import { supportsShortcut } from "@/app/industrial-workbench";
+import { useEditorDocumentSnapshot } from "../hooks";
+import { selectDocumentBaseId } from "@/shared/snapshot/world-document-selection";
 import type { ShortcutRouteConflict } from "@/app/input/gesture/actions";
 import { DialogShell, KeyboardShortcutPrompt, canRenderKeyboardShortcut } from "@/app/shell/shared";
 // AI-REMOVED 2026-08-30:
@@ -112,6 +115,7 @@ export const KeyboardShortcutSettingsDialog = observer(function KeyboardShortcut
   onClose,
 }: KeyboardShortcutSettingsDialogProps) {
   const t = appHost.actions.translate;
+  const baseId = useEditorDocumentSnapshot(appHost.workspace.editor, selectDocumentBaseId);
   const [capturingSlot, setCapturingSlot] = useState<CapturingSlot | null>(null);
   const [conflict, setConflict] = useState<ShortcutConflict | null>(null);
   const pendingModifierRef = useRef<string | null>(null);
@@ -307,7 +311,9 @@ export const KeyboardShortcutSettingsDialog = observer(function KeyboardShortcut
           </div>
           {SHORTCUT_ACTION_GROUP_SPECS.map((group) => {
             const groupTitleId = `keyboard-shortcut-group-${group.id}-title`;
-            const settings = KEYBOARD_SHORTCUT_SETTINGS.filter((setting) => setting.group === group.id);
+            const settings = KEYBOARD_SHORTCUT_SETTINGS.filter((setting) =>
+              setting.group === group.id && supportsShortcut(baseId, setting.id));
+            if (settings.length === 0) return null;
 
             return (
               <section

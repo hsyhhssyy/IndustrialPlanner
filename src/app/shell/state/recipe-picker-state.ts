@@ -84,8 +84,9 @@ export class WorkbenchRecipePickerController {
 
   _resolver: ((recipeId: string | null) => void) | null = null;
 
-  public constructor() {
-    makeAutoObservable(this, {
+  public constructor(private readonly canOpen: () => boolean = () => true) {
+    makeAutoObservable<this, "canOpen">(this, {
+      canOpen: false,
       _resolver: false,
     }, { autoBind: true });
   }
@@ -121,6 +122,7 @@ export class WorkbenchRecipePickerController {
   }
 
   public pickRecipe(request: RecipePickerRequest = {}): Promise<string | null> {
+    if (!this.canOpen()) return Promise.resolve(null);
     this.finish(null);
 
     this.title = request.title ?? null;
@@ -135,6 +137,7 @@ export class WorkbenchRecipePickerController {
   }
 
   public selectRecipe(recipeId: string) {
+    if (!this.canOpen()) return;
     this.finish(recipeId);
   }
 

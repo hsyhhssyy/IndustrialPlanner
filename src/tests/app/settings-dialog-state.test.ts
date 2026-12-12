@@ -10,6 +10,23 @@ import {
 import { FORCE_FLATTEN_BLUEPRINT_VERSION_DEBUG_OPTION_ENABLED } from "@/shared/logging/debug-mode-runtime";
 
 describe("WorkbenchSettingsDialogController", () => {
+  it("白垩洲测试默认关闭，单独保存选择并随实验总开关重置", () => {
+    const key = "experimental-regional-mode";
+    const controller = new WorkbenchSettingsDialogController();
+    expect(resolveGroupSettingIds("experimental")).toContain(key);
+    expect(controller.getValue(key)).toBe(false);
+    expect(controller.isSettingEditable(key)).toBe(false);
+    controller.updateSwitchValue("other-experimental-features", true);
+    expect(controller.regionalModeEnabled).toBe(false);
+    controller.updateSwitchValue(key, true);
+    const restored = new WorkbenchSettingsDialogController();
+    expect(restored.regionalModeEnabled).toBe(true);
+    restored.updateSwitchValue("other-experimental-features", false);
+    expect(restored.regionalModeEnabled).toBe(false);
+    restored.updateSwitchValue("other-experimental-features", true);
+    expect(restored.getValue(key)).toBe(false);
+  });
+
   it("基于蓝图的产线自动规划默认关闭，持久化独立选择并随实验总开关重置", () => {
     const key = "experimental-blueprint-production-planning";
     const controller = new WorkbenchSettingsDialogController();
@@ -253,6 +270,7 @@ describe("WorkbenchSettingsDialogController", () => {
         "other-debug-mode": true,
         "other-experimental-features": false,
         "experimental-blueprint-production-planning": false,
+        "experimental-regional-mode": false,
         "debug-simulation-worker-detailed-report": true,
         ...(FORCE_FLATTEN_BLUEPRINT_VERSION_DEBUG_OPTION_ENABLED
           ? { "debug-force-flatten-blueprint-version": false }
@@ -768,6 +786,7 @@ describe("WorkbenchSettingsDialogController", () => {
         "other-debug-mode": true,
         "other-experimental-features": false,
         "experimental-blueprint-production-planning": false,
+        "experimental-regional-mode": false,
         "debug-simulation-worker-detailed-report": false,
         ...(FORCE_FLATTEN_BLUEPRINT_VERSION_DEBUG_OPTION_ENABLED
           ? { "debug-force-flatten-blueprint-version": false }

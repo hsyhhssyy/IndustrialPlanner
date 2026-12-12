@@ -1,5 +1,8 @@
 import { useEffect, useRef, type ComponentType } from "react";
 import { observer } from "mobx-react-lite";
+import { supportsPanel } from "@/app/industrial-workbench";
+import { useRegionalWorkbench } from "../hooks";
+import { RegionalBasePanel } from "@/app/shell/panels/regional-base-panel";
 import { BasePanel } from "@/app/shell/panels/base-panel";
 import { BlueprintPanel } from "@/app/shell/panels/blueprint-panel";
 import { HistoryPanel } from "@/app/shell/panels/history-panel";
@@ -71,6 +74,7 @@ const LeftDockView = observer(function LeftDockView({
 }) {
   const t = appHost.actions.translate;
   const activePanel = appHost.internalState.runtime.activePanel ?? DEFAULT_ACTIVE_PANEL;
+  const regional = useRegionalWorkbench(appHost);
   const currentPanelLabel = t(PANEL_TITLE_KEYS[activePanel]);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
   const screenProfile = appHost.state.screenProfile;
@@ -126,7 +130,8 @@ const LeftDockView = observer(function LeftDockView({
           )}
           <div className={cm(styles, "section-body")}>
               {PANEL_ORDER.map((panelId) => {
-                const PanelComponent = PANEL_COMPONENTS[panelId];
+                if (!supportsPanel(regional, panelId)) return null;
+                const PanelComponent = panelId === "base" && regional ? RegionalBasePanel : PANEL_COMPONENTS[panelId];
                 const isActive = panelId === activePanel;
 
                 return (

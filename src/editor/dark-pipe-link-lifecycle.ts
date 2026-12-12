@@ -2,6 +2,7 @@ import type { WorldDocument } from "@/domain/document/world-document";
 import { listDocumentRegionalDarkPipeLinks, resolveDarkPipeRole } from "@/shared/dark-pipe-link";
 import { isLocalSlotLink } from "@/shared/slot-link";
 import { createLogger } from "@/shared/logging/logger";
+import { isRegionalMember } from "@/shared/simulation-engine";
 import { createWorldDocumentDelta } from "./history";
 import { emitEditorDocumentChanges, persistEditorDocumentChanges } from "./document-transactions";
 import type { EditorRuntimeHost } from "./editor-host";
@@ -45,8 +46,11 @@ export function hookDarkPipeLinkLifecycle(editor: EditorRuntimeHost): () => void
     const invalidated = invalidatedDarkPipeEndpoints(before, after, editor.services.app?.state.settings.regionalMultiBaseEnabled === true);
     if (invalidated.size === 0) return;
     const task = queue.catch(() => undefined).then(async () => {
-      const region = editor.services.registry.baseDefinitions.find(base => base.id === after.baseId)?.tag;
-      const bases = editor.services.registry.baseDefinitions.filter(base => base.tag === region);
+      const definitions = editor.services.registry.baseDefinitions;
+      const currentBase = definitions.find((base) => base.id === after.baseId);
+      if (currentBase === undefined) return;
+      const bases = definitions.filter((base) => isRegionalMember(base, currentBase));
+      if (bases.length === 0) return;
       // 并发修改取消时重新读取快照；持久化失败不能声称清理成功。
       for (let attempt = 0; attempt < 3 && !disposed; attempt += 1) {
         const snapshots = await editor.internalDocuments.readMany(bases.map(base => base.id));

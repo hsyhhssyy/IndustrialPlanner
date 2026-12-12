@@ -1,4 +1,5 @@
 import type { CanvasInteractionController } from "../canvas";
+import { isRegionalWorkbench, supportsDialog, supportsPanel, supportsShortcut } from "../industrial-workbench";
 // AI-REMOVED 2026-11-12:
 // Reason: 统一场景迁移后旧对象没有有效调用。
 // Trigger: REQ-048 P6 与 ESLint unused 审计。
@@ -41,7 +42,7 @@ import { lookupText } from "@/shared/i18n";
 // Human Review: Required
 // Original code:
 // import { resolveViewportRectFromWorldGridRect } from "@/shared/geometry/viewport-transform";
-import type { KeyboardShortcutManager, ShortcutEventModifiers } from "./keyboard-shortcut-manager";
+import { SHORTCUT_KEY, type KeyboardShortcutManager, type ShortcutEventModifiers } from "./keyboard-shortcut-manager";
 
 import type { ActiveTool } from "@/domain/app/types/app-types";
 import {
@@ -455,6 +456,8 @@ export class AppActionImpl implements AppAction, AppInternalAction {
       return;
     }
 
+    const regional = isRegionalWorkbench(this.workspace);
+    if (!supportsDialog(regional, target.dialogKey, target.tabId)) return;
     if (target.dialogKey === "debug-log" && !this.internalState.settings.debugMode) {
       return;
     }
@@ -508,6 +511,7 @@ export class AppActionImpl implements AppAction, AppInternalAction {
     dialogState.visible = true;
 
     if (target.dialogKey === "toolbox") {
+      if (regional) dialogState.activeTab = "item-encyclopedia";
       this.internalState.workbench.toolbox.bottomDockCollapsed = false;
       if (this.internalState.workbench.toolbox.dockPreference === "bottom") {
         this.internalState.workbench.dialogState.timeline.visible = false;
@@ -573,6 +577,7 @@ export class AppActionImpl implements AppAction, AppInternalAction {
       return;
     }
 
+    if (!supportsDialog(isRegionalWorkbench(this.workspace), normalizedDialogKey, tabId)) return;
     const nextTab = normalizeDialogTab(normalizedDialogKey, tabId);
 
     if (nextTab === null) {
@@ -665,6 +670,7 @@ export class AppActionImpl implements AppAction, AppInternalAction {
   });
 
   public readonly startNewProductionPlanning: AppInternalAction["startNewProductionPlanning"] = action(() => {
+    if (isRegionalWorkbench(this.workspace)) return;
     this.internalState.runtime.productionPlanningNewSessionRequested = true;
     this.setDialogTab("toolbox", "production-planning");
     this.setToolboxBottomDockCollapsed(false);
@@ -718,6 +724,7 @@ export class AppActionImpl implements AppAction, AppInternalAction {
   });
 
   public readonly setActivePanel: AppInternalAction["setActivePanel"] = action((panel) => {
+    if (panel !== null && !supportsPanel(isRegionalWorkbench(this.workspace), panel)) return;
     this.internalState.runtime.activePanel = panel;
 
     if (panel !== null) {
@@ -1204,7 +1211,8 @@ export class AppActionImpl implements AppAction, AppInternalAction {
     eventKey,
     modifiers,
   ) => {
-    return this.shortcutManager.isShortcutFor(key, code, eventKey, modifiers);
+    const baseId = this.workspace.editor?.document.getSnapshot().baseId ?? null;
+    return supportsShortcut(baseId, key) && this.shortcutManager.isShortcutFor(key, code, eventKey, modifiers);
   };
 
   public readonly matchesAnyShortcut: AppInternalAction["matchesAnyShortcut"] = (
@@ -1212,7 +1220,7 @@ export class AppActionImpl implements AppAction, AppInternalAction {
     eventKey,
     modifiers,
   ) => {
-    return this.shortcutManager.matchesAnyShortcut(code, eventKey, modifiers);
+    return Object.values(SHORTCUT_KEY).some((key) => this.isShortcutFor(key, code, eventKey, modifiers));
   };
 
   public readonly setShortcutFor: AppInternalAction["setShortcutFor"] = (key, value) => {

@@ -1,6 +1,7 @@
 import { CHEAT_SOURCE_RATE_CONFIG_KEY, CHEAT_SOURCE_STORAGE_GROUP_ID, getCheatSourceBatchLimit, resolveCheatSourceBatchSize } from "@/shared/cheat-source";
 import type { RegistryContract } from "@/domain/registry/registry-contract";
 import { resolveBaseDefinitionById } from "@/domain/registry/types/base-definition";
+import { isDraftBase } from "@/shared/simulation-engine";
 import type {
   CacheLinkEndpointDefinition,
   WorldDocument,
@@ -203,12 +204,13 @@ export function compileSimulationTopology(
     configHash: hashStable({ baseId, itemIds: warehouseItemIds }),
   });
   const sourceBaseIds = options.document.executionSourceBaseIds ?? [baseId];
-  const isWuling = sourceBaseIds.length > 0 && sourceBaseIds.every((sourceBaseId) =>
-    resolveBaseDefinitionById({
+  const isWuling = sourceBaseIds.length > 0 && sourceBaseIds.every((sourceBaseId) => {
+    const base = resolveBaseDefinitionById({
       baseDefinitions: options.registry.baseDefinitions,
       baseId: sourceBaseId,
-    })?.tag === WULING_REBUILDING_DEPOT.regionTag,
-  );
+    });
+    return base !== null && base.tag === WULING_REBUILDING_DEPOT.regionTag && !isDraftBase(base);
+  });
   const rebuildingDepot = isWuling ? compileRebuildingDepot(options.registry.queries) : undefined;
   const virtualInventoryDevices = rebuildingDepot === undefined
     ? [warehouse]

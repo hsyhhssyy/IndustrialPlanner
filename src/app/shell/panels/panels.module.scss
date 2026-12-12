@@ -2205,11 +2205,46 @@
   font-weight: 700;
 }
 
+.base-select-group-heading > button {
+  width: auto;
+  flex: none;
+}
+
+.base-select-group-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .base-select-option-list {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   min-width: 0;
+}
+
+.base-select-region-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 8px;
+}
+
+.base-switch-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 32%);
+  touch-action: none;
+}
+
+.base-switch-notice {
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-1);
+  color: var(--text-0);
+  font-size: 0.9rem;
 }
 
 .base-select-option {
@@ -2242,9 +2277,8 @@
 
 .base-select-option-name {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
   font-size: 0.85rem;
   font-weight: 650;
 }

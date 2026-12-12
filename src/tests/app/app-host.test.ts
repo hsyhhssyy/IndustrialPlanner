@@ -19,6 +19,7 @@ import {
   WORKBENCH_STATE_LOCAL_STORAGE_KEY,
 } from "@/app/state/storage-hook";
 import { createBlueprintDocument } from "@/domain/document/blueprint-document";
+import { createWorldDocument } from "@/domain/document/world-document";
 import {
   DEFAULT_HELP_DIALOG_TAB_ID,
   DEFAULT_MODULE_BALANCING_CANVAS_ID,
@@ -35,6 +36,7 @@ import { createWorkspaceState } from "@/domain/document/workspace-state";
 import { createDummyWorldDocument } from "@/tests/helpers/dummy-document";
 import { createEditorTestHost } from "@/tests/helpers/app-test-workspace";
 import { createRegistryContract } from "@/registry";
+import { REGIONAL_DRAFT_ID } from "@/shared/simulation-engine";
 
 function createWorkspace(): WorkspaceContract {
   return {
@@ -2970,6 +2972,30 @@ describe("createAppTestHost", () => {
     const appHost = createAppTestHost(workspace);
 
     expect(appHost.internalActions.getKeyboardShortcutFor(SHORTCUT_KEY.SAVE_BLUEPRINT)).toBe("Ctrl+S");
+  });
+
+  it("keeps pipeline bindings in conflict checks while dispatching only available regional shortcuts", () => {
+    const workspace = createWorkspace();
+    const editor = createEditorTestHost(workspace);
+    editor.internalDocument.setSnapshot(createWorldDocument({ baseId: REGIONAL_DRAFT_ID }));
+    const appHost = createAppTestHost(workspace);
+
+    try {
+      expect(appHost.internalActions.getKeyboardShortcutFor(SHORTCUT_KEY.TOGGLE_BLUEPRINT_PANEL)).toBe("L");
+      expect(appHost.gestureActionRouter.findShortcutConflicts({
+        shortcutId: SHORTCUT_KEY.TOGGLE_BASE_PANEL,
+        slotIndex: 0,
+        nextBinding: "L",
+      })).toEqual(expect.arrayContaining([
+        expect.objectContaining({ actionId: SHORTCUT_KEY.TOGGLE_BLUEPRINT_PANEL, binding: "L" }),
+      ]));
+      expect(appHost.internalActions.isShortcutFor(SHORTCUT_KEY.TOGGLE_BLUEPRINT_PANEL, "KeyL", "l")).toBe(false);
+      expect(appHost.gestureAdapter.handleKeyDown(keyEvent({ code: "KeyL", key: "l", keyCode: 76 }))).toBe(false);
+      expect(appHost.gestureAdapter.handleKeyDown(keyEvent({ code: "KeyK", key: "k", keyCode: 75 }))).toBe(true);
+    } finally {
+      appHost.dispose();
+      editor.dispose();
+    }
   });
 
   it("returns to select mode from any active tool using the return-select shortcut", () => {

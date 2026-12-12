@@ -29,6 +29,7 @@ import {
   isPlacementDraftCommittable,
   resolveOutsideBasePlacementEntityIds,
   resolvePlacementReplacementTargets,
+  resolvePlacementValidations,
   shouldReplaceProtocolCore,
   syncPlacementValidationState,
 } from "../placement-validation";
@@ -39,6 +40,7 @@ import { cloneEntityConfig } from "../entity-config-clone";
 import { translateRegionRects } from "@/shared/geometry/region-rects";
 import { cloneRegionAnnotation } from "@/shared/region-annotations";
 import { allowsFreeProtocolCorePlacement, resolveProtocolCoreDefinitionIdForBase } from "@/shared/protocol-core";
+import { isEntityAvailableForBase, isRegionalBaseId } from "@/shared/simulation-engine";
 
 type EditorPlacementActions = Pick<
   EditorAction,
@@ -62,10 +64,12 @@ export function createEditorPlacementActions({
   return {
     createSinglePlacementDraft: action((request: SinglePlacementRequest) => {
       const { definitionId: deviceDefinitionId, centerGridPoint } = request;
-      if (!Number.isFinite(centerGridPoint.x) || !Number.isFinite(centerGridPoint.y)) return;
+      const { baseId } = document.getSnapshot();
+      if (!Number.isFinite(centerGridPoint.x) || !Number.isFinite(centerGridPoint.y)
+        || !isEntityAvailableForBase(deviceDefinitionId, baseId)) return;
       const targetDefinitionId = workspace.registry.queries.isProtocolCore(deviceDefinitionId)
-        && !allowsFreeProtocolCorePlacement(document.getSnapshot().baseId, workspace.registry.baseDefinitions)
-        ? resolveProtocolCoreDefinitionIdForBase(document.getSnapshot().baseId)
+        && !allowsFreeProtocolCorePlacement(baseId, workspace.registry.baseDefinitions)
+        ? resolveProtocolCoreDefinitionIdForBase(baseId)
         : deviceDefinitionId;
       if (targetDefinitionId === null) {
         return;
@@ -162,6 +166,7 @@ export function createEditorPlacementActions({
       blueprint: BlueprintDocument,
       centerGridPoint: GridPoint,
     ) => {
+      if (isRegionalBaseId(blueprint.baseId) || isRegionalBaseId(document.getSnapshot().baseId)) return;
       // 外部调用也经过蓝图公共边界；先移除跨基地引用，再重映射实体 ID。
       blueprint = createBlueprintDocument(blueprint);
       state.regionAnnotations.moveFeedback = null;
@@ -269,6 +274,11 @@ export function createEditorPlacementActions({
         previewDraftIds: resolveCollection(EntityCollectionType.preview),
         drafts: state.drafts,
       });
+
+      if (isRegionalBaseId(currentDocument.baseId)) {
+        const validations = resolvePlacementValidations({ document: currentDocument, state, workspace });
+        if (previewDrafts.some((draft) => validations[draft.id]?.canPlace !== true)) return false;
+      }
 
       // 2026-05-24: 禁止确认放置 outside-base 的设备。
       // AI-CORRECTION 2026-08-23: 多设备蓝图改为提交合法子集；单设备仍保持原有整次拒绝语义。

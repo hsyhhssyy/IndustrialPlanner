@@ -21,7 +21,7 @@ it("首次仿真宿主装配前按当前地区预载基地文档，切区后保�
     expect(initial.workspace.simulation).toBeNull();
     const current = editor.document.getSnapshot().baseId;
     const tag = initial.workspace.registry.baseDefinitions.find(base => base.id === current)!.tag;
-    const bases = initial.workspace.registry.baseDefinitions.filter(base => base.tag === tag).map(base => base.id).sort();
+    const bases = initial.workspace.registry.baseDefinitions.filter(base => base.tag === tag && base.isDraft !== true).map(base => base.id).sort();
     const cached = () => editor.internalDocuments.snapshots().map(snapshot => snapshot.baseId).sort();
     expect(app.state.settings.regionalMultiBaseEnabled).toBe(false);
     app.regionalSettings.setMultiBaseEnabled(true);
@@ -46,8 +46,13 @@ it("首次仿真宿主装配前按当前地区预载基地文档，切区后保�
     await vi.waitFor(() => expect(saveStarted).toBe(true));
     const sibling = bases.find(baseId => baseId !== current)!;
     expect(sibling).toBeDefined();
-    await editor.actions.loadLatestBaseDocument(sibling);
-    await editor.actions.loadLatestBaseDocument(current);
+    // AI-CORRECTION 2026-12-12: 切换先等待源草稿或正式文档的保存，缓存仍按已激活地区保留。
+    const switching = editor.actions.loadLatestBaseDocument(sibling);
+    expect(editor.document.getSnapshot().baseId).toBe(current);
+    expect(cached()).toEqual(expect.arrayContaining(bases));
+    release();
+    expect(await switching).toBe(true);
+    expect(await editor.actions.loadLatestBaseDocument(current)).toBe(true);
     expect(reads).toEqual([]);
     expect(editor.document.getSnapshot().documentSettings.powerMode).toBe("real");
 
@@ -56,9 +61,7 @@ it("首次仿真宿主装配前按当前地区预载基地文档，切区后保�
     expect(app.state.settings.regionalMultiBaseEnabled).toBe(true);
     const otherTag = initial.workspace.registry.baseDefinitions.find(base => base.id === otherRegion)!.tag;
     const otherBases = initial.workspace.registry.baseDefinitions
-      .filter(base => base.tag === otherTag).map(base => base.id).sort();
-    expect(cached()).toEqual(expect.arrayContaining(bases));
-    release();
+      .filter(base => base.tag === otherTag && base.isDraft !== true).map(base => base.id).sort();
     await editor.internalDocuments.flush();
     await vi.waitFor(() => expect(cached()).toEqual(otherBases));
     const persisted = await editor.queries.readLatestBaseDocuments([current]);
@@ -86,7 +89,7 @@ it("首次仿真宿主装配前按当前地区预载基地文档，切区后保�
     const restoredTag = restored.workspace.registry.baseDefinitions
       .find(base => base.id === restoredCurrent)!.tag;
     const restoredBases = restored.workspace.registry.baseDefinitions
-      .filter(base => base.tag === restoredTag).map(base => base.id).sort();
+      .filter(base => base.tag === restoredTag && base.isDraft !== true).map(base => base.id).sort();
     await vi.waitFor(() => expect(editor.internalDocuments.snapshots().map(snapshot => snapshot.baseId).sort())
       .toEqual(restoredBases));
     expect(await editor.actions.loadLatestBaseDocument(current)).toBe(true);
@@ -98,6 +101,49 @@ it("首次仿真宿主装配前按当前地区预载基地文档，切区后保�
     await editor.internalDocuments.flush();
     editor.dispose();
     app.dispose();
+  }
+});
+
+it("源基地保存失败时保留活动文档，恢复写入后重新确认可以切换", async () => {
+  const { workspace, app } = createAppTestWorkspace();
+  const editor = createEditorTestHost(workspace);
+  const options = (editor.internalDocuments as unknown as { options: EditorDocumentRepositoryOptions }).options;
+  const write = options.write;
+  let failSourceSave = false;
+  try {
+    await editor.internalDocuments.ready();
+    await editor.internalDocuments.flush();
+    const source = editor.document.getSnapshot();
+    const target = source.baseId === "valley4_protocol_core" ? "wuling_protocol_core" : "valley4_protocol_core";
+    Object.assign(options, {
+      write: async (...args: Parameters<typeof write>) => {
+        if (failSourceSave && args[0].documentKey === source.documentKey) return false;
+        return write(...args);
+      },
+    });
+
+    failSourceSave = true;
+    editor.actions.writeDocumentSettings({ powerMode: "real" });
+    const edited = editor.document.getSnapshot();
+    expect(edited.documentSettings.powerMode).toBe("real");
+    expect(edited).not.toBe(source);
+    expect(await editor.actions.loadLatestBaseDocument(target)).toBe(false);
+    expect(editor.document.getSnapshot()).toBe(edited);
+
+    failSourceSave = false;
+    expect(await editor.actions.loadLatestBaseDocument(target)).toBe(true);
+    expect(editor.document.getSnapshot().baseId).toBe(target);
+    await editor.internalDocuments.flush();
+    expect(await editor.actions.loadLatestBaseDocument(source.baseId)).toBe(true);
+    expect(editor.document.getSnapshot().documentKey).toBe(source.documentKey);
+    expect(editor.document.getSnapshot().documentSettings.powerMode).toBe("real");
+  } finally {
+    Object.assign(options, { write });
+    try { await editor.internalDocuments.flush(); }
+    finally {
+      editor.dispose();
+      app.dispose();
+    }
   }
 });
 

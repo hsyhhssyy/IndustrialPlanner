@@ -162,7 +162,7 @@ export function createRegionalBlueprintDocuments(
 ): WorldDocument[] {
   validateScenario(scenario, registry);
   const regionDefinitions = registry.baseDefinitions.filter(
-    (definition) => definition.tag === scenario.regionTag,
+    (definition) => definition.tag === scenario.regionTag && !definition.isDraft,
   );
 
   return regionDefinitions.map((definition) => scenario.documentsByBaseId?.[definition.id] ?? composeBaseDocument({
@@ -408,7 +408,7 @@ function validateScenario(
   normalizeCaptureMilliseconds(scenario);
 
   const regionDefinitions = registry.baseDefinitions.filter(
-    (definition) => definition.tag === scenario.regionTag,
+    (definition) => definition.tag === scenario.regionTag && !definition.isDraft,
   );
   if (regionDefinitions.length < 2) {
     throw new Error(`Region ${scenario.regionTag} must contain at least two registered bases.`);

@@ -1107,13 +1107,15 @@ import { createRenderTestScene } from "@/tests/helpers/render-test-scene"
 import { loadBlueprintFromFile, createWorldDocumentFromBlueprint } from "@/tests/simulation/blueprint-test-helpers"
 import { createSimulationHost } from "@/simulation/simulation-host"
 import { resolveEntityGridGeometry } from "@/shared/geometry/entity-grid-geometry"
+import { createWorldDocument, type WorldDocument } from "@/domain/document/world-document"
+import { REGIONAL_BUILDING_ID, REGIONAL_DRAFT_ID, WULING_DRAFT_ID } from "@/shared/simulation-engine"
 
 const cleanups: Array<() => void> = []
 afterEach(() => { for (const dispose of cleanups.splice(0).reverse()) dispose(); vi.restoreAllMocks() })
 
-function createOrchestratorTestHost(fixture?: "device" | "layers", withSimulation = false) {
-  const scene = createRenderTestScene({ document: fixture === undefined ? undefined : createWorldDocumentFromBlueprint(
-    loadBlueprintFromFile(`src/tests/fixtures/blueprints/collections/req048/orchestrator-${fixture}.schema7.json`)) })
+function createOrchestratorTestHost(fixture?: "device" | "layers", withSimulation = false, workbenchDocument?: WorldDocument) {
+  const scene = createRenderTestScene({ document: workbenchDocument ?? (fixture === undefined ? undefined : createWorldDocumentFromBlueprint(
+    loadBlueprintFromFile(`src/tests/fixtures/blueprints/collections/req048/orchestrator-${fixture}.schema7.json`))) })
   cleanups.push(scene.dispose)
   scene.view.actions.setViewportClientRect({ left: 0, top: 0, width: 640, height: 480 })
   // 2026-11-12：相机按真实场景聚焦，设备位于 (20,20)，物流场景与空场景起笔在原点。
@@ -1125,7 +1127,7 @@ function createOrchestratorTestHost(fixture?: "device" | "layers", withSimulatio
   const simulation = withSimulation ? createSimulationHost(scene.workspace, { workerMode: "runtime" }) : null
   if (simulation !== null) cleanups.push(simulation.dispose)
   const ticker = { add: vi.fn(), remove: vi.fn() }
-  const stage = { addChild: vi.fn(), addChildAt: vi.fn() }
+  const stage = { addChild: vi.fn(), addChildAt: vi.fn(), removeChild: vi.fn() }
   const host: RenderSurfaceContext = {
     input: { ...scene.input, simulation }, resources: scene.resources, invalidate: vi.fn(),
     container: document.createElement("div"), internalState: { textureConfig: null },
@@ -1145,6 +1147,26 @@ function createOrchestratorTestHost(fixture?: "device" | "layers", withSimulatio
 
 describe("createRenderSceneOrchestrator", () => {
   beforeEach(() => { orchestratorTestState.reset() })
+
+  it.each([
+    { baseId: REGIONAL_DRAFT_ID, definitionId: REGIONAL_BUILDING_ID, hasPipelineLayers: false },
+    { baseId: WULING_DRAFT_ID, definitionId: "storager_1", hasPipelineLayers: true },
+  ])("按 $baseId 的独立场景源选择绘制实现", ({ baseId, definitionId, hasPipelineLayers }) => {
+    const { scene, stage, orchestrator } = createOrchestratorTestHost(undefined, false, createWorldDocument({ baseId }))
+    scene.editor.actions.createSinglePlacementDraft({
+      definitionId,
+      entityId: "installed-building",
+      centerGridPoint: { x: 0, y: 0 },
+    })
+    expect(scene.editor.actions.applyPlacementDraft()).toBe(true)
+
+    orchestrator.sync({ nowMs: 1200, deltaMs: 16.67 })
+    expect(orchestratorTestState.getCreatedSprites()).toEqual([
+      { kind: "generic", entityId: "installed-building", definitionId },
+    ])
+    if (hasPipelineLayers) expect(stage.addChildAt).toHaveBeenCalled()
+    else expect(stage.addChildAt).not.toHaveBeenCalled()
+  })
 
   it("leaves simulation playback advancement to the host scheduler", async () => {
     const { simulation, ticker, stage, orchestrator } = createOrchestratorTestHost("device", true)

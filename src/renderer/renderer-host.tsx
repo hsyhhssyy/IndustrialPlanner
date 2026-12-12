@@ -1,10 +1,11 @@
 import { Application } from "pixi.js";
 import { reaction } from "mobx";
 import type { RenderContract, RenderViewHandle, RenderViewStatus, SceneViewUpdate } from "@/domain/renderer";
-import type { SceneViewInput } from "@/domain/document/scene-view-input";
+import type { ScenePresentation, SceneViewInput } from "@/domain/document/scene-view-input";
 import type { SceneTimePolicy } from "@/domain/shared/scene-time";
 import { SceneClock } from "@/shared/timing/scene-clock";
 import { getRenderDiagnosticChannel } from "@/shared/render-diagnostics";
+import { isRegionalBaseId } from "@/shared/simulation-engine";
 import { createRenderSceneOrchestrator } from "./scene/render-scene-orchestrator";
 import { createTextureActions } from "./texture/texture-manager";
 import { RenderResourceScope } from "./texture";
@@ -14,7 +15,9 @@ import { createRenderSurface, type RenderSurface } from "./surface";
 import type { RenderSurfaceContext } from "./render-surface-context";
 import "./renderer-host.css";
 
-export type RenderHost = RenderContract;
+export type RenderHost = RenderContract & {
+  selectBaseScene(handle: RenderViewHandle, baseId: string): void;
+};
 interface RenderHostDomElements {
   placementGlowOverlay: HTMLDivElement;
   blueprintGlowOverlay: HTMLDivElement;
@@ -32,6 +35,7 @@ interface ViewEntry {
   dirty: boolean;
   suspensions: number;
   surface: RenderSurface | null;
+  selectBaseScene?: (baseId: string) => void;
   container: HTMLDivElement | null;
 }
 
@@ -92,6 +96,35 @@ function createRendererContainer(app: Application): {
   };
 }
 
+
+/** 每个视图按自己的活动文档选择绘制规则，可沿用同一 Pixi 视图及资源。 */
+function resolveSceneViewInput(input: SceneViewInput): SceneViewInput {
+  let previousPresentation: ScenePresentation | undefined;
+  let regionalPresentation: ScenePresentation | undefined;
+  const getSnapshot = (): ScenePresentation => {
+    const presentation = input.presentation.getSnapshot();
+    const { baseId } = input.source.snapshot.getSnapshot().document;
+    if (!isRegionalBaseId(baseId)) return presentation;
+    if (regionalPresentation === undefined || previousPresentation !== presentation) {
+      previousPresentation = presentation;
+      regionalPresentation = {
+        ...presentation,
+        settings: {
+          ...presentation.settings,
+          gameUseBlueprintStyleDeviceImages: false,
+          gameShowDeviceIcons: false,
+          gameAlwaysShowPowerRange: false,
+          regionalMultiBaseEnabled: false,
+        },
+      };
+    }
+    return regionalPresentation;
+  };
+  return { ...input, presentation: {
+    getSnapshot,
+    subscribe: (listener) => input.presentation.subscribe(() => listener(getSnapshot())),
+  } };
+}
 
 /** 构造无浏览器副作用；只有显式 mountView 才创建 Pixi Application。 */
 export function createRenderHost(): RenderHost {
@@ -162,6 +195,11 @@ export function createRenderHost(): RenderHost {
   };
 
   return {
+    selectBaseScene(handle, baseId) {
+      const view = entries.get(handle);
+      if (!view?.selectBaseScene) throw new Error("The scene view is not mounted.");
+      view.selectBaseScene(baseId);
+    },
     actions: {
       async mountView(options) {
         if (destroyed) throw new Error("Renderer disposed");
@@ -170,7 +208,7 @@ export function createRenderHost(): RenderHost {
         const handle = options.input.id + ":" + (++serial);
         const clock = new SceneClock(options.time);
         const entry: ViewEntry = {
-          handle, input: options.input, clock, time: options.time,
+          handle, input: resolveSceneViewInput(options.input), clock, time: options.time,
           resources: new RenderResourceScope(() => invalidate(entry)), cleanups: [],
           phase: "initializing", dirty: true, suspensions: 0, surface: null, container: null,
         };
@@ -211,6 +249,7 @@ export function createRenderHost(): RenderHost {
           const context: RenderSurfaceContext = { input: entry.input, app, container: dom.container, dom: dom.dom,
             textureManager: textures, internalState, resources: entry.resources, invalidate: () => invalidate(entry) };
           const scene = createRenderSceneOrchestrator(context, textures.performanceDiagnostics);
+          entry.selectBaseScene = scene.selectBaseScene;
           const ownedTextures = textures;
           entry.surface = createRenderSurface({ id: handle, app, scene,
             // Pixi 的 boolean true 同时释放全局资源池；单视图销毁必须保留其他 Application 的批次。

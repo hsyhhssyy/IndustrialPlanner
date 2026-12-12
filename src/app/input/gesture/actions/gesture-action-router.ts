@@ -30,6 +30,7 @@ export interface GestureActionRouterOptions<THost = unknown> {
   readonly getAppHost: () => THost;
   readonly getCanvas: () => CanvasInteractionController;
   readonly getShortcutBinding?: (shortcutId: ShortcutKeyId) => string;
+  readonly isShortcutAvailable?: (shortcutId: ShortcutKeyId) => boolean;
   readonly getShortcutInputLayer?: (
     event: KeyboardGestureEvent,
     context: GestureActionContext<THost>,
@@ -71,6 +72,7 @@ export class GestureActionRouter<THost = unknown> {
   private readonly getAppHost: () => THost;
   private readonly getCanvas: () => CanvasInteractionController;
   private readonly getShortcutBinding: ((shortcutId: ShortcutKeyId) => string) | null;
+  private readonly isShortcutAvailable: (shortcutId: ShortcutKeyId) => boolean;
   private readonly getShortcutInputLayer: ((
     event: KeyboardGestureEvent,
     context: GestureActionContext<THost>,
@@ -89,6 +91,7 @@ export class GestureActionRouter<THost = unknown> {
     this.getAppHost = options.getAppHost;
     this.getCanvas = options.getCanvas;
     this.getShortcutBinding = options.getShortcutBinding ?? null;
+    this.isShortcutAvailable = options.isShortcutAvailable ?? (() => true);
     this.getShortcutInputLayer = options.getShortcutInputLayer ?? null;
     this.getActiveTool = options.getActiveTool ?? null;
 
@@ -399,9 +402,7 @@ export class GestureActionRouter<THost = unknown> {
         ) {
           return false;
         }
-        const binding = route.binding.kind === "configurable"
-          ? this.getShortcutBinding?.(route.binding.shortcutId) ?? ""
-          : route.binding.value;
+        const binding = this.getDispatchBinding(route);
         return doesShortcutRouteMatchKeyboardEvent({
           binding,
           triggerPolicy: route.triggerPolicy,
@@ -523,6 +524,13 @@ export class GestureActionRouter<THost = unknown> {
     return false;
   }
 
+  private getDispatchBinding(route: ShortcutActionRoute<THost>): string {
+    if (route.binding.kind === "fixed") return route.binding.value;
+    const { shortcutId } = route.binding;
+    if (!this.isShortcutAvailable(shortcutId)) return "";
+    return this.getShortcutBinding?.(shortcutId) ?? "";
+  }
+
   private handleModuleEvent(
     module: GestureMappingModule<THost>,
     event: GestureEvent,
@@ -553,9 +561,7 @@ export class GestureActionRouter<THost = unknown> {
         continue;
       }
 
-      const binding = route.binding.kind === "configurable"
-        ? this.getShortcutBinding(route.binding.shortcutId)
-        : route.binding.value;
+      const binding = this.getDispatchBinding(route);
       if (!doesShortcutRouteMatchKeyboardEvent({
         binding,
         triggerPolicy: route.triggerPolicy,

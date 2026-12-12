@@ -1,6 +1,7 @@
 import {
   type WorldDocument,
   createWorldDocument,
+  DEFAULT_WORLD_BASE_ID,
 } from "@/domain/document/world-document";
 import {
   listFromIndexedDb,
@@ -21,6 +22,7 @@ export { normalizeWorldDocument } from "@/shared/storage/world-document-storage"
 import { reaction, runInAction } from "mobx";
 
 import { createLogger } from "@/shared/logging/logger";
+import { isRegionalMember } from "@/shared/simulation-engine";
 import type { EditorRuntimeHost } from "./editor-host";
 import { ensureProtocolCoreEntity } from "./ensure-protocol-core";
 import { EditorDocumentRepository } from "./document-repository";
@@ -84,7 +86,11 @@ export function createEditorDocumentRepository(options: {
 
 export function hookDocumentStorage(
   editorHost: EditorRuntimeHost,
-  options: { persistence?: "browser" | "memory"; initialDocument?: WorldDocument } = {},
+  options: {
+    persistence?: "browser" | "memory";
+    initialDocument?: WorldDocument;
+    canEnterBase?: (baseId: string) => boolean;
+  } = {},
 ): () => void {
   const repository = editorHost.internalDocuments;
   if (options.persistence === "memory") {
@@ -104,10 +110,12 @@ export function hookDocumentStorage(
     const active = editorHost.internalDocument.getSnapshot();
     const enabled = editorHost.services.app?.state.settings.regionalMultiBaseEnabled === true;
     const bases = editorHost.services.registry.baseDefinitions;
-    const region = bases.find((base) => base.id === active.baseId)?.tag;
-    const baseIds = enabled && region !== undefined
-      ? bases.filter((base) => base.tag === region).map((base) => base.id)
-      : [active.baseId];
+    const currentBase = bases.find((base) => base.id === active.baseId);
+    const baseIds = [active.baseId];
+    if (enabled && currentBase !== undefined) {
+      baseIds.push(...bases.filter((base) => base.id !== currentBase.id && isRegionalMember(base, currentBase))
+        .map((base) => base.id));
+    }
     const key = baseIds.join("\u0000");
     if (key === scopeKey) return;
     scopeKey = key;
@@ -146,7 +154,7 @@ export function hookDocumentStorage(
     }
   });
   void repository.initialize(() => options.initialDocument !== undefined
-    ? Promise.resolve(options.initialDocument) : resolveInitialDocument(editorHost));
+    ? Promise.resolve(options.initialDocument) : resolveInitialDocument(editorHost, options.canEnterBase));
   const stopModeReaction = reaction(
     () => editorHost.services.app?.state.settings.regionalMultiBaseEnabled === true,
     reconcileScope,
@@ -221,6 +229,7 @@ export function hookDocumentStorage(
 
 async function resolveInitialDocument(
   editorHost: EditorRuntimeHost,
+  canEnterBase?: (baseId: string) => boolean,
 ): Promise<WorldDocument> {
   const lastDocumentId = resolveLastDocumentId(editorHost);
   logger.info("resolveInitialDocument start", { lastDocumentId });
@@ -252,6 +261,13 @@ async function resolveInitialDocument(
     }
   }
 
+  if (document !== null && canEnterBase?.(document.baseId) === false) {
+    document = await resolveLatestWorldDocumentForBase({
+      baseId: DEFAULT_WORLD_BASE_ID,
+      latestDocumentIdByBaseId: editorHost.internalState.internalPersistState.latestDocumentIdByBaseId,
+    });
+  }
+
   if (document === null) {
     isNewDocument = true;
     document = createWorldDocument();
@@ -262,6 +278,7 @@ async function resolveInitialDocument(
   }
 
   // 确保协议核心实体在首次加载时即存在，与 loadLatestBaseDocument 路径保持一致。
+  // AI-CORRECTION 2026-12-12: 白垩洲无协议核心，仍沿用同一初始化入口。
   // AI-CORRECTION 2026-10-11: 草稿箱仅首次新建初始化核心，已有文档允许没有核心或包含多个核心。
   const result = ensureProtocolCoreEntity({
     document,

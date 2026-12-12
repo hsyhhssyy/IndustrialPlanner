@@ -3,6 +3,7 @@ import { runInAction } from "mobx";
 
 import type { AppHost } from "@/app/host/app-host";
 import type { WorldEntity } from "@/domain/document/world-document";
+import { REGIONAL_BUILDING_ID } from "@/shared/simulation-engine";
 import type { EntityDefinition } from "@/domain/registry/types/entity-definition";
 import type {
   EntityInspectorDeclaration,
@@ -492,7 +493,9 @@ function SelectionInspectorDeviceHeader({
         <div className={cm(styles, "selection-inspector-device-title-row")}>
           <h3>{resolveSelectedDeviceLabel(selectedDefinition, translate)}</h3>
         </div>
-        <p>{selectedEntity.id}</p>
+        <p>{selectedDefinition.id === REGIONAL_BUILDING_ID
+          ? `${translate("label.position")} (${selectedEntity.position.x}, ${selectedEntity.position.y})`
+          : selectedEntity.id}</p>
       </div>
       <SelectionInspectorActionStrip appHost={appHost} variant="inline" />
     </section>

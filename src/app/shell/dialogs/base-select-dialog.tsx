@@ -2,12 +2,15 @@ import { readOrangeBusinessDirectory, refreshOrangeBusiness } from "@/shared/sto
 import { readOrangeCloudAccount, subscribeToOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
 import { selectDocumentIdentity } from "@/shared/snapshot/world-document-selection";
 import { shallowSnapshotEqual } from "@/shared/snapshot/snapshot-selector";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { isDraftBase, REGIONAL_BASE_ID, REGIONAL_REGION, resolveIndustrialModeForBase } from "@/shared/simulation-engine";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { observer } from "mobx-react-lite";
 
 import type { AppHost } from "@/app/host/app-host";
+import { baseDisplayName } from "@/app/industrial-workbench";
 import { useEditorDocumentSnapshot } from "../hooks";
 import { DialogShell } from "@/app/shell/shared/dialog-shell";
+import { OverlayStackLayer } from "../shared";
 import type { EditorBaseDocumentSummary } from "@/domain/editor/editor-document";
 import type { BaseDefinition } from "@/domain/registry/types/base-definition";
 import styles from "@/app/shell/app-shell.module.scss";
@@ -19,10 +22,21 @@ function shouldUseImmersiveMaximizedDialog(
   return screenProfile.deviceClass === "mobile" || screenProfile.deviceClass === "tablet";
 }
 
+const WORKBENCH_INPUT_EVENTS = [
+  "pointerdown", "pointermove", "pointerup", "pointercancel",
+  "mousedown", "mousemove", "mouseup", "click", "dblclick", "auxclick", "contextmenu",
+  "touchstart", "touchmove", "touchend", "touchcancel", "wheel",
+  "keydown", "keyup", "keypress",
+  "beforeinput", "input", "change", "submit", "copy", "cut", "paste",
+  "dragstart", "dragenter", "dragover", "drop",
+] as const;
+
 export const BaseSelectDialog = observer(function BaseSelectDialog({
   appHost,
+  readRegionalModeEnabled,
 }: {
   appHost: AppHost;
+  readRegionalModeEnabled: () => boolean;
 }) {
   const t = appHost.actions.translate;
   const locale = appHost.state.settings.locale;
@@ -33,7 +47,11 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
   const isMobileCompactLayout = appHost.state.screenProfile.deviceClass === "mobile";
   const isPhoneLayout = appHost.state.screenProfile.deviceClass === "mobile";
   const isTabletLayout = appHost.state.screenProfile.deviceClass === "tablet";
+  const baseDefinitions = appHost.workspace.registry.baseDefinitions;
+  const regionalModeEnabled = readRegionalModeEnabled();
+  const [browsedRegion, setBrowsedRegion] = useState<string | null>(null);
   const [selectedBaseId, setSelectedBaseId] = useState<string | null>(null);
+  const submissionPending = useRef(false);
   const summaryRequest = useMemo(() => ({
     editor, visible: dialogState.visible, documentKey: currentDocument?.documentKey, sessionId, canSync,
   }), [editor, dialogState.visible, currentDocument?.documentKey, sessionId, canSync]);
@@ -43,7 +61,7 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
   const currentSummaryResult = summaryResult?.request === summaryRequest ? summaryResult : undefined;
   const isLoading = currentSummaryResult === undefined;
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<{ request: typeof summaryRequest; message: string } | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const copy = useMemo(() => (
     locale === "zh-CN"
@@ -71,18 +89,51 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
   const summaryError = currentSummaryResult && "error" in currentSummaryResult
     ? currentSummaryResult.error instanceof Error ? currentSummaryResult.error.message : copy.loadFailed
     : null;
-  const statusError = isSubmitting ? null : (submitError?.request === summaryRequest ? submitError.message : summaryError);
+  const statusError = isSubmitting ? null : (submitError ?? summaryError);
+
+  const groupedBases = useMemo(
+    () => groupBaseDefinitionsByTag(baseDefinitions.filter((base) => regionalModeEnabled || base.tag !== REGIONAL_REGION)),
+    [baseDefinitions, regionalModeEnabled],
+  );
+  const browsedGroup = groupedBases.find((group) => group.tag === browsedRegion);
+  const activeGroup = groupedBases.find((group) => group.bases.some((base) => base.id === currentDocument?.baseId));
+
+  useLayoutEffect(() => {
+    if (!isSubmitting) return;
+    const blockInputDuringSwitch = (event: Event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    for (const event of WORKBENCH_INPUT_EVENTS) {
+      window.addEventListener(event, blockInputDuringSwitch, { capture: true, passive: false });
+    }
+    return () => {
+      for (const event of WORKBENCH_INPUT_EVENTS) {
+        window.removeEventListener(event, blockInputDuringSwitch, true);
+      }
+    };
+  }, [isSubmitting]);
 
   useEffect(() => {
     if (!dialogState.visible) {
-      setIsSubmitting(false);
+      // AI-REMOVED 2026-12-12:
+      // Reason: 窗口隐藏不能提前结束工作台的切换锁。
+      // Trigger: REQ-027 要求等待目标激活成功或失败后再解锁。
+      // Evidence: 窗口可在切换处理结束前被关闭。
+      // Replacement: 本组件 handleConfirm 的 finally。
+      // Risk: Low
+      // Human Review: Required
+      //
+      // Original code:
+      // setIsSubmitting(false);
       setSubmitError(null);
       return;
     }
 
-    setSelectedBaseId(currentDocument?.baseId ?? appHost.workspace.registry.baseDefinitions[0]?.id ?? null);
+    setBrowsedRegion(activeGroup?.tag ?? null);
+    setSelectedBaseId(activeGroup ? currentDocument?.baseId ?? null : null);
     setSubmitError(null);
-  }, [appHost.workspace.registry.baseDefinitions, currentDocument?.baseId, dialogState.visible]);
+  }, [activeGroup, currentDocument?.baseId, dialogState.visible]);
 
   useEffect(() => {
     const { editor, visible } = summaryRequest;
@@ -118,39 +169,46 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
     };
   }, [summaryRequest, copy.loadFailed]);
 
-  const groupedBases = useMemo(
-    () => groupBaseDefinitionsByTag(appHost.workspace.registry.baseDefinitions),
-    [appHost.workspace.registry.baseDefinitions],
-  );
   const summaryByBaseId = useMemo(
     () => new Map(currentSummaryResult?.summaries?.map((summary) => [summary.baseId, summary])),
     [currentSummaryResult],
   );
 
   const handleClose = useCallback(() => {
-    if (isSubmitting) {
+    if (submissionPending.current) {
       return;
     }
 
     appHost.internalActions.closeDialog("base-select");
-  }, [appHost, isSubmitting]);
+  }, [appHost]);
 
-  const handleConfirm = async () => {
-    if (editor === null || selectedBaseId === null || isLoading || isSubmitting) {
+  const handleConfirm = async (targetBaseId: string | null) => {
+    if (editor === null || targetBaseId === null || submissionPending.current) {
       return;
     }
 
+    const targetBase = browsedGroup?.bases.find((base) => base.id === targetBaseId);
+    if (!targetBase || (targetBase.tag === REGIONAL_REGION && !readRegionalModeEnabled())) return;
+    if (targetBaseId === currentDocument?.baseId) {
+      handleClose();
+      return;
+    }
+
+    submissionPending.current = true;
     setIsSubmitting(true);
     setSubmitError(null);
 
     try {
-      await refreshOrangeBusiness(["world-documents"], selectedBaseId);
+      appHost.gestureAdapter.handleBlur();
+      await refreshOrangeBusiness(["world-documents"], targetBaseId);
       const activeAccount = readOrangeCloudAccount();
-      if (activeAccount.sessionId !== sessionId || activeAccount.canSync !== canSync) return;
-      const didLoad = await editor.actions.loadLatestBaseDocument(selectedBaseId);
+      if (activeAccount.sessionId !== sessionId || activeAccount.canSync !== canSync) {
+        throw new Error(locale === "zh-CN" ? "账号状态已变更，请重新选择基地。" : "Account changed. Select the base again.");
+      }
+      const didLoad = await editor.actions.loadLatestBaseDocument(targetBaseId);
 
       if (!didLoad) {
-        setSubmitError({ request: summaryRequest, message: copy.loadFailed });
+        setSubmitError(copy.loadFailed);
         return;
       }
 
@@ -183,25 +241,27 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
       // }
       appHost.internalActions.closeDialog("base-select");
     } catch (error) {
-      setSubmitError({ request: summaryRequest, message: error instanceof Error ? error.message : copy.loadFailed });
+      setSubmitError(error instanceof Error ? error.message : copy.loadFailed);
     } finally {
+      submissionPending.current = false;
       setIsSubmitting(false);
     }
   };
 
-  if (!dialogState.visible || editor === null) {
+  if ((!dialogState.visible || editor === null) && !isSubmitting) {
     return null;
   }
 
   const initialShellStyle: CSSProperties | undefined = dialogState.width === null && dialogState.height === null
     ? {
       width: isPhoneLayout ? "100%" : isTabletLayout ? "620px" : "560px",
-      height: isPhoneLayout ? "min(620px, 100%)" : isTabletLayout ? "620px" : "560px",
-      minHeight: isPhoneLayout ? "360px" : "420px",
+      height: isPhoneLayout ? "min(620px, 100%)" : isTabletLayout ? "470px" : "420px",
+      minHeight: isPhoneLayout ? "min(320px, 100%)" : "300px",
     }
     : undefined;
 
   return (
+    <>
     <DialogShell
       bodyClassName="base-select-dialog-body"
       className="base-select-dialog"
@@ -209,6 +269,7 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
       compactMobileLayout={isMobileCompactLayout}
       dialogKey="base-select"
       dialogState={dialogState}
+      dismissible={!isSubmitting}
       immersiveMaximized={dialogState.maximized && shouldUseImmersiveMaximizedDialog(appHost.state.screenProfile)}
       maximizeTitle={t("dialog.maximize")}
       onClose={handleClose}
@@ -229,13 +290,29 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
     >
       <div className={cm(styles, "base-select-dialog-content")}>
         <div className={cm(styles, "base-select-group-list")}>
-          {groupedBases.map((group) => (
-            <section className={cm(styles, "base-select-group")} key={group.tag}>
-              <h3>{group.tag}</h3>
+          {browsedGroup ? (
+            <section className={cm(styles, "base-select-group")} key={browsedGroup.tag}>
+              <div className={cm(styles, "base-select-group-heading")}>
+                <button
+                  className={cm(styles, "save-blueprint-secondary-button")}
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    setBrowsedRegion(null);
+                    setSelectedBaseId(null);
+                    setSubmitError(null);
+                  }}
+                  type="button"
+                >
+                  {t("workbench.base.returnToRegions")}
+                </button>
+                <h3>{regionDisplayName(browsedGroup.tag, t)}</h3>
+              </div>
               <div className={cm(styles, "base-select-option-list")}>
-                {group.bases.map((baseDefinition) => {
+                {browsedGroup.bases.map((baseDefinition) => {
                   const summary = summaryByBaseId.get(baseDefinition.id);
                   const selected = selectedBaseId === baseDefinition.id;
+                  const draft = isDraftBase(baseDefinition);
+                  const directEntry = draft || baseDefinition.id === REGIONAL_BASE_ID;
 
                   const meta = summary === undefined ? null : formatBaseSummary(copy, locale, summary);
 
@@ -249,11 +326,14 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
                       onClick={() => {
                         setSelectedBaseId(baseDefinition.id);
                         setSubmitError(null);
+                        if (directEntry) void handleConfirm(baseDefinition.id);
                       }}
                       type="button"
                     >
                       <span className={cm(styles, "base-select-option-main")}>
-                        <span className={cm(styles, "base-select-option-name")}>{baseDefinition.name}</span>
+                        <span className={cm(styles, "base-select-option-name")}>
+                          {baseDisplayName(baseDefinition, t)}
+                        </span>
                         {meta && <span className={cm(styles, "base-select-option-meta")}>
                           <span className={cm(styles, "base-select-option-meta-line")}>{meta.entityLine}</span>
                           <span className={cm(styles, "base-select-option-meta-line")}>{meta.timeLine}</span>
@@ -264,7 +344,36 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
                 })}
               </div>
             </section>
-          ))}
+          ) : (
+            <div className={cm(styles, "base-select-option-list", "base-select-region-list")}>
+              {groupedBases.map((group) => {
+                const firstBase = group.bases[0];
+                const mode = firstBase ? resolveIndustrialModeForBase(baseDefinitions, firstBase.id) : null;
+                return (
+                  <button
+                    className={cm(styles, "base-select-option")}
+                    disabled={isSubmitting}
+                    key={group.tag}
+                    onClick={() => {
+                      setBrowsedRegion(group.tag);
+                      setSelectedBaseId(group === activeGroup ? currentDocument?.baseId ?? null : null);
+                      setSubmitError(null);
+                    }}
+                    type="button"
+                  >
+                    <span className={cm(styles, "base-select-option-main")}>
+                      <span className={cm(styles, "base-select-option-name")}>{regionDisplayName(group.tag, t)}</span>
+                      {mode && (
+                        <span className={cm(styles, "base-select-option-meta")}>
+                          {t(mode === "factorio" ? "workbench.base.mode.pipeline" : "workbench.base.mode.regional")}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
         <div className={cm(styles, "base-select-actions")}>
           <div className={cm(styles, "base-select-status")} role={statusError === null ? "status" : "alert"}>
@@ -278,26 +387,42 @@ export const BaseSelectDialog = observer(function BaseSelectDialog({
           >
             {copy.cancel}
           </button>
-          <button
-            className={cm(styles, "save-blueprint-primary-button")}
-            disabled={isLoading || isSubmitting || selectedBaseId === null}
-            onClick={() => {
-              void handleConfirm();
-            }}
-            type="button"
-          >
-            {copy.confirm}
-          </button>
+          {browsedGroup?.bases.some((base) => !isDraftBase(base) && base.id !== REGIONAL_BASE_ID) && (
+            <button
+              className={cm(styles, "save-blueprint-primary-button")}
+              disabled={isSubmitting || selectedBaseId === null}
+              onClick={() => {
+                void handleConfirm(selectedBaseId);
+              }}
+              type="button"
+            >
+              {copy.confirm}
+            </button>
+          )}
         </div>
       </div>
     </DialogShell>
+    <OverlayStackLayer kind="system" layerId="base-switch" visible={isSubmitting}>
+      {({ zIndex }) => (
+        <div className={cm(styles, "base-switch-overlay")} style={{ zIndex }}>
+          <div className={cm(styles, "base-switch-notice")} role="status">{t("workbench.base.switching")}</div>
+        </div>
+      )}
+    </OverlayStackLayer>
+    </>
   );
 });
+
+function regionDisplayName(tag: string, translate: AppHost["actions"]["translate"]): string {
+  if (tag === "四号谷地") return translate("workbench.base.valley4");
+  if (tag === "武陵") return translate("workbench.base.wuling");
+  return tag;
+}
 
 function groupBaseDefinitionsByTag(
   baseDefinitions: readonly BaseDefinition[],
 ): Array<{ tag: string; bases: BaseDefinition[] }> {
-  const TAG_ORDER: Record<string, number> = { "四号谷地": 0, "武陵": 1, "草稿箱": 100 };
+  const TAG_ORDER: Record<string, number> = { "四号谷地": 0, "武陵": 1, [REGIONAL_REGION]: 2 };
   const groups: Array<{ tag: string; bases: BaseDefinition[] }> = [];
   const groupByTag = new Map<string, BaseDefinition[]>();
 
@@ -319,6 +444,10 @@ function groupBaseDefinitionsByTag(
     return orderA - orderB;
   });
 
+  for (const group of groups) {
+    group.bases.sort((a, b) => Number(isDraftBase(b)) - Number(isDraftBase(a)));
+  }
+
   return groups;
 }
 
@@ -331,7 +460,8 @@ function formatBaseSummary(
   locale: AppHost["state"]["settings"]["locale"],
   summary: EditorBaseDocumentSummary,
 ): { entityLine: string; timeLine: string } {
-  const entityLine = `${summary.entityCount} ${copy.entityUnit}`;
+  const unit = locale === "en-US" && summary.entityCount === 1 ? "device" : copy.entityUnit;
+  const entityLine = `${summary.entityCount} ${unit}`;
   const updatedAt = formatTimestamp(locale, summary.updatedAt);
   const timeLine = `${updatedAt ?? copy.noEdit}`;
 

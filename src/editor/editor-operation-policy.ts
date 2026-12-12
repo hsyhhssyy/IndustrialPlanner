@@ -1,9 +1,22 @@
 import type { EditorAction } from "@/domain/editor/editor-action";
+import { EntityCollectionType } from "@/domain/editor/types/editor-types";
 import type { EditorHistoryActionType } from "@/domain/editor/editor-history";
 import type { CanvasOperationAvailability, CanvasOperationId } from "@/domain/shared/canvas-operation";
 import type { LogisticsDraftActionResult } from "@/domain/shared/logistics";
 
 export const AVAILABLE_OPERATION: CanvasOperationAvailability = Object.freeze({ supported: true, enabled: true, reason: null });
+export const UNAVAILABLE_OPERATION: CanvasOperationAvailability = Object.freeze({ supported: false, enabled: false, reason: null });
+
+const REGIONAL_VIEW_OPERATIONS: ReadonlySet<CanvasOperationId> = new Set([
+  "exit", "select", "open-inspector", "pan-viewport", "zoom-viewport", "rotate-viewport",
+]);
+const REGIONAL_DRAFT_OPERATIONS: ReadonlySet<CanvasOperationId> = new Set([
+  "confirm-placement", "cancel-placement", "rotate-placement", "undo", "redo", "quick-place",
+]);
+
+export function isRegionalEditorOperationSupported(operation: CanvasOperationId, draft: boolean): boolean {
+  return REGIONAL_VIEW_OPERATIONS.has(operation) || (draft && REGIONAL_DRAFT_OPERATIONS.has(operation));
+}
 
 const ACTION_OPERATIONS: Record<keyof EditorAction, CanvasOperationId | null> = {
 // AI-REMOVED 2026-11-12: Reason: 相机移至 View；Trigger: REQ-048 D4；Evidence: 旧 viewport 已退役；Replacement: EditorView；Risk: 消费者待迁移；Human Review: Required
@@ -61,6 +74,7 @@ export function guardEditorActions(actions: EditorAction, options: {
   readonly getOperationAvailability: (operation: CanvasOperationId) => CanvasOperationAvailability;
   readonly allowDocumentMaintenance: boolean;
   readonly isDisposed: () => boolean;
+  readonly isRegionalDocument?: () => boolean;
 }): EditorAction {
   const ownerActions = new Set<keyof EditorAction>(["loadLatestBaseDocument", "applySynchronizedDocument", "removeSynchronizedBaseDocument", "writeDocumentSettings"]);
   for (const name of Object.keys(ACTION_OPERATIONS) as Array<keyof EditorAction>) {
@@ -69,8 +83,13 @@ export function guardEditorActions(actions: EditorAction, options: {
     const operation = ACTION_OPERATIONS[name];
     Object.defineProperty(actions, name, { configurable: true, enumerable: true, writable: true,
       value: (...args: unknown[]) => {
+        let requiredOperation = operation;
+        if ((operation === "move" || operation === "rotate-placement") && options.isRegionalDocument?.() === true) {
+          if (!isPlacementPreviewTransform(name, args[0])) return resolveRejectedActionResult(name);
+          requiredOperation = operation === "move" ? "confirm-placement" : operation;
+        }
         if (options.isDisposed() || (!options.allowDocumentMaintenance && ownerActions.has(name))
-          || (operation !== null && !isOperationAvailable(options.getOperationAvailability, operation))) {
+          || (requiredOperation !== null && !isOperationAvailable(options.getOperationAvailability, requiredOperation))) {
           return resolveRejectedActionResult(name);
         }
         return Reflect.apply(original, actions, args);
@@ -78,6 +97,16 @@ export function guardEditorActions(actions: EditorAction, options: {
     });
   }
   return actions;
+}
+
+function isPlacementPreviewTransform(name: keyof EditorAction, argument: unknown): boolean {
+  if (name === "moveCollectionTo" || name === "rotateCollectionToSnapOnBuilding") {
+    return typeof argument === "object" && argument !== null && "collectionType" in argument
+      && argument.collectionType === EntityCollectionType.preview;
+  }
+  return (name === "moveCollectionCenterPointTo" || name === "rotateCollection"
+    || name === "rotateCollectionAroundCenterPoint" || name === "rotateCollectionAroundPivotCell")
+    && argument === EntityCollectionType.preview;
 }
 
 function resolveRejectedActionResult(name: keyof EditorAction): unknown {

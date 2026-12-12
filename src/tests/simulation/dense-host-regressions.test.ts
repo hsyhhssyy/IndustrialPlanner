@@ -643,12 +643,10 @@ describe("ST2-RQ-023 dense host regressions", () => {
   it("starts regional multi-base mode through the dense SimulationHost", async () => {
     const registry = createRegistryContract();
     const currentDocument = createWorldDocument({ baseId: "wuling_protocol_core" });
-    const workspace = createDenseTestWorkspace({
-      currentDocument,
-      registry,
-      readLatestBaseDocuments: async (baseIds) =>
-        baseIds.map((baseId) => createWorldDocument({ baseId })),
-    });
+    const readLatestBaseDocuments = vi.fn(async (baseIds: readonly string[]) =>
+      baseIds.map((baseId) => createWorldDocument({ baseId }))
+    );
+    const workspace = createDenseTestWorkspace({ currentDocument, registry, readLatestBaseDocuments });
     const host = createSimulationHost(workspace, {
       engineKind: "factorio-dense",
       workerMode: "runtime",
@@ -660,6 +658,10 @@ describe("ST2-RQ-023 dense host regressions", () => {
 
       expect(host.state.runningState).toBe("start");
       expect(host.state.simulationMode).toBe(SIMULATION_MODE.regionalMultiBase);
+      const readBaseIds = readLatestBaseDocuments.mock.calls[0]?.[0];
+      expect(readBaseIds).toHaveLength(6);
+      expect(readBaseIds).toContain(currentDocument.baseId);
+      expect(readBaseIds).not.toContain("draft_box");
       expect(host.internalState.runtimeStatus).toMatchObject({
         mode: "running",
         error: null,
@@ -675,7 +677,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
     const registry = createRegistryContract();
     const currentBaseId = "wuling_protocol_core";
     const nextBaseId = registry.baseDefinitions.find(
-      (definition) => definition.tag === "武陵" && definition.id !== currentBaseId,
+      (definition) => definition.tag === "武陵" && !definition.isDraft && definition.id !== currentBaseId,
     )!.id;
     const blueprint = loadBlueprintVariantFromFile(
       "src/tests/fixtures/blueprints/simulation/dense-host-regressions/index.json",
@@ -684,7 +686,7 @@ describe("ST2-RQ-023 dense host regressions", () => {
     );
     const documentsByBaseId = Object.fromEntries(
       registry.baseDefinitions
-        .filter((definition) => definition.tag === "武陵")
+        .filter((definition) => definition.tag === "武陵" && !definition.isDraft)
         .map((definition) => {
           const document = definition.id === currentBaseId || definition.id === nextBaseId
             ? createWorldDocumentFromBlueprint(blueprint)
@@ -894,14 +896,14 @@ describe("ST2-RQ-023 dense host regressions", () => {
     const registry = createRegistryContract();
     const currentBaseId = "wuling_protocol_core";
     const backgroundBaseId = registry.baseDefinitions.find(
-      (definition) => definition.tag === "武陵" && definition.id !== currentBaseId,
+      (definition) => definition.tag === "武陵" && !definition.isDraft && definition.id !== currentBaseId,
     )!.id;
     const blueprint = loadBlueprintFromFile(
       "src/tests/fixtures/blueprints/simulation/regional-long-run/scene-01-region-long-consumer-2d13761d.schema7.json",
     );
     const documentsByBaseId = Object.fromEntries(
       registry.baseDefinitions
-        .filter((definition) => definition.tag === "武陵")
+        .filter((definition) => definition.tag === "武陵" && !definition.isDraft)
         .map((definition) => {
           const document = definition.id === currentBaseId || definition.id === backgroundBaseId
             ? createWorldDocumentFromBlueprint(blueprint)
@@ -969,11 +971,11 @@ describe("ST2-RQ-023 dense host regressions", () => {
     const registry = createRegistryContract();
     const currentBaseId = "wuling_protocol_core";
     const backgroundBaseId = registry.baseDefinitions.find(
-      (definition) => definition.tag === "武陵" && definition.id !== currentBaseId,
+      (definition) => definition.tag === "武陵" && !definition.isDraft && definition.id !== currentBaseId,
     )!.id;
     const documentsByBaseId = Object.fromEntries(
       registry.baseDefinitions
-        .filter((definition) => definition.tag === "武陵")
+        .filter((definition) => definition.tag === "武陵" && !definition.isDraft)
         .map((definition) => {
           const document = definition.id === currentBaseId || definition.id === backgroundBaseId
             ? createWorldDocumentFromBlueprint(loadBlueprintVariantFromFile(
@@ -1226,18 +1228,25 @@ describe("ST2-RQ-023 dense host regressions", () => {
     }
   });
 
-  it("starts a one-base dense regional session for the draft box", async () => {
+  it("isolates the draft box while multi-base mode is enabled", async () => {
     const registry = createRegistryContract();
     const currentDocument = createWorldDocument({ baseId: "draft_box" });
-    registry.baseDefinitions = registry.baseDefinitions.filter((definition) =>
-      definition.id === currentDocument.baseId
+    // AI-REMOVED 2026-12-12:
+    // Reason: 草稿隔离回归需要保留同区的正式基地
+    // Trigger: 武陵草稿箱与正式基地共享地区，只有正式基地参加多基地仿真
+    // Evidence: 本用例直接核对后台读档及会话的运行范围
+    // Replacement: 保留完整 Registry，断言没有请求其他基地
+    // Risk: Low
+    // Human Review: Required
+    //
+    // Original code:
+    // registry.baseDefinitions = registry.baseDefinitions.filter((definition) =>
+    //   definition.id === currentDocument.baseId
+    // );
+    const readLatestBaseDocuments = vi.fn(async (baseIds: readonly string[]) =>
+      baseIds.map((baseId) => createWorldDocument({ baseId }))
     );
-    const workspace = createDenseTestWorkspace({
-      currentDocument,
-      registry,
-      readLatestBaseDocuments: async (baseIds) =>
-        baseIds.map((baseId) => createWorldDocument({ baseId })),
-    });
+    const workspace = createDenseTestWorkspace({ currentDocument, registry, readLatestBaseDocuments });
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const host = createSimulationHost(workspace, {
       engineKind: "factorio-dense",
@@ -1249,7 +1258,8 @@ describe("ST2-RQ-023 dense host regressions", () => {
       await host.actions.start();
 
       expect(host.state.runningState).toBe("start");
-      expect(host.state.simulationMode).toBe(SIMULATION_MODE.regionalMultiBase);
+      expect(host.state.simulationMode).toBe(SIMULATION_MODE.singleBase);
+      expect(readLatestBaseDocuments).not.toHaveBeenCalled();
       expect(host.queries.getWarehouseStats()).not.toBeNull();
       expect(consoleError).not.toHaveBeenCalled();
     } finally {

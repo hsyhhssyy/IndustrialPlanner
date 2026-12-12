@@ -90,7 +90,8 @@ import { createModuleBalancingSyncSources } from "@/app/module-balancing-sync-so
 //
 // Original code:
 // import { regionalSimulationUiState } from "@/app/state/regional-simulation-ui-state";
-import { USER_SETTINGS_DIALOG_LOCAL_STORAGE_KEY } from "@/app/shell/state/settings-dialog-state";
+import { USER_SETTINGS_DIALOG_LOCAL_STORAGE_KEY, readWorkbenchRegionalModeEnabled } from "@/app/shell/state/settings-dialog-state";
+import { isRegionalBaseId } from "@/shared/simulation-engine";
 import { readFromLocalStorage } from "@/shared/storage/browser-storage";
 import { createSyncHost } from "@/sync";
 import "@/styles/global.scss";
@@ -351,6 +352,8 @@ async function mountWorkbench(
   // AI-CORRECTION 2026-10-08: 组合根保留具体 Host 供全局迁移结算与刷新，不增加 Domain 属性。
   // AI-CORRECTION 2026-10-09: 启动迁移先于 Host；不再保留运行期刷新引用。
   const editorHost = createEditorHost(workspace, {
+    canEnterBase: (baseId) => !isRegionalBaseId(baseId) || readWorkbenchRegionalModeEnabled(),
+    beforeBaseActivation: (baseId) => renderHost.selectBaseScene(mainRenderView.handle, baseId),
     beforeDocumentChange: () => viewPersistence?.flush(),
     captureOperationGuard: () => {
       const selection = appHost.mainCanvas.state.toolInfo.darkPipeLink;

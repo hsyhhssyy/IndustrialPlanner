@@ -12,6 +12,7 @@ import { FullscreenToggleButton } from "@/app/shell/layout/fullscreen-toggle-but
 import { preventTouchPointerCompatibilityMouseEvents } from "@/app/shell/shared/ui-shell-null-handlers";
 import { WorkbenchIcon } from "@/app/shell/shared/workbench-icons";
 import type { AppHost } from "@/app/host/app-host";
+import { useMultiBaseSetting, useRegionalWorkbench } from "../hooks";
 import { observer } from "mobx-react-lite";
 import type {
   MouseEvent as ReactMouseEvent,
@@ -209,7 +210,7 @@ export const SimulationSpeedButtons = observer(function SimulationSpeedButtons({
 
   return (
     <>
-      {SIMULATION_SPEED_OPTIONS.map((speed) => (
+      {(simulation?.speedOptions ?? SIMULATION_SPEED_OPTIONS).map((speed) => (
         <button
           key={speed}
           aria-label={`${t("statusBar.speed")} ${formatSimulationSpeedLabel(speed)}`}
@@ -251,12 +252,14 @@ export const TimelineButton = observer(function TimelineButton({
   appHost: AppHost;
   className: string;
 }) {
+  const multiBase = useMultiBaseSetting(appHost);
+  if (useRegionalWorkbench(appHost)) return null;
   const label = appHost.actions.translate("timelineDialog.title");
   const active = appHost.internalState.workbench.dialogState.timeline.visible;
   const simulation = appHost.workspace.simulation;
   // AI-CORRECTION 2026-09-20: 停止态时间轴入口属于下一次会话配置，不能读取上一次会话的 SimulationMode。
   const disabled = simulation?.engineKind == null || (simulation.state.runningState === "stop"
-      ? appHost.state.settings.regionalMultiBaseEnabled
+      ? multiBase
       : simulation.state.simulationMode === SIMULATION_MODE.regionalMultiBase);
 
   return (

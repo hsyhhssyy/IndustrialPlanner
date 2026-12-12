@@ -2,6 +2,7 @@ import type { ScenePresentation } from "@/domain/document/scene-view-input"
 import type { EntityDefinition } from "@/domain/registry/types/entity-definition"
 import type { SceneViewInput } from "@/domain/document/scene-view-input"
 import { EntityCollectionType } from "@/domain/editor/types/editor-types"
+import { REGIONAL_BUILDING_ID } from "@/shared/simulation-engine"
 
 const DEVICE_SPRITE_PREFIX = "device-sprite-"
 const DEVICE_MASK_PREFIX = "device-masks-"
@@ -101,15 +102,14 @@ export function resolveDeviceBodyPresentation(
 ) {
   const blueprint = options.forceBlueprint || readSimplifiedDeviceIconPreference(app)
   const stateSpriteId = options.visualKey ? `${definition.spriteId}--${options.visualKey}` : definition.spriteId
+  const bodyTextureKey = blueprint ? `${BLUEPRINT_SPRITE_PREFIX}${definition.spriteId}` : `${DEVICE_SPRITE_PREFIX}${stateSpriteId}`
   return {
     blueprint,
     spriteOffset: blueprint ? definition.spriteOffset?.blueprint : definition.spriteOffset?.topView,
-    bodyTextureKey: blueprint
-      ? `${BLUEPRINT_SPRITE_PREFIX}${definition.spriteId}`
-      : `${DEVICE_SPRITE_PREFIX}${stateSpriteId}`,
-    maskTextureKey: blueprint
-      ? `${BLUEPRINT_MASK_PREFIX}${definition.spriteId}`
-      : `${DEVICE_MASK_PREFIX}${stateSpriteId}`,
+    bodyTextureKey,
+    // 白垩洲测试建筑只有俯视素材，用主体的透明边界绘制预览。
+    maskTextureKey: definition.id === REGIONAL_BUILDING_ID ? bodyTextureKey
+      : blueprint ? `${BLUEPRINT_MASK_PREFIX}${definition.spriteId}` : `${DEVICE_MASK_PREFIX}${stateSpriteId}`,
     animation: !blueprint && options.allowAnimation && app?.settings.gamePlayDeviceAnimations
       ? definition.spriteAnimation ?? null
       : null,

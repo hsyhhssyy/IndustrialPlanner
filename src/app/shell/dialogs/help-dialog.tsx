@@ -6,6 +6,9 @@ import { DialogShell, type DialogShellTab } from "@/app/shell/shared/dialog-shel
 import { HELP_DIALOG_TAB_IDS, type HelpDialogTabId } from "@/app/state/state-impl";
 import styles from "@/app/shell/app-shell.module.scss";
 import { cm } from "@/app/shell/shared/css-module-class";
+import { useEditorDocumentSnapshot } from "../hooks";
+import { isRegionalBaseId } from "@/shared/simulation-engine";
+import { selectDocumentBaseId } from "@/shared/snapshot/world-document-selection";
 import { OperationGuideContent } from "@/app/shell/dialogs/help-dialog-operation-guide";
 import { ChangelogSection } from "@/app/shell/dialogs/changelog-section";
 import { GettingStartedContent } from "@/app/shell/dialogs/help-dialog-getting-started";
@@ -42,8 +45,12 @@ const HELP_DIALOG_TABS: Array<{
 export const HelpDialog = observer(function HelpDialog({ appHost }: { appHost: AppHost }) {
   const t = appHost.actions.translate;
   const dialogState = appHost.internalState.workbench.dialogState.help;
+  const baseId = useEditorDocumentSnapshot(appHost.workspace.editor, selectDocumentBaseId);
   const isMobileCompactLayout = appHost.state.screenProfile.deviceClass === "mobile";
-  const tabs: DialogShellTab[] = HELP_DIALOG_TABS.map((tab) => {
+  const visibleTabs = baseId !== null && isRegionalBaseId(baseId)
+    ? HELP_DIALOG_TABS.filter(tab => tab.id === "shortcuts" || tab.id === "version")
+    : HELP_DIALOG_TABS;
+  const tabs: DialogShellTab[] = visibleTabs.map((tab) => {
     let content: ReactNode;
     if (tab.id === "getting-started") {
       content = (
@@ -55,6 +62,7 @@ export const HelpDialog = observer(function HelpDialog({ appHost }: { appHost: A
       content = (
         <div className={cm(styles, "help-dialog-content")}>
           <OperationGuideContent
+            baseId={baseId}
             deviceClass={appHost.state.screenProfile.deviceClass}
             getShortcut={(key) => appHost.internalActions.getKeyboardShortcutFor(key)}
             settings={appHost.state.settings}

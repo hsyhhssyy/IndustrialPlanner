@@ -42,6 +42,7 @@ import type {
   EntityPlacementDefaults,
 } from "@/domain/registry/types/entity-definition";
 import type { ItemDefinition } from "@/domain/registry/types/item-definition";
+import { REGIONAL_BUILDING_ID, REGIONAL_DRAFT_ID } from "@/shared/simulation-engine";
 import {
   INSPECTOR_TYPE,
   type EntityInspectorDeclaration,
@@ -6528,6 +6529,24 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
     ],
   }),
   ...WULING_FENCE_DEFINITIONS.map(createEntityDefinition),
+  createEntityDefinition({
+    id: REGIONAL_BUILDING_ID,
+    displayOrder: 513,
+    nameKey: "registry.entity.regional_test_building.name",
+    spriteId: REGIONAL_BUILDING_ID,
+    iconPath: "3d-top-view/sprites/regional_test_building.webp",
+    footprint: { width: 3, height: 3 },
+    spriteOffset: { topView: { x: 0, y: 0, width: 3, height: 3 } },
+    uiGroup: "basicProduction",
+    tags: [],
+    placementWhitelist: [{ baseId: REGIONAL_DRAFT_ID }],
+    requiresPower: false,
+    powerDemand: 0,
+    placementBehaviors: [],
+    portGroups: [],
+    portStorageBindings: [],
+    storageSlotGroups: [],
+  }),
 ];
 
 // AI-REMOVED 2026-11-26:

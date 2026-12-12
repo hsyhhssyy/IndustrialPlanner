@@ -6,10 +6,11 @@ const TEN_MINUTE_EPOCHS = 1200;
 
 // AI-CORRECTION 2026-10-10: 新增农牧用地后，武陵共有五个基地入口，长跑覆盖全部五基地。
 // AI-CORRECTION 2026-11-25: 新增旧水坝建设点后武陵共有六个基地入口，长跑覆盖全部六基地。
+// AI-CORRECTION 2026-12-12: 六个正式基地参加联算，武陵草稿箱单独运行。
 describe("武陵六基地区域会话 10 分钟长跑", () => {
   it("六个武陵基地在同一会话中推进十分钟", { timeout: 120_000 }, async () => {
     const registry = createRegistryContract();
-    const baseIds = registry.baseDefinitions.filter(({ tag }) => tag === "武陵").map(({ id }) => id);
+    const baseIds = registry.baseDefinitions.filter(({ tag, isDraft }) => tag === "武陵" && !isDraft).map(({ id }) => id);
     expect(baseIds).toHaveLength(6);
     const report = await runRegionalBlueprintSimulation({
       registry,

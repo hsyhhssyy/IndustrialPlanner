@@ -11,7 +11,7 @@ import { createSnapshotStore } from "@/shared/snapshot/snapshot-store";
 
 import {
   createSimulationHost,
-  SUPPORTED_SIMULATION_ENGINE_KINDS,
+  SUPPORTED_BLUEPRINT_ENGINE_KINDS,
   type SimulationEngineKind,
 } from "@/simulation/simulation-host";
 // AI-REMOVED 2026-09-04:
@@ -33,7 +33,7 @@ import type {
 
 type TransportClassSummary = "strict-belt" | "strict-pipe";
 
-export const BLUEPRINT_SIMULATION_ENGINE_KINDS = SUPPORTED_SIMULATION_ENGINE_KINDS;
+export const BLUEPRINT_SIMULATION_ENGINE_KINDS = SUPPORTED_BLUEPRINT_ENGINE_KINDS;
 
 export interface RunBlueprintSimulationOptions {
   readonly blueprint: BlueprintDocument;
@@ -330,14 +330,14 @@ export function resolveConfiguredSimulationEngineKind(): SimulationEngineKind {
   if (configured === undefined || configured === "") {
     return "factorio-dense";
   }
-  const engineKind = SUPPORTED_SIMULATION_ENGINE_KINDS.find(
+  const engineKind = SUPPORTED_BLUEPRINT_ENGINE_KINDS.find(
     (candidate) => candidate === configured,
   );
   if (engineKind !== undefined) {
     return engineKind;
   }
   throw new Error(
-    `Unsupported SIMULATION_TEST_ENGINE "${configured}"; expected one of: ${SUPPORTED_SIMULATION_ENGINE_KINDS.join(", ")}.`,
+    `Unsupported SIMULATION_TEST_ENGINE "${configured}"; expected one of: ${SUPPORTED_BLUEPRINT_ENGINE_KINDS.join(", ")}.`,
   );
 }
 

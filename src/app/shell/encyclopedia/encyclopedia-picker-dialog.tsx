@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { observer } from "mobx-react-lite";
 
 import type { AppHost } from "@/app/host/app-host";
+import { useRegionalWorkbench } from "../hooks";
 import { DialogShell } from "@/app/shell/shared/dialog-shell";
 import {
   EncyclopediaBrowser,
@@ -40,6 +41,7 @@ export const EncyclopediaPickerDialog = observer(function EncyclopediaPickerDial
   appHost: AppHost;
 }) {
   const controller = appHost.encyclopediaPicker;
+  const regional = useRegionalWorkbench(appHost);
   const t = appHost.actions.translate;
   const isTouch = shouldUseImmersiveMaximizedDialog(appHost.state.screenProfile);
   const isMobileCompactLayout = appHost.state.screenProfile.deviceClass === "mobile";
@@ -51,8 +53,8 @@ export const EncyclopediaPickerDialog = observer(function EncyclopediaPickerDial
     selectedActivityIds: appHost.internalState.settings.selectedActivityIds,
   });
   const index = useMemo(
-    () => buildEncyclopediaIndex(registry),
-    [registry],
+    () => buildEncyclopediaIndex(registry, undefined, undefined, regional),
+    [registry, regional],
   );
 
   return (

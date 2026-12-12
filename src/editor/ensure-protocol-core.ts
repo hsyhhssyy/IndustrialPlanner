@@ -10,6 +10,7 @@ import { allowsFreeProtocolCorePlacement, PRIMARY_PROTOCOL_CORE_DEFINITION_ID, r
  * AI-CORRECTION 2026-09-18: 核心类型由基地决定；已有错误类型原位替换，多余核心同步清理。
  * AI-CORRECTION 2026-10-10: 无核心基地不注入核心，并清理已有核心及关联连线。
  * AI-CORRECTION 2026-10-11: 带草稿箱标记的基地仅新建时初始化主核心；加载已有文档不补回、不归一化、不去重。
+ * AI-CORRECTION 2026-12-12: 上行针对流水线草稿。白垩洲正式与草稿均无协议核心。
  */
 export function ensureProtocolCoreEntity(options: {
   document: WorldDocument;

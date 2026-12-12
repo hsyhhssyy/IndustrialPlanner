@@ -1,6 +1,8 @@
 import { type ReactNode, useMemo } from "react";
 
 import { SHORTCUT_KEY } from "@/app/actions";
+import { supportsShortcut } from "@/app/industrial-workbench";
+import { isRegionalBaseId, REGIONAL_DRAFT_ID } from "@/shared/simulation-engine";
 import type { AppSettings } from "@/domain/app/types/app-types";
 import type { DeviceClass } from "@/domain/app/types/screen-profile";
 import styles from "@/app/shell/app-shell.module.scss";
@@ -10,6 +12,7 @@ import { KeyboardShortcutPrompt } from "@/app/shell/shared";
 type ShortcutResolver = (key: string) => string;
 
 interface GuideRow {
+  pipelineOnly?: boolean;
   /** 操作名称 */
   label: string;
   /** PC 键鼠操作说明（null 表示不可用） */
@@ -21,6 +24,8 @@ interface GuideRow {
 }
 
 interface GuideGroup {
+  pipelineOnly?: boolean;
+  draftOnlyInRegional?: boolean;
   title: string;
   rows: GuideRow[];
 }
@@ -87,26 +92,28 @@ function buildGuideData(resolveShortcut: ShortcutResolver, ss: SettingsSnapshot)
       title: "选择操作",
       rows: [
         { label: "点选单个设备", pc: "左键点击设备", touch: "单指点击设备" },
-        { label: "框选多个设备", pc: marqueePC, touch: marqueeTouch },
-        { label: "移动已选中设备", pc: movePC, touch: "长按已选中设备后拖拽" },
-        { label: "增减多选", pc: <>按住 {keyboard("Ctrl")} 再左键点击设备</>, touch: null },
+        { pipelineOnly: true, label: "框选多个设备", pc: marqueePC, touch: marqueeTouch },
+        { pipelineOnly: true, label: "移动已选中设备", pc: movePC, touch: "长按已选中设备后拖拽" },
+        { pipelineOnly: true, label: "增减多选", pc: <>按住 {keyboard("Ctrl")} 再左键点击设备</>, touch: null },
         { label: "取消选择", pc: <>右键点击空白处 / {keyboard("Esc")}</>, touch: "点击空白处或取消按钮" },
       ],
     },
     {
+      draftOnlyInRegional: true,
       title: "放置设备",
       rows: [
         { label: "旋转预览", pc: <>按 {keyboard(s(SHORTCUT_KEY.ROTATE))}</>, touch: "点击旋转按钮", shortcutKey: SHORTCUT_KEY.ROTATE },
         { label: "确认放置", pc: "左键点击画布", touch: "点击确认按钮或目标位置" },
-        { label: "连续放置", pc: <>按住 {keyboard("Shift")} 点击</>, touch: "打开连续放置开关" },
+        { pipelineOnly: true, label: "连续放置", pc: <>按住 {keyboard("Shift")} 点击</>, touch: "打开连续放置开关" },
         { label: "取消放置", pc: <>右键 / {keyboard("Esc")}</>, touch: "点击取消按钮" },
-        { label: "切换传送带", pc: <>按 {keyboard(s(SHORTCUT_KEY.PLACE_CONVEYOR))}</>, touch: "在面板中切换", shortcutKey: SHORTCUT_KEY.PLACE_CONVEYOR },
-        { label: "切换管道", pc: <>按 {keyboard(s(SHORTCUT_KEY.PLACE_PIPE))}</>, touch: "在面板中切换", shortcutKey: SHORTCUT_KEY.PLACE_PIPE },
-        { label: "分类快速选取", pc: <>{keyboard("X")} {keyboard("G")} {keyboard("C")} {keyboard("V")} {keyboard("B")} + 数字 {keyboard("1")}–{keyboard("0")}</>, touch: null },
-        { label: "放置后保持", pc: <>按住 {keyboard("Shift")} / {keyboard("Ctrl")} 再点击</>, touch: "开启连续放置" },
+        { pipelineOnly: true, label: "切换传送带", pc: <>按 {keyboard(s(SHORTCUT_KEY.PLACE_CONVEYOR))}</>, touch: "在面板中切换", shortcutKey: SHORTCUT_KEY.PLACE_CONVEYOR },
+        { pipelineOnly: true, label: "切换管道", pc: <>按 {keyboard(s(SHORTCUT_KEY.PLACE_PIPE))}</>, touch: "在面板中切换", shortcutKey: SHORTCUT_KEY.PLACE_PIPE },
+        { pipelineOnly: true, label: "分类快速选取", pc: <>{keyboard("X")} {keyboard("G")} {keyboard("C")} {keyboard("V")} {keyboard("B")} + 数字 {keyboard("1")}–{keyboard("0")}</>, touch: null },
+        { pipelineOnly: true, label: "放置后保持", pc: <>按住 {keyboard("Shift")} / {keyboard("Ctrl")} 再点击</>, touch: "开启连续放置" },
       ],
     },
     {
+      pipelineOnly: true,
       title: "删除操作",
       rows: [
         { label: "删除单个设备", pc: "左键点击设备", touch: "单指点击设备" },
@@ -116,6 +123,7 @@ function buildGuideData(resolveShortcut: ShortcutResolver, ss: SettingsSnapshot)
       ],
     },
     {
+      pipelineOnly: true,
       title: "蓝图操作",
       rows: [
         { label: "保存为蓝图", pc: <>按 {keyboard(s(SHORTCUT_KEY.SAVE_BLUEPRINT))}</>, touch: null, shortcutKey: SHORTCUT_KEY.SAVE_BLUEPRINT },
@@ -126,6 +134,7 @@ function buildGuideData(resolveShortcut: ShortcutResolver, ss: SettingsSnapshot)
       ],
     },
     {
+      draftOnlyInRegional: true,
       title: "仿真控制",
       rows: [
         { label: "启动 / 暂停", pc: "点击顶部播放按钮", touch: "点击顶部播放按钮" },
@@ -154,12 +163,13 @@ function buildGuideData(resolveShortcut: ShortcutResolver, ss: SettingsSnapshot)
 }
 
 interface OperationGuideContentProps {
+  baseId?: string | null;
   deviceClass: DeviceClass;
   getShortcut: ShortcutResolver;
   settings: AppSettings;
 }
 
-export function OperationGuideContent({ deviceClass, getShortcut, settings }: OperationGuideContentProps) {
+export function OperationGuideContent({ baseId = null, deviceClass, getShortcut, settings }: OperationGuideContentProps) {
   const settingsSnapshot = useMemo<SettingsSnapshot>(
     () => ({
       // AI-REMOVED 2026-09-10:
@@ -179,8 +189,16 @@ export function OperationGuideContent({ deviceClass, getShortcut, settings }: Op
   );
 
   const groups = useMemo(
-    () => buildGuideData(getShortcut, settingsSnapshot),
-    [getShortcut, settingsSnapshot],
+    () => {
+      const all = buildGuideData(getShortcut, settingsSnapshot);
+      if (!baseId || !isRegionalBaseId(baseId)) return all;
+      return all.filter(group => !group.pipelineOnly && (!group.draftOnlyInRegional || baseId === REGIONAL_DRAFT_ID))
+        .map(group => ({
+          ...group,
+          rows: group.rows.filter(row => !row.pipelineOnly && (!row.shortcutKey || supportsShortcut(baseId, row.shortcutKey))),
+        })).filter(group => group.rows.length > 0);
+    },
+    [baseId, getShortcut, settingsSnapshot],
   );
 
   // 本项目移动端只允许横屏，因此 tablet / mobile 共用同一布局策略

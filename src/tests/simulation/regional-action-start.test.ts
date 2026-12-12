@@ -100,7 +100,7 @@ describe("区域多基地启动模式固化", () => {
     const registry = createRegistryContract();
     const currentDocument = createWorldDocument({ baseId: "wuling_protocol_core" });
     const otherBaseIds = registry.baseDefinitions
-      .filter((definition) => definition.tag === "武陵" && definition.id !== currentDocument.baseId)
+      .filter((definition) => definition.tag === "武陵" && !definition.isDraft && definition.id !== currentDocument.baseId)
       .map((definition) => definition.id);
     const latestDocuments = otherBaseIds.map((baseId) => createWorldDocument({ baseId }));
 

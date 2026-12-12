@@ -265,14 +265,14 @@ function createRegionalPolicyFixture(options: {
   const registry = createRegistryContract();
   const currentBaseId = "wuling_protocol_core";
   const nextBaseId = registry.baseDefinitions.find(
-    (definition) => definition.tag === "武陵" && definition.id !== currentBaseId,
+    (definition) => definition.tag === "武陵" && !definition.isDraft && definition.id !== currentBaseId,
   )!.id;
   const blueprint = loadBlueprintFromFile(
     "src/tests/fixtures/blueprints/simulation/regional-resource-supply/scene-02-regional-resource-policy-precedence-234650c4.schema7.json",
   );
   const documentsByBaseId = Object.fromEntries(
     registry.baseDefinitions
-      .filter((definition) => definition.tag === "武陵")
+      .filter((definition) => definition.tag === "武陵" && !definition.isDraft)
       .map((definition) => {
         const document = definition.id === currentBaseId
           ? createWorldDocumentFromBlueprint(blueprint)

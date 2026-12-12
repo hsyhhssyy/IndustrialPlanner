@@ -30,6 +30,7 @@ import type {
 } from "@/domain/shared/logistics"
 import { resolveAppThemeColorNumber } from "@/shared/theme/app-theme-color"
 import { resolveEffectiveCanvasTheme } from "@/shared/theme/canvas-theme"
+import { isRegionalBaseId, REGIONAL_BUILDING_ID } from "@/shared/simulation-engine"
 import { createMemorySnapshotCollector, readRenderMemoryUsage, type MemorySnapshotCollector } from "./memory-monitor"
 import { configureSceneRenderGroups } from "./render-group-policy"
 import { Container } from "pixi.js"
@@ -169,7 +170,7 @@ import { LogisticsMaterialSceneState } from "./logistics-material-state"
 import { LogisticsBakedFlowScene } from "./logistics-baked-flow"
 import { BuildingEffectsScene, resolveBuildingEffectStatusKey } from "../building-effects"
 import type { LogisticsMaterialFrameState } from "@/shared/logistics-material"
-import type { RenderFrameTime } from "../surface"
+import type { RenderFrameTime, RenderSurfaceScene } from "../surface"
 
 const WORLD_ENTITY_SELECTION_STROKE_MIN_WIDTH = 1
 const WORLD_ENTITY_SELECTION_STROKE_MAX_WIDTH = 4
@@ -336,7 +337,104 @@ export interface RenderSceneOrchestrator {
   destroy(): void;
 }
 
+/** 每个视图独立选场景实现，切换时保留宿主、相机和纹理缓存。 */
 export function createRenderSceneOrchestrator(
+  renderHost: RenderSurfaceContext,
+  textureProfiler?: TexturePerfDiagnostics,
+): RenderSceneOrchestrator & { selectBaseScene(baseId: string): void } {
+  const currentBaseId = () => renderHost.input.source.snapshot.getSnapshot().document.baseId
+  const create = (regional: boolean): RenderSurfaceScene => regional
+    ? createRegionalBuildingScene(renderHost)
+    : createPipelineScene(renderHost, textureProfiler)
+  let regional = isRegionalBaseId(currentBaseId())
+  let active = create(regional)
+
+  // 工作台在激活文档前完成构造。只读视图和独立会话在同步各自场景时选择。
+  const selectBaseScene = (baseId: string) => {
+    const nextRegional = isRegionalBaseId(baseId)
+    if (nextRegional === regional) return
+    const previous = active
+    active = create(nextRegional)
+    regional = nextRegional
+    previous.destroy()
+  }
+  return {
+    selectBaseScene,
+    sync(frameTime) {
+      selectBaseScene(currentBaseId())
+      active.sync(frameTime)
+    },
+    needsContinuousFrame: () => active.needsContinuousFrame?.() ?? false,
+    beforeRender: () => active.beforeRender?.(),
+    afterRender: () => active.afterRender?.(),
+    destroy: () => active.destroy(),
+  }
+}
+
+function createRegionalBuildingScene(renderHost: RenderSurfaceContext): RenderSurfaceScene {
+  const { input, app } = renderHost
+  const sprites = createEntitySpriteScene(renderHost)
+  const grass = createGrassBackgroundDecoration(renderHost)
+  const grid = createGridLineDecoration()
+  const boundary = createBaseBoundaryDecoration()
+  const placement = createPreviewRectDecoration()
+  const invalid = createInvalidPlacementDecoration()
+  const hover = createHoverCornersDecoration()
+  const decorations = [grass, grid, boundary, placement, hover, invalid]
+  const materials: LogisticsMaterialFrameState = { entities: new Map(), beltSeconds: 0, animationEnabled: false }
+
+  sprites.layers.background.addChild(grass.container, grid.container, boundary.container, placement.container)
+  sprites.layers.overlay.addChild(hover.container, invalid.container)
+  sprites.attach(app.stage)
+
+  let previousViewport: RenderViewportState | null = null
+  let previousPresentation: ReturnType<typeof input.presentation.getSnapshot> | null = null
+  let viewportVersion = 0
+  let presentationVersion = 0
+  return {
+    sync(frameTime) {
+      const viewportState = readViewportState(renderHost)
+      const presentation = input.presentation.getSnapshot()
+      const snapshot = input.source.snapshot.getSnapshot()
+      const theme = resolveEffectiveCanvasTheme(presentation.theme, false, presentation.settings.showGrassBackground)
+      applyViewportSize(app, viewportState)
+      syncRendererDomOverlays(renderHost, theme, frameTime.nowMs)
+
+      if (!areRenderViewportStatesEqual(previousViewport, viewportState)) {
+        previousViewport = viewportState
+        viewportVersion += 1
+      }
+      if (presentation !== previousPresentation) {
+        previousPresentation = presentation
+        presentationVersion += 1
+      }
+      const versions = {
+        document: snapshot.revision,
+        viewport: viewportVersion,
+        collections: snapshot.revision,
+        presentation: presentationVersion,
+        simulation: 0,
+      }
+      const ctx: DecorationSyncContext = {
+        viewportState,
+        viewportBounds: { left: 0, top: 0, width: app.renderer.width, height: app.renderer.height },
+        renderHost, theme, nowMs: frameTime.nowMs, versions,
+      }
+      sprites.sync({
+        entities: input.source.queries.listEntities().filter((entity) => entity.definitionId === REGIONAL_BUILDING_ID),
+        viewportState, viewportBounds: ctx.viewportBounds, frameTime, theme, versions,
+        logisticsMaterials: materials, committedDocumentVersion: snapshot.revision,
+      })
+      for (const decoration of decorations) decoration.sync(ctx)
+    },
+    destroy() {
+      for (const decoration of decorations) decoration.destroy()
+      sprites.destroy()
+    },
+  }
+}
+
+function createPipelineScene(
   renderHost: RenderSurfaceContext,
   textureProfiler?: TexturePerfDiagnostics,
 ): RenderSceneOrchestrator {

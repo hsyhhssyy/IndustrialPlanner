@@ -13,6 +13,7 @@ import {
   resolveDarkPipeRole,
 } from "@/shared/dark-pipe-link";
 import { createLogger } from "@/shared/logging/logger";
+import { isDraftBaseId, isRegionalMember } from "@/shared/simulation-engine";
 import { createWorldDocumentDelta } from "../history";
 import type { EditorDocumentChange } from "../document-repository";
 import { emitEditorDocumentChanges, persistEditorDocumentChanges } from "../document-transactions";
@@ -26,9 +27,11 @@ export function createEditorDarkPipeLinkActions(context: EditorActionsContext): 
   const multiBaseEnabled = () => workspace.app?.state.settings.regionalMultiBaseEnabled === true;
 
   const regionDocuments = async (baseId: string): Promise<readonly WorldDocument[]> => {
-    const region = workspace.registry.baseDefinitions.find(base => base.id === baseId)?.tag;
-    if (region === undefined) return [];
-    return documents.readMany(workspace.registry.baseDefinitions.filter(base => base.tag === region).map(base => base.id));
+    const bases = workspace.registry.baseDefinitions;
+    const currentBase = bases.find((base) => base.id === baseId);
+    if (currentBase === undefined) return [];
+    return documents.readMany(bases.filter((base) => base.id === baseId || isRegionalMember(base, currentBase))
+      .map((base) => base.id));
   };
 
   const createOperationGuard = (regional: boolean): (() => boolean) => {
@@ -84,6 +87,8 @@ export function createEditorDarkPipeLinkActions(context: EditorActionsContext): 
         const sourceEndpoint = { baseId: options.sourceBaseId ?? activeBaseId, entityId: options.sourceEntityId };
         const targetEndpoint = { baseId: options.targetBaseId ?? activeBaseId, entityId: options.targetEntityId };
         if (isSameRegionalDarkPipeEndpoint(sourceEndpoint, targetEndpoint)) return false;
+        if (isDraftBaseId(activeBaseId)
+          && (sourceEndpoint.baseId !== activeBaseId || targetEndpoint.baseId !== activeBaseId)) return false;
         const regional = sourceEndpoint.baseId !== targetEndpoint.baseId;
         const isCurrent = createOperationGuard(regional);
         if (!isCurrent()) return false;
@@ -137,7 +142,9 @@ export function createEditorDarkPipeLinkActions(context: EditorActionsContext): 
         const endpoint: RegionalDarkPipeEndpoint = { baseId: active.baseId, entityId };
         const local = findDarkPipeSlotLinkForEntity(active, entityId);
         const snapshots = await regionDocuments(active.baseId);
-        const regional = local === null ? findRegionalDarkPipeLinkForEndpoint(listDocumentRegionalDarkPipeLinks(snapshots), endpoint) : null;
+        const regional = local === null
+          ? findRegionalDarkPipeLinkForEndpoint(listDocumentRegionalDarkPipeLinks(snapshots), endpoint)
+          : null;
         if (local === null && regional === null) return false;
         const isCurrent = () => baseGuard() && document.getSnapshot() === active
           && (regional === null || (multiBaseEnabled() && workspace.simulation?.engineKind === "factorio-dense"

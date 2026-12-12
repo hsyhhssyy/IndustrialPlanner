@@ -12,6 +12,7 @@ import type { EntityDefinition } from "@/domain/registry/types/entity-definition
 //
 // Original code:
 // import { ALL_REGION_ENTITIES_BASE_TAG, matchesEntityBaseOnlyTag } from "@/shared/base-tags";
+import { isEntityAvailableForBase, isRegionalBaseId } from "@/shared/simulation-engine";
 import { resolveBaseAreas } from "@/shared/geometry/base-areas";
 import { resolveEntityPlacementAreas } from "@/shared/entity-placement-whitelist";
 import { allowsFreeProtocolCorePlacement, isProtocolCoreDefinitionId } from "@/shared/protocol-core";
@@ -76,6 +77,7 @@ export function canPlaceEntityDefinitionInBase(
 // Original code:
 //   if (!matchesEntityBaseOnlyTag(definition.tags, baseId)) return false;
 
+  if (baseId !== null && !isEntityAvailableForBase(definition.id, baseId)) return false;
   const baseDefinitions = appHost.workspace.registry.baseDefinitions;
   if (placementKind === "manual" && isProtocolCoreDefinitionId(definition.id)
     && !allowsFreeProtocolCorePlacement(baseId ?? "", baseDefinitions)) {
@@ -118,6 +120,8 @@ export function canPlaceBlueprintDocumentInCurrentBase(
   canvas: CanvasInteractionController,
   blueprint: BlueprintDocument,
 ): boolean {
+  const baseId = canvas.editor?.document.getSnapshot().baseId;
+  if (baseId !== undefined && isRegionalBaseId(baseId)) return false;
   const definitionById = new Map(
     canvas.registry.entityDefinitions.map((definition) => [
       definition.id,

@@ -1,4 +1,5 @@
 const REGISTRY: Record<string, string> = {
+  "registry.entity.regional_test_building.name": "测试建筑",
   "registry.entity.int_system_farm_terminal.name": "自动农植机",
   "registry.deviceState.growing_refined": "育种后成长中",
   "registry.deviceState.harvest_refined": "育种后成熟 · 收获",

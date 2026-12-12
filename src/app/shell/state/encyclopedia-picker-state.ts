@@ -8,6 +8,7 @@ import type {
 } from "@/app/toolbox-types";
 import type { EntityDefinition } from "@/domain/registry/types/entity-definition";
 import type { ItemDefinition } from "@/domain/registry/types/item-definition";
+import { REGIONAL_BUILDING_ID } from "@/shared/simulation-engine";
 
 export type EncyclopediaPickerSelectionKind = "item" | "entity";
 
@@ -84,6 +85,7 @@ export class WorkbenchEncyclopediaPickerController {
   public constructor(
     resolveSharedFilterState: () => EncyclopediaPickerSharedFilterState,
     private readonly persistence: "browser" | "memory" = "browser",
+    private readonly isRegionalWorkbench: () => boolean = () => false,
   ) {
     this._resolveSharedFilterState = resolveSharedFilterState;
 
@@ -110,8 +112,9 @@ export class WorkbenchEncyclopediaPickerController {
       // Storage 不可用时保持空字符串
     }
 
-    makeAutoObservable<this, "persistence">(this, {
+    makeAutoObservable<this, "persistence" | "isRegionalWorkbench">(this, {
       persistence: false,
+      isRegionalWorkbench: false,
       _resolveSharedFilterState: false,
       _entityFilter: false,
       _itemFilter: false,
@@ -170,12 +173,14 @@ export class WorkbenchEncyclopediaPickerController {
   }
 
   public matchesItem(item: ItemDefinition): boolean {
-    return this.allowedKinds.includes("item")
+    return !this.isRegionalWorkbench()
+      && this.allowedKinds.includes("item")
       && (this._itemFilter?.(item) ?? true);
   }
 
   public matchesEntity(entity: EntityDefinition): boolean {
-    return this.allowedKinds.includes("entity")
+    return (entity.id === REGIONAL_BUILDING_ID) === this.isRegionalWorkbench()
+      && this.allowedKinds.includes("entity")
       && (this._entityFilter?.(entity) ?? true);
   }
 
@@ -198,10 +203,11 @@ export class WorkbenchEncyclopediaPickerController {
   }
 
   public pickEntry(request: EncyclopediaPickerRequest = {}): Promise<EncyclopediaPickerSelection | null> {
-    this.finish(null);
-
     const nextKinds = normalizeKinds(request.kinds);
-    this.allowedKinds = nextKinds;
+    const allowedKinds = this.isRegionalWorkbench() ? nextKinds.filter((kind) => kind === "entity") : nextKinds;
+    if (allowedKinds.length === 0) return Promise.resolve(null);
+    this.finish(null);
+    this.allowedKinds = allowedKinds;
     this.title = request.title ?? null;
     this.query = request.initialQuery ?? this.query;
     if (request.initialDesktopCategory !== undefined) {
@@ -223,11 +229,13 @@ export class WorkbenchEncyclopediaPickerController {
   }
 
   public selectItem(id: string) {
+    if (this.isRegionalWorkbench()) return;
     this.recordRecentItem(id);
     this.finish({ kind: "item", id });
   }
 
   public selectEntity(id: string) {
+    if ((id === REGIONAL_BUILDING_ID) !== this.isRegionalWorkbench()) return;
     this.finish({ kind: "entity", id });
   }
 

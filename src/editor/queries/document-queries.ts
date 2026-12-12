@@ -17,6 +17,7 @@ import {
   listLatestWorldDocumentsByBase,
 } from "../document-storage";
 import { listDocumentRegionalDarkPipeLinks } from "@/shared/dark-pipe-link";
+import { isRegionalMember } from "@/shared/simulation-engine";
 import type { EditorQueriesContext } from "./types";
 
 type EditorDocumentQueries = Pick<EditorQuery,
@@ -83,9 +84,10 @@ export function createEditorDocumentQueries({
     getRegionalDarkPipeLinks: () => {
       if (workspace.app?.state.settings.regionalMultiBaseEnabled !== true) return [];
       const currentBaseId = document.getSnapshot().baseId;
-      const region = workspace.registry.baseDefinitions.find((base) => base.id === currentBaseId)?.tag;
-      if (region === undefined) return [];
-      const baseIds = new Set(workspace.registry.baseDefinitions.filter((base) => base.tag === region).map((base) => base.id));
+      const bases = workspace.registry.baseDefinitions;
+      const currentBase = bases.find((base) => base.id === currentBaseId);
+      if (currentBase === undefined) return [];
+      const baseIds = new Set(bases.filter((base) => isRegionalMember(base, currentBase)).map((base) => base.id));
       const snapshots = documents.snapshots().filter((snapshot) => baseIds.has(snapshot.baseId));
       if (snapshots.length !== regionalDocuments.length || snapshots.some((snapshot, index) => snapshot !== regionalDocuments[index])) {
         regionalDocuments = snapshots;

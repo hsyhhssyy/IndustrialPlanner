@@ -3,6 +3,7 @@ import LucideUnlink2 from "~icons/lucide/unlink-2";
 import { runInAction } from "mobx";
 import { useEffect, useState } from "react";
 import { observer } from "mobx-react-lite";
+import { isDraftBaseId, isRegionalMember } from "@/shared/simulation-engine";
 import { useEditorDocumentSnapshot } from "../hooks";
 
 import type { AppHost } from "@/app/host/app-host";
@@ -101,7 +102,8 @@ export const DarkPipeLinkInspector = observer(function DarkPipeLinkInspector({
   const isSelectingThisEntity = appHost.mainCanvas.state.activeTool === DARK_PIPE_LINK_TOOL
     && selectingState?.sourceBaseId === documentSnapshot?.baseId
     && selectingState?.sourceEntityId === entity.id;
-  const canCreateRegionalLink = appHost.state.settings.regionalMultiBaseEnabled
+  const canCreateRegionalLink = documentSnapshot !== null && !isDraftBaseId(documentSnapshot.baseId)
+    && appHost.state.settings.regionalMultiBaseEnabled
     && appHost.workspace.simulation?.engineKind === "factorio-dense";
   const activeRegionalLink = canCreateRegionalLink ? currentRegionalLink : null;
 
@@ -113,7 +115,7 @@ export const DarkPipeLinkInspector = observer(function DarkPipeLinkInspector({
   const siblingBaseIds = currentBase === undefined
     ? []
     : appHost.workspace.registry.baseDefinitions
-        .filter((base) => base.tag === currentBase.tag && base.id !== currentBase.id)
+        .filter((base) => isRegionalMember(base, currentBase) && base.id !== currentBase.id)
         .map((base) => base.id);
   const immediateRegionalLinkProblem = currentRegionalLink === null
     ? null

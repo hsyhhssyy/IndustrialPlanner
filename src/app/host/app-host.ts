@@ -1,10 +1,12 @@
 import { reaction } from "mobx";
 import { CanvasInteractionController } from "../canvas";
+import { supportsShortcut } from "../industrial-workbench";
 import type { EditorViewContract } from "@/domain/editor/editor-view-contract";
 import type { SceneSessionFactories } from "@/domain/document/scene-session";
 import { BlueprintPlannerDialogController, createProductionPlanningDiagnostics } from "../shell";
 import { WorkspaceContract } from "@/domain/document/workspace-contract";
 import { AppContract } from "@/domain/app/app-contract";
+import { isRegionalBaseId } from "@/shared/simulation-engine";
 // AI-REMOVED 2026-12-06:
 // Reason: 撤回本次改动中超出用户确认范围的机制。
 // Trigger: 用户确认局部回滚。
@@ -303,7 +305,13 @@ export function createAppHost(
   host.mainCanvas.attachGestureAdapter(gestureAdapter);
   const gestureDiagnostics = createGestureDiagnosticsStore();
   const blueprintFolderDialog = new WorkbenchBlueprintFolderDialogController();
-  const blueprintPlannerDialog = new BlueprintPlannerDialogController(() => workspace.blueprintPlanner, workspace.registry, options.sceneFactories);
+  const isRegionalWorkbench = () => isRegionalBaseId(workspace.editor?.document.getSnapshot()?.baseId ?? "");
+  const blueprintPlannerDialog = new BlueprintPlannerDialogController(
+    () => workspace.blueprintPlanner,
+    workspace.registry,
+    options.sceneFactories,
+    () => !isRegionalWorkbench(),
+  );
   const blueprintPreview = new WorkbenchBlueprintPreviewController();
   const saveBlueprintDialog = new WorkbenchSaveBlueprintDialogController(
     internalState.workbench.dialogState["save-blueprint"],
@@ -334,8 +342,9 @@ export function createAppHost(
   const encyclopediaPicker = new WorkbenchEncyclopediaPickerController(
     () => internalState.workbench.toolbox.wiki,
     embedded ? "memory" : "browser",
+    isRegionalWorkbench,
   );
-  const recipePicker = new WorkbenchRecipePickerController();
+  const recipePicker = new WorkbenchRecipePickerController(() => !isRegionalWorkbench());
   // AI-REMOVED 2026-07-29:
   // Reason: SyncStateImpl 的实例化由 createSyncHost 负责。
   // Trigger: 顶层模块生命周期解耦。
@@ -352,6 +361,7 @@ export function createAppHost(
     getAppHost: () => host,
     getCanvas: () => host.mainCanvas,
     getShortcutBinding: (shortcutId) => host.internalActions.getKeyboardShortcutFor(shortcutId),
+    isShortcutAvailable: (shortcutId) => supportsShortcut(host.mainCanvas.editor?.document.getSnapshot().baseId ?? null, shortcutId),
     getShortcutInputLayer: (_event, context) => resolveShortcutInputLayer(context.appHost),
     getActiveTool: (context) => context.canvas.state.activeTool,
   });

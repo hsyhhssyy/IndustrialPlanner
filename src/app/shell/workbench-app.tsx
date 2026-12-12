@@ -16,6 +16,9 @@ import { CanvasRightDockToolbar } from "@/app/shell/canvas/canvas-right-dock-too
 import { OverlapEntityMenu } from "@/app/shell/canvas/overlap-entity-menu";
 import { QuickPlacePopup } from "@/app/shell/quick-place/quick-place-popup";
 import { cleanupPlacementDraft } from "@/app/input";
+import { supportsPanel } from "@/app/industrial-workbench";
+import { isRegionalBaseId, isRegionalMember } from "@/shared/simulation-engine";
+import { useRegionalWorkbench } from "./hooks";
 import { canPlaceEntityDefinitionInCurrentBase } from "@/app/placement-zone-availability";
 import { FullscreenToggleButton } from "@/app/shell/layout/fullscreen-toggle-button";
 // AI-REMOVED 2026-08-23:
@@ -921,7 +924,8 @@ export const WorkbenchApp = observer(function WorkbenchApp({
   const canvasTopLeftCornerToolbar = appHost.mainCanvas.state.runtime.canvasTopLeftCornerToolbar;
   const canvasTopLeftCornerToolbarKey = `${canvasTopLeftCornerToolbar.buttonIds.join("|")}::${canvasTopLeftCornerToolbar.initialOffButtonIds.join("|")}`;
   const inspectorDialogState = appHost.internalState.workbench.dialogState.inspector;
-  const timelineBottomDockGridHeight = resolveTimelineBottomDockGridHeight(appHost);
+  const regional = useRegionalWorkbench(appHost);
+  const timelineBottomDockGridHeight = regional ? 0 : resolveTimelineBottomDockGridHeight(appHost);
   const showTimelineBottomDock = timelineBottomDockGridHeight > 0;
   const toolboxBottomDockGridHeight = showTimelineBottomDock
     ? 0
@@ -1078,9 +1082,33 @@ export const WorkbenchApp = observer(function WorkbenchApp({
     const editor = appHost.workspace.editor;
     if (editor === null) return;
     let currentBaseId = editor.document.getSnapshot().baseId;
+    const { runtime, workbench } = appHost.internalState;
+    const applyRegionalSurface = action(() => {
+      if (runtime.activePanel !== null && !supportsPanel(true, runtime.activePanel)) runtime.activePanel = "base";
+      runtime.productionPlanningNewSessionRequested = false;
+      workbench.dialogState.toolbox.activeTab = "item-encyclopedia";
+      workbench.dialogState.timeline.visible = false;
+      workbench.dialogState["warehouse-stats"].visible = false;
+      workbench.dialogState["save-blueprint"].visible = false;
+    });
+    if (isRegionalBaseId(currentBaseId)) applyRegionalSurface();
     return editor.document.subscribe((document) => {
       if (document.baseId === currentBaseId) return;
+      const bases = appHost.workspace.registry.baseDefinitions;
+      const previous = bases.find((base) => base.id === currentBaseId);
+      const next = bases.find((base) => base.id === document.baseId);
+      if (!previous || !next || !isRegionalMember(next, previous)) {
+        runInAction(() => { workbench.dialogState.timeline.visible = false; });
+      }
+      if (isRegionalBaseId(currentBaseId) !== isRegionalBaseId(document.baseId)) {
+        appHost.encyclopediaPicker.cancel();
+        appHost.recipePicker.cancel();
+        cleanupPlacementDraft(appHost.mainCanvas);
+        appHost.internalActions.setActiveTool("select");
+        appHost.internalActions.hideCanvasFloatingToolbar();
+      }
       currentBaseId = document.baseId;
+      if (isRegionalBaseId(currentBaseId)) applyRegionalSurface();
       if (appHost.mainCanvas.state.activeTool === "single-placement") {
         const deviceId = appHost.mainCanvas.state.runtime.singlePlacementDeviceId;
         const definition = appHost.workspace.registry.entityDefinitions.find((entry) => entry.id === deviceId);
@@ -1104,7 +1132,7 @@ export const WorkbenchApp = observer(function WorkbenchApp({
         || (sourceBase.id !== targetBase.id && (
           !appHost.state.settings.regionalMultiBaseEnabled
           || appHost.workspace.simulation?.engineKind !== "factorio-dense"
-          || sourceBase.tag !== targetBase.tag
+          || !isRegionalMember(targetBase, sourceBase)
         ))
       ) {
         appHost.internalActions.setActiveTool(
@@ -1645,18 +1673,18 @@ export const WorkbenchApp = observer(function WorkbenchApp({
             ) : null}
         */}
         {showRightDock ? <RightDock appHost={appHost} /> : null}
-        {showToolboxBottomDock ? <ToolboxBottomDock appHost={appHost} /> : null}
+        {showToolboxBottomDock ? <ToolboxBottomDock key={regional ? "regional-dock" : "pipeline-dock"} appHost={appHost} /> : null}
         {showTimelineBottomDock ? <TimelineBottomDock appHost={appHost} /> : null}
         {showBottomStatusBar ? <BottomStatusBar appHost={appHost} /> : null}
         {appHost.state.settings.debugMode ? <DebugLogDialog appHost={appHost} /> : null}
-        <BaseSelectDialog appHost={appHost} />
+        <BaseSelectDialog appHost={appHost} readRegionalModeEnabled={() => settingsDialog.regionalModeEnabled} />
         <BlueprintFolderDialog appHost={appHost} controller={appHost.blueprintFolderDialog} />
         <BlueprintPreviewDialog appHost={appHost} controller={appHost.blueprintPreview} />
         <InspectorDialog appHost={appHost} />
         <SaveBlueprintDialog appHost={appHost} />
-        <ToolboxDialog appHost={appHost} />
+        <ToolboxDialog key={regional ? "regional" : "pipeline"} appHost={appHost} />
         <BlueprintPlannerDialog appHost={appHost} />
-        <TimelineDialog appHost={appHost} />
+        {!regional && <TimelineDialog appHost={appHost} />}
         <WarehouseStatsDialog appHost={appHost} />
         <EncyclopediaPickerDialog appHost={appHost} />
         <RecipePickerDialog appHost={appHost} />

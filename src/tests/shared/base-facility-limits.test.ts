@@ -197,7 +197,7 @@ describe("基地设施用量", () => {
     const draft = registry.baseDefinitions.find((base) => base.id === "draft_box")!;
     const id = "new_test_map";
     const document = documentFor(id, entity("grinder_1", 10, 10));
-    const base = { ...draft, id, areas: [{ ...draft.areas[0]!, id }] };
+    const base = { ...draft, id, isDraft: false, areas: [{ ...draft.areas[0]!, id }] };
     const testRegistry = { ...registry, baseDefinitions: [...registry.baseDefinitions, base] };
 
     const unlimited = collectBaseFacilityUsage({ registry: testRegistry, document });

@@ -58,6 +58,7 @@ import type { SimulationPerformanceDiagnosticsReadModel } from "@/domain/simulat
 // Original code:
 // import { resolveBaseBuiltinEntities } from "@/domain/registry/types/base-definition";
 import { SIMULATION_MODE } from "@/domain/shared/simulation-mode";
+import { isDraftBase, isRegionalMember, WULING_DRAFT_ID } from "@/shared/simulation-engine";
 import { createLogger } from "@/shared/logging/logger";
 import {
   createSnapshotStore,
@@ -205,6 +206,8 @@ interface FactorioDenseActiveTopologySource {
   }>;
 }
 
+const FACTORIO_DENSE_SPEED_OPTIONS: readonly number[] = Object.freeze([0.25, 1, 2, 4, 16]);
+
 export function createFactorioDenseSimulationHost(
   workspace: WorkspaceContract,
   options: CreateSimulationHostOptions,
@@ -228,6 +231,7 @@ export function createFactorioDenseSimulationHost(
   const actions: SimulationContract["actions"] = controller;
   const host: SimulationHost = {
     engineKind: "factorio-dense",
+    speedOptions: FACTORIO_DENSE_SPEED_OPTIONS,
     workspace,
     topology: topologyStore,
     internalState,
@@ -449,7 +453,10 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
 
   private async startSession(): Promise<void> {
     this.assertNotDisposed();
+    const baseId = this.workspace.editor?.document.getSnapshot().baseId;
+    const base = this.workspace.registry.baseDefinitions.find((definition) => definition.id === baseId);
     const simulationMode = this.workspace.app?.state.settings.regionalMultiBaseEnabled === true
+      && (base === undefined || !isDraftBase(base))
       ? SIMULATION_MODE.regionalMultiBase
       : SIMULATION_MODE.singleBase;
     runInAction(() => {
@@ -886,7 +893,12 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
       const currentBase = registry.baseDefinitions.find(
         (definition) => definition.id === presentationDocument.baseId,
       );
-      const regionalResources = this.resolveRegionalResources(currentBase?.tag);
+      let resourceRegion = currentBase?.tag;
+      if (currentBase !== undefined && isDraftBase(currentBase)) {
+        // 武陵旧草稿箱沿用原地区资源键，草稿不继承正式地区的供给。
+        resourceRegion = currentBase.id === WULING_DRAFT_ID ? "草稿箱" : undefined;
+      }
+      const regionalResources = this.resolveRegionalResources(resourceRegion);
       const standardTickRate = this.topologyStore.getSnapshot()?.standardTickRate
         ?? this.options.initialFactorioDenseTickRate
         ?? FACTORIO_DENSE_STANDARD_TICK_RATE_PER_SECOND;
@@ -1272,7 +1284,7 @@ class FactorioDenseSimulationController implements SimulationAction, SimulationI
     const cached = this.trySwitchRegionalPresentation(sourceDocument);
     if (cached !== null) return cached;
     const regionBases = this.workspace.registry.baseDefinitions.filter(
-      (definition) => definition.tag === currentBase.tag,
+      (definition) => isRegionalMember(definition, currentBase),
     );
     // AI-REMOVED 2026-09-25:
     // Reason: Dense 合图和投影均支持一份基地文档，数量下限来自已退役的多 Worker 区域屏障。

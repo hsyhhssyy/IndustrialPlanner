@@ -46,6 +46,16 @@ async function createPlacementWorkspace(): Promise<WorkspaceContract> {
   return workspace;
 }
 
+function createValleyBaseWithOneDevice() {
+  const baseDocument = createDummyWorldDocument();
+  return {
+    ...baseDocument,
+    baseId: "valley4_protocol_core",
+    entities: { "dummy-entity-2": baseDocument.entities["dummy-entity-2"]! },
+    entityOrder: ["dummy-entity-2"],
+  };
+}
+
 function createWorkspace(): WorkspaceContract {
   return {
     state: createWorkspaceState(),
@@ -1000,7 +1010,7 @@ describe("Left dock panel switching", () => {
     expect(placementPanelAfterSwitch?.hidden).toBe(false);
   });
 
-  it("opens a grouped base selection dialog from the current base button", async () => {
+  it("从当前地区的二级页打开选基地，仅返回后浏览其他地区", async () => {
     vi.stubGlobal("indexedDB", createFakeIndexedDbFactory());
     const workspace = createWorkspace();
     const editorHost = createEditorTestHost(workspace);
@@ -1008,11 +1018,7 @@ describe("Left dock panel switching", () => {
 
     await flushAsyncEffects();
 
-    editorHost.internalDocument.setSnapshot({
-      ...createDummyWorldDocument(),
-      baseId: "valley4_protocol_core",
-      entityOrder: ["dummy-entity-2"],
-    });
+    editorHost.internalDocument.setSnapshot(createValleyBaseWithOneDevice());
 
     act(() => {
       root.render(<WorkbenchApp appHost={appHost} />);
@@ -1046,10 +1052,66 @@ describe("Left dock panel switching", () => {
 
     expect(dialog).not.toBeNull();
     expect(dialog?.textContent).toContain("四号谷地");
-    expect(dialog?.textContent).toContain("武陵");
     expect(dialog?.textContent).toContain("1 台设备");
     expect(dialog?.querySelector('[data-base-id="valley4_protocol_core"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(dialog?.querySelector('[data-base-id="valley4_draft_box"]')).not.toBeNull();
+    expect(dialog?.querySelector('[data-base-id="wuling_protocol_core"]')).toBeNull();
+
+    const findButton = (label: string) => Array.from(dialog?.querySelectorAll("button") ?? [])
+      .find((button) => button.textContent?.trim().startsWith(label));
+    act(() => findButton("返回地区")!.click());
+    expect(dialog?.textContent).toContain("武陵");
+    expect(dialog?.textContent).toContain("流水线模式");
+    expect(dialog?.textContent).not.toContain("白垩洲");
+    act(() => findButton("武陵")!.click());
     expect(dialog?.querySelector('[data-base-id="wuling_protocol_core"]')).not.toBeNull();
+    expect(dialog?.querySelector('[data-base-id="draft_box"]')).not.toBeNull();
+    expect(editorHost.document.getSnapshot().baseId).toBe("valley4_protocol_core");
+  });
+
+  it("确认切换后拦截工作台输入，装配失败保留原基地并允许重试", async () => {
+    const workspace = createWorkspace();
+    let failAssembly = true;
+    const editor = createEditorTestHost(workspace, {
+      beforeBaseActivation: () => {
+        if (failAssembly) throw new Error("Scene unavailable");
+      },
+    });
+    placementEditors.add(editor);
+    const appHost = createAppTestHost(workspace);
+    await editor.internalDocuments.ready();
+    const source = editor.document.getSnapshot();
+    const targetId = "draft_box";
+    act(() => {
+      appHost.internalActions.setActivePanel("base");
+      appHost.internalActions.openDialog("base-select");
+      root.render(<WorkbenchApp appHost={appHost} />);
+    });
+    const selectDraft = () => container.querySelector<HTMLButtonElement>(`[data-base-id="${targetId}"]`)!.click();
+    const settings = container.querySelector<HTMLButtonElement>('button[title="设置"]')!;
+    act(selectDraft);
+    const key = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => {
+      settings.click();
+      window.dispatchEvent(key);
+      selectDraft();
+    });
+    expect(key.defaultPrevented).toBe(true);
+    expect(appHost.internalState.workbench.dialogState.settings.visible).toBe(false);
+    await act(async () => {
+      await flushAsyncEffects();
+    });
+    await vi.waitFor(() => expect(container.querySelector('.base-select-dialog [role="alert"]')).not.toBeNull());
+    expect(editor.document.getSnapshot().documentKey).toBe(source.documentKey);
+    failAssembly = false;
+    await act(async () => {
+      selectDraft();
+      await vi.waitFor(() => expect(editor.document.getSnapshot().baseId).toBe(targetId));
+    });
+    expect(appHost.internalState.workbench.dialogState.settings.visible).toBe(false);
+    expect(appHost.internalState.workbench.dialogState["base-select"].visible).toBe(false);
+    act(() => settings.click());
+    expect(appHost.internalState.workbench.dialogState.settings.visible).toBe(true);
   });
 
   it("waits for fresh cloud base summaries on each opening and recovers after a failed read", async () => {
@@ -1059,13 +1121,7 @@ describe("Left dock panel switching", () => {
     const appHost = createAppTestHost(workspace);
     await editor.internalDocuments.ready();
     await flushAsyncEffects();
-    const baseDocument = createDummyWorldDocument();
-    editor.internalDocument.setSnapshot({
-      ...baseDocument,
-      baseId: "valley4_protocol_core",
-      entities: { "dummy-entity-2": baseDocument.entities["dummy-entity-2"]! },
-      entityOrder: ["dummy-entity-2"],
-    });
+    editor.internalDocument.setSnapshot(createValleyBaseWithOneDevice());
 
     vi.stubGlobal("location", new URL("https://endfield.hsyhhssyy.net/"));
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
@@ -1131,16 +1187,22 @@ describe("Left dock panel switching", () => {
       await act(async () => reads[2]!.resolve(remote(9)));
       expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
       expect(summary()).toContain("9 台设备");
-      expect(dialog()?.querySelector('[data-base-id="wuling_protocol_core"]')?.textContent).toContain("13 台设备");
+      const findButton = (label: string) => Array.from(dialog()?.querySelectorAll("button") ?? [])
+        .find((button) => button.textContent?.trim().startsWith(label));
+      act(() => findButton("返回地区")!.click());
+      act(() => findButton("武陵")!.click());
+      const wulingCore = dialog()?.querySelector<HTMLButtonElement>('[data-base-id="wuling_protocol_core"]');
+      expect(wulingCore?.textContent).toContain("13 台设备");
       expect(read.mock.calls).toHaveLength(3);
       expect(read.mock.calls.every(args => args[0] === undefined)).toBe(true);
       expect(refresh).not.toHaveBeenCalled();
+      act(() => wulingCore!.click());
       await act(async () => {
         const confirm = [...(dialog()?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === "确定");
         confirm!.click();
         await flushAsyncEffects();
       });
-      expect(refresh).toHaveBeenCalledExactlyOnceWith(["world-documents"], "valley4_protocol_core");
+      expect(refresh).toHaveBeenCalledExactlyOnceWith(["world-documents"], "wuling_protocol_core");
     } finally {
       unregister();
       unbind();

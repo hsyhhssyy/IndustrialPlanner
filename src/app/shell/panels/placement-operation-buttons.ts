@@ -1,3 +1,4 @@
+import { isRegionalWorkbench } from "@/app/industrial-workbench";
 import { SHORTCUT_KEY, type ShortcutKeyId } from "@/app/actions/keyboard-shortcut-manager";
 import type { AppHost } from "@/app/host/app-host";
 import { hasPlaceableEntityDefinitionInCurrentBase } from "@/app/placement-zone-availability";
@@ -53,6 +54,7 @@ const MARQUEE_OPERATION_BUTTON: PlacementOperationButtonDefinition = {
   // Original code:
   // hotkey: "X",
   hotkeyKeyId: SHORTCUT_KEY.MARQUEE,
+  visibleWhen: (appHost) => !isRegionalWorkbench(appHost.workspace),
   // AI-REMOVED 2026-09-10:
   // Reason: 操作模式总开关已废弃，不再保留关闭分支
   // Trigger: 用户要求彻底移除 hypergryphOperationMode。
@@ -71,6 +73,7 @@ const BELT_DRAW_OPERATION_BUTTON: PlacementOperationButtonDefinition = {
   labelKey: "workbench.button.beltDraw",
   iconSrc: createDeviceIconAssetUrl("item_log_belt_01"),
   hotkeyKeyId: SHORTCUT_KEY.PLACE_CONVEYOR,
+  visibleWhen: (appHost) => !isRegionalWorkbench(appHost.workspace),
   activeWhen: (appHost) =>
     appHost.mainCanvas.state.activeTool === "logistics-placement"
     && appHost.mainCanvas.state.runtime.logisticsPlacement.kind === LOGISTICS_KIND.belt,

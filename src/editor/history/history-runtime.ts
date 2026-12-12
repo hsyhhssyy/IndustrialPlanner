@@ -51,6 +51,7 @@ export class EditorHistoryRuntime {
   }
   private loadSerial = 0;
   private writeQueue = Promise.resolve();
+  private readonly writesByDocument = new Map<string, Promise<void>>();
   private requestedDocumentKey: string | null = null;
   private readonly documents = new Map<string, PersistedEditorHistoryState>();
   private readonly loadErrors = new Map<string, unknown>();
@@ -101,6 +102,22 @@ export class EditorHistoryRuntime {
   /** 跨文档事务提交前准备出口历史，不改变当前历史面板。 */
   public async prepareDocumentHistory(documentKey: string): Promise<void> {
     await this.readDocumentHistory(documentKey);
+  }
+
+  /** 切换时等待当前文档与目标文档的历史写入。失败时可用最新内存记录重试。 */
+  public async flushDocumentWrites(documentKeys: readonly string[]): Promise<void> {
+    await Promise.all([...new Set(documentKeys)].map(async (documentKey) => {
+      const pending = this.writesByDocument.get(documentKey);
+      if (pending === undefined) return;
+      try {
+        await pending;
+      } catch (error) {
+        const snapshot = this.documents.get(documentKey);
+        if (snapshot === undefined) throw error;
+        this.enqueuePersistSnapshot(snapshot);
+        await this.writesByDocument.get(documentKey);
+      }
+    }));
   }
 
   /** 等待历史读取（含迁移写回）及保存完成；等待期间追加的写入也必须排空。 */
@@ -309,6 +326,7 @@ export class EditorHistoryRuntime {
     this.writeQueue = this.writeQueue
       .catch(() => undefined)
       .then(() => writeEditorHistoryState(snapshot));
+    this.writesByDocument.set(snapshot.documentKey, this.writeQueue);
     void this.writeQueue.catch(error => reportStorageFailure("editor-history", error));
   }
 
@@ -318,7 +336,16 @@ export class EditorHistoryRuntime {
     const pending = this.loads.get(documentKey);
     if (pending !== undefined) return pending;
     const load = (async () => {
-      await this.writeQueue;
+      // AI-REMOVED 2026-12-12:
+      // Reason: 读取目标历史不依赖其他文档的历史写入
+      // Trigger: 基地切换的源和目标可能与后台文档写入无关
+      // Evidence: 已入队的同文档历史先持有最新内存快照，上方已有检查
+      // Replacement: flushDocumentWrites 在切换时按文档键等待源和目标的写入
+      // Risk: Low
+      // Human Review: Required
+      //
+      // Original code:
+      // await this.writeQueue;
       const persisted = this.options.persistence === "memory" ? null : await readEditorHistoryState(documentKey);
       const latest = this.documents.get(documentKey);
       if (latest !== undefined) return latest;
@@ -329,6 +356,7 @@ export class EditorHistoryRuntime {
         cursorSequence: Math.min(head, Math.max(0, persisted?.cursorSequence ?? head)),
       };
       this.documents.set(documentKey, snapshot);
+      this.loadErrors.delete(documentKey);
       return snapshot;
     })().finally(() => this.loads.delete(documentKey));
     this.loads.set(documentKey, load);

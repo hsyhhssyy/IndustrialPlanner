@@ -7,6 +7,7 @@ import {
 import { observer } from "mobx-react-lite";
 
 import type { AppHost } from "@/app/host/app-host";
+import { useMultiBaseSetting } from "../hooks";
 // AI-REMOVED 2026-08-19:
 // Reason: TimelineDialog 直接读取 SimulationState.simulationMode，不再读取 App 层模式副本。
 // Trigger: SimulationMode 单一事实源改造。
@@ -98,9 +99,10 @@ export const TimelineDialog = observer(function TimelineDialog({ appHost }: { ap
   const timelineEnabled = simulation?.state.timeline.enabled ?? false;
   const simulationRunningState = simulation?.state.runningState ?? "stop";
   // AI-CORRECTION 2026-09-20: 停止态使用 AppSettings 预判下一次会话，运行态使用已经固化的会话事实。
+  const multiBase = useMultiBaseSetting(appHost);
   const regionalMultiBaseEnabled = simulation?.engineKind === "factorio-dense"
     && (simulationRunningState === "stop"
-      ? appHost.state.settings.regionalMultiBaseEnabled
+      ? multiBase
       : simulation.state.simulationMode === SIMULATION_MODE.regionalMultiBase);
   const discardedPageTimelineRecoveryPendingRef = useRef(
     dialogState.visible
@@ -402,9 +404,10 @@ const TimelineRuler = observer(function TimelineRuler({ appHost }: { appHost: Ap
   const simulation = appHost.workspace.simulation;
   const timeline = simulation?.state.timeline ?? null;
   const debugMode = appHost.state.settings.debugMode;
+  const multiBase = useMultiBaseSetting(appHost);
   const regionalMultiBaseEnabled = simulation?.engineKind === "factorio-dense"
     && (simulation.state.runningState === "stop"
-      ? appHost.state.settings.regionalMultiBaseEnabled
+      ? multiBase
       : simulation.state.simulationMode === SIMULATION_MODE.regionalMultiBase);
   const [dragTickNumber, setDragTickNumber] = useState<number | null>(null);
   const [dragWindowStartTickNumber, setDragWindowStartTickNumber] = useState<number | null>(null);

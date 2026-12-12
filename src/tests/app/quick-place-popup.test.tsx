@@ -16,6 +16,7 @@ import { createRegistryContract } from "@/registry";
 import { type EditorHost } from "@/editor/editor-host";
 import { createEditorTestHost } from "@/tests/helpers/app-test-workspace";
 import { createWorldDocument } from "@/domain/document/world-document";
+import { REGIONAL_BUILDING_ID, REGIONAL_DRAFT_ID } from "@/shared/simulation-engine";
 import { createFakeIndexedDbFactory } from "../shared/fake-indexed-db";
 
 function createWorkspace(): WorkspaceContract {
@@ -409,6 +410,65 @@ describe("QuickPlacePopup", () => {
     expect(container.querySelector('[aria-selected="true"]')).toBeNull();
     expect(enterEvent.defaultPrevented).toBe(false);
     expect(handleMouseTap).not.toHaveBeenCalled();
+  });
+
+  it("reserves unavailable favorites against numeric selection, drop, and drag-end fallback", () => {
+    const pipelineFavorite = buildQuickPlaceDeviceEntries({
+      definitions: appHost.workspace.registry.entityDefinitions,
+      translate: appHost.actions.translate,
+      canUseDefinition: (definition) => canPlaceEntityDefinitionInBase(appHost, definition, "wuling_protocol_core"),
+    })[0]!;
+    const handleMouseTap = vi.spyOn(appHost.gestureAdapter, "handleUiButtonMouseTap");
+    act(() => {
+      editor.internalDocument.setSnapshot(createWorldDocument({ baseId: REGIONAL_DRAFT_ID }));
+      runInAction(() => {
+        appHost.mainCanvas.state.runtime.quickPlace.visible = true;
+        appHost.mainCanvas.state.runtime.quickPlace.anchor = { x: 120, y: 80 };
+        appHost.mainCanvas.state.runtime.quickPlace.openSource = "keyboard-shortcut";
+        appHost.internalState.workbench.quickPlaceFavoriteEntityIds = [pipelineFavorite.id];
+      });
+      root.render(<QuickPlacePopup appHost={appHost} />);
+    });
+
+    const [reservedSlot, emptySlot] = container.querySelectorAll<HTMLButtonElement>(".quick-place-favorite-slot");
+    expect(reservedSlot?.disabled).toBe(true);
+    expect(reservedSlot?.draggable).toBe(false);
+    expect(reservedSlot?.classList.contains("is-empty")).toBe(false);
+    const searchInput = container.querySelector(".quick-place-search-input");
+    let event!: KeyboardEvent;
+    act(() => {
+      event = dispatchKeyDown(searchInput!, { code: "Digit1", key: "1" });
+    });
+    expect(event.defaultPrevented).toBe(true);
+    expect(handleMouseTap).not.toHaveBeenCalled();
+    expect(container.querySelector(".quick-place-popup")).not.toBeNull();
+
+    const regionalResult = container.querySelector(`[id$="-${REGIONAL_BUILDING_ID}"]`)!;
+    expect(regionalResult).not.toBeNull();
+    const menuDrag = createDataTransfer();
+    act(() => {
+      dispatchDragEvent(regionalResult, "dragstart", menuDrag);
+      dispatchDragEvent(reservedSlot!, "dragenter", menuDrag);
+      dispatchDragEvent(reservedSlot!, "drop", menuDrag);
+      dispatchDragEvent(regionalResult, "dragend", menuDrag);
+    });
+    expect(appHost.internalState.workbench.quickPlaceFavoriteEntityIds).toEqual([pipelineFavorite.id]);
+
+    const emptySlotDrag = createDataTransfer();
+    act(() => {
+      dispatchDragEvent(regionalResult, "dragstart", emptySlotDrag);
+      dispatchDragEvent(emptySlot!, "dragenter", emptySlotDrag);
+      dispatchDragEvent(regionalResult, "dragend", emptySlotDrag);
+    });
+    expect(appHost.internalState.workbench.quickPlaceFavoriteEntityIds).toEqual([pipelineFavorite.id, REGIONAL_BUILDING_ID]);
+
+    const favoriteDrag = createDataTransfer();
+    act(() => {
+      dispatchDragEvent(emptySlot!, "dragstart", favoriteDrag);
+      dispatchDragEvent(reservedSlot!, "dragenter", favoriteDrag);
+      dispatchDragEvent(emptySlot!, "dragend", favoriteDrag);
+    });
+    expect(appHost.internalState.workbench.quickPlaceFavoriteEntityIds).toEqual([pipelineFavorite.id, REGIONAL_BUILDING_ID]);
   });
 
   it("commits the highlighted favorite slot when a mobile drag ends without drop", () => {

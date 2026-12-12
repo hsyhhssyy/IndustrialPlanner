@@ -144,9 +144,15 @@ export class EditorDocumentRepository {
     return Promise.all(baseIds.map((baseId) => this.read(baseId)));
   }
 
-  public async activate(baseId: string, beforePublish: () => void): Promise<boolean> {
+  public async activate(
+    baseId: string,
+    beforePublish: () => void,
+    prepare?: (target: WorldDocument) => Promise<void>,
+  ): Promise<boolean> {
     const serial = ++this.switchSerial;
     const loaded = await this.read(baseId);
+    if (this.disposed || serial !== this.switchSerial) return false;
+    await prepare?.(loaded);
     if (this.disposed || serial !== this.switchSerial) return false;
     beforePublish();
     const document = this.documents.get(baseId) ?? loaded;
@@ -168,6 +174,19 @@ export class EditorDocumentRepository {
       await pending;
     } while (pending !== this.writeQueue);
     if (this.saveErrors.size > 0) throw this.saveErrors.values().next().value;
+  }
+
+  /** 切换只等待源与目标的写入。重新确认时会重试这两个基地上一次失败的保存。 */
+  public async flushBaseWrites(baseIds: readonly string[]): Promise<void> {
+    const bases = new Set(baseIds);
+    for (const [documentKey, document] of this.dirty) {
+      if (bases.has(document.baseId) && this.saveErrors.has(documentKey)) this.markDirty(document);
+    }
+    await this.writeQueue;
+    for (const [documentKey, error] of this.saveErrors) {
+      const document = this.dirty.get(documentKey);
+      if (document !== undefined && bases.has(document.baseId)) throw error;
+    }
   }
 
   public async retryFailedSaves(): Promise<void> {

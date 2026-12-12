@@ -29,6 +29,7 @@ import type { GameBlueprintExportResult } from "@/shared/game-blueprint-export";
 import { BlueprintPreviewOfficialExport } from "./blueprint-preview-official-export";
 import type { AppHost } from "@/app/host/app-host";
 import { canPlaceBlueprintDocumentInCurrentBase } from "@/app/placement-zone-availability";
+import { isRegionalBaseId } from "@/shared/simulation-engine";
 import { useEditorDocumentSnapshot } from "../hooks";
 import type { WorkbenchBlueprintPreviewController } from "@/app/shell/state/blueprint-preview-dialog-state";
 import { DialogShell } from "@/app/shell/shared/dialog-shell";
@@ -407,7 +408,7 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
   // const locale = appHost.state.settings.locale;
   const editor = appHost.workspace.editor;
   // 订阅 document 变化使蓝图放置按钮在切换基地后正确更新
-  useEditorDocumentSnapshot(editor, selectDocumentBaseId, Object.is);
+  const currentBaseId = useEditorDocumentSnapshot(editor, selectDocumentBaseId, Object.is);
 // AI-REMOVED 2026-11-12:
 // Reason: 统一场景迁移后旧对象没有有效调用。
 // Trigger: REQ-048 P6 与 ESLint unused 审计。
@@ -1736,8 +1737,13 @@ export const BlueprintPreviewDialog = observer(function BlueprintPreviewDialog({
                                               className={cm(styles, "save-blueprint-secondary-button")}
                                               data-ui-button-id="blueprint-preview-optimize-button">{t("eda.optimize")}</button> : null}
                       */}
-                      {appHost.blueprintPlannerDialog.blueprintPlanningEnabled ? <button type="button" disabled={!record}
-                        onClick={() => withCurrentRecord((current) => { appHost.blueprintPlannerDialog.openBlueprint(current, resolveEffectiveActivityIds({ selectedActivityIds: appHost.internalState.settings.selectedActivityIds })); controller.close(); })}
+                      {appHost.blueprintPlannerDialog.blueprintPlanningEnabled
+                        && !isRegionalBaseId(currentBaseId ?? "") && !isRegionalBaseId(record.baseId) ? <button type="button" disabled={!record}
+                        onClick={() => withCurrentRecord((current) => {
+                          if (currentBaseId !== appHost.workspace.editor?.document.getSnapshot()?.baseId || isRegionalBaseId(current.baseId)) return;
+                          appHost.blueprintPlannerDialog.openBlueprint(current, resolveEffectiveActivityIds({ selectedActivityIds: appHost.internalState.settings.selectedActivityIds }));
+                          if (appHost.blueprintPlannerDialog.dialogState.visible) controller.close();
+                        })}
                         className={cm(styles, "save-blueprint-secondary-button")}
                         data-ui-button-id="blueprint-preview-optimize-button">{t("eda.optimize")}</button> : null}
                       {showMoveAction ? (

@@ -4,6 +4,7 @@ import LucideClock3 from "~icons/lucide/clock-3";
 import LucideSearch from "~icons/lucide/search";
 
 import type { AppHost } from "@/app/host/app-host";
+import { useRegionalWorkbench } from "../hooks";
 import type { RecipeDefinition } from "@/domain/registry/types/recipe-definition";
 import {
   isRecipeAvailableByActivity,
@@ -69,6 +70,7 @@ export const RecipePickerDialog = observer(function RecipePickerDialog({
   appHost: AppHost;
 }) {
   const controller = appHost.recipePicker;
+  const regional = useRegionalWorkbench(appHost);
   const dialogState = controller.dialogState;
   const t = appHost.actions.translate;
   const locale = appHost.state.settings.locale;
@@ -112,7 +114,7 @@ export const RecipePickerDialog = observer(function RecipePickerDialog({
   const emptyText = scopedRecipes.length === 0 ? copy.noRecipes : copy.noMatches;
   const dialogClassName = isTouch ? "recipe-picker-dialog-touch" : "recipe-picker-dialog";
 
-  if (!dialogState.visible) {
+  if (regional || !dialogState.visible) {
     return null;
   }
 

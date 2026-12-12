@@ -36,6 +36,9 @@ export function createEditorDocumentActions({
   documentWriter,
   documents,
   beforeDocumentChange,
+  canEnterBase,
+  beforeBaseActivation,
+  history,
   state,
   workspace,
 }: EditorActionsContext): EditorDocumentActions {
@@ -92,10 +95,19 @@ export function createEditorDocumentActions({
         logger.warn("loadLatestBaseDocument invalid baseId", { baseId });
         return false;
       }
+      const source = document.getSnapshot();
+      const changingBase = source.baseId !== baseId;
+      if (changingBase && canEnterBase?.(baseId) === false) return false;
       try {
+        beforeDocumentChange();
         return await documents.activate(baseId, () => {
-          beforeDocumentChange();
+          if (changingBase) beforeBaseActivation?.(baseId);
           runInAction(() => resetDocumentRuntimeState(state));
+        }, async (target) => {
+          await documents.flushBaseWrites([source.baseId, baseId]);
+          const targetKey = documents.peek(baseId)?.documentKey ?? target.documentKey;
+          await history.flushDocumentWrites([source.documentKey, targetKey]);
+          await history.prepareDocumentHistory(targetKey);
         });
       } catch (error) {
         logger.error("Failed to activate base document.", { baseId, error: String(error) });

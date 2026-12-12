@@ -1,4 +1,5 @@
 import type { CanvasInteractionController } from "../canvas";
+import { supportsShortcut } from "../industrial-workbench";
 import { createGestureAdapter } from "./gesture/adapter";
 import { AppGestureModuleRegistrar, createGestureActionRouter, type ShortcutInputLayer } from "./gesture/actions";
 import { createGestureDiagnosticsStore } from "./gesture/diagnostics";
@@ -12,6 +13,7 @@ export function attachCanvasInput(canvas: CanvasInteractionController, inputLaye
   const router = createGestureActionRouter({ gestureAdapter: adapter, workspace: canvas.workbench.workspace,
     getAppHost: () => canvas.workbench, getCanvas: () => canvas,
     getShortcutBinding: id => canvas.workbench.internalActions.getKeyboardShortcutFor(id),
+    isShortcutAvailable: id => supportsShortcut(canvas.editor?.document.getSnapshot().baseId ?? null, id),
     getShortcutInputLayer: () => inputLayer?.() ?? (canvas.overlapEntityMenu.visible ? "overlap-entity-menu" : "canvas"),
     getActiveTool: () => canvas.state.activeTool,
   });

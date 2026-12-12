@@ -7,6 +7,7 @@ export {
   type MouseShortcutInput,
 } from "./mouse-shortcut-prompt";
 export { DialogShell, type DialogShellTab } from "./dialog-shell";
+export { OverlayStackLayer } from "./overlay-stack";
 export { CompositeItemIcon } from "./composite-item-icon";
 
 export { cm } from "./css-module-class";

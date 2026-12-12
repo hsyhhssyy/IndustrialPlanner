@@ -20,7 +20,7 @@ export class BlueprintExecutionClient {
   constructor(
     private readonly registry: RegistryContract,
     private readonly workerMode: "auto" | "runtime",
-    private readonly runners: Readonly<Record<SimulationEngineKind, BlueprintRunner>>,
+    private readonly runners: Readonly<Record<"factorio-dense", BlueprintRunner>>,
     private readonly factorioDenseTickRate?: 2 | 4,
   ) {}
 
@@ -28,6 +28,9 @@ export class BlueprintExecutionClient {
     if (this.disposed) throw new Error("Simulation host is disposed.");
     const engineKind = resolveSimulationEngineForBase(this.registry.baseDefinitions, request.blueprint.baseId);
     if (engineKind === null) throw new Error(`Blueprint base "${request.blueprint.baseId}" has no simulation engine.`);
+    if (engineKind !== "factorio-dense") {
+      throw new Error(`The simulation engine for blueprint base "${request.blueprint.baseId}" does not support independent blueprint execution.`);
+    }
     if (request.engine !== undefined && request.engine.kind !== engineKind) {
       throw new Error(`Blueprint engine "${request.engine.kind}" does not match base engine "${engineKind}".`);
     }

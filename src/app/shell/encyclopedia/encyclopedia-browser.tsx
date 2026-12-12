@@ -19,6 +19,7 @@ import { isRecipeVisibleInToolbox } from "@/shared/registry/recipe-visibility";
 import { CONSUMPTION_RECIPE_TAG } from "@/shared/consumption-channel";
 import { lookupText } from "@/shared/i18n";
 import { createPinyinSearchTerms } from "@/shared/pinyin-search";
+import { REGIONAL_BUILDING_ID } from "@/shared/simulation-engine";
 import styles from "@/app/shell/app-shell.module.scss";
 import { cm } from "@/app/shell/shared/css-module-class";
 
@@ -44,6 +45,7 @@ export const MOBILE_FILTERABLE_CATEGORY_ORDER: ToolboxWikiMobileFilterOption[] =
 ];
 
 export interface EncyclopediaIndex {
+  regional?: boolean;
   registryQueries: RegistryContract["queries"];
   itemById: Map<string, ItemDefinition>;
   entityById: Map<string, EntityDefinition>;
@@ -84,11 +86,16 @@ export interface EncyclopediaBrowserProps {
 
 export function buildEncyclopediaIndex(
   registry: RegistryContract,
-  items = registry.itemDefinitions,
-  recipes = registry.recipeDefinitions,
+  candidateItems = registry.itemDefinitions,
+  candidateRecipes = registry.recipeDefinitions,
+  regional = false,
 ): EncyclopediaIndex {
   const { entityDefinitions: entities, entityVariantDefinitions, queries } = registry;
-  const encyclopediaEntities = entities.filter((entity) => entity.uiGroup !== "cheat");
+  const items = regional ? [] : candidateItems;
+  const recipes = regional ? [] : candidateRecipes.filter((recipe) => recipe.machineId !== REGIONAL_BUILDING_ID);
+  const encyclopediaEntities = entities.filter(
+    (entity) => entity.uiGroup !== "cheat" && (entity.id === REGIONAL_BUILDING_ID) === regional,
+  );
   const itemById = new Map<string, ItemDefinition>();
   for (const item of items) {
     itemById.set(item.id, item);
@@ -173,6 +180,7 @@ export function buildEncyclopediaIndex(
   }
 
   return {
+    regional,
     registryQueries: queries,
     itemById,
     entityById,
@@ -783,7 +791,7 @@ export function EncyclopediaBrowser({
   );
 
   useEffect(() => {
-    if (isTouch || availableDesktopCategorySet.has(desktopCategory)) {
+    if (index.regional || isTouch || availableDesktopCategorySet.has(desktopCategory)) {
       return;
     }
 
@@ -792,12 +800,13 @@ export function EncyclopediaBrowser({
     availableDesktopCategories,
     availableDesktopCategorySet,
     desktopCategory,
+    index.regional,
     isTouch,
     onDesktopCategoryChange,
   ]);
 
   useEffect(() => {
-    if (!isTouch) {
+    if (index.regional || !isTouch) {
       return;
     }
 
@@ -813,6 +822,7 @@ export function EncyclopediaBrowser({
     onMobileSelectedCategoriesChange(normalizedSelectedCategories);
   }, [
     availableMobileCategorySet,
+    index.regional,
     isTouch,
     mobileSelectedCategories,
     onMobileSelectedCategoriesChange,
@@ -902,6 +912,24 @@ export function EncyclopediaBrowser({
 
     return entities;
   }, [desktopCategory, isTouch, searchMatchedEntities, selectedMobileCategories]);
+
+  if (index.regional) {
+    return (
+      <div className={cm(styles, "encyclopedia-panel", isTouch ? "is-touch is-browser" : undefined)}>
+        <SearchBar autoFocus={autoFocusSearch} query={query} onChange={onQueryChange} t={t} />
+        <main className={cm(styles, "encyclopedia-main")}>
+          <CardGrid
+            items={searchMatchedItems}
+            entities={searchMatchedEntities}
+            index={index}
+            onItemClick={onItemClick}
+            onEntityClick={onEntityClick}
+            t={t}
+          />
+        </main>
+      </div>
+    );
+  }
 
   if (!isTouch) {
     return (

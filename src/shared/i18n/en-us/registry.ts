@@ -1,4 +1,5 @@
 const REGISTRY: Record<string, string> = {
+  "registry.entity.regional_test_building.name": "Test Building",
   "registry.deviceState.growing_refined": "Refined · Growing",
   "registry.deviceState.harvest_refined": "Refined · Harvest",
   "registry.recipe.crop_refinement.name": "Crop Refinement",

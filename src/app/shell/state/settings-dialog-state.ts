@@ -196,6 +196,13 @@ const SHOW_DEVICE_ICONS_SETTING_ID = "game-show-device-icons";
 const COLLAPSE_DEVICE_MODES_SETTING_ID = "game-collapse-device-modes";
 const SHOW_PIPE_EXACT_FLUID_POSITION_SETTING_ID = "game-show-pipe-exact-fluid-position";
 const EXPERIMENTAL_FEATURES_SETTING_ID = "other-experimental-features";
+const EXPERIMENTAL_REGIONAL_MODE_SETTING_ID = "experimental-regional-mode";
+
+export function readWorkbenchRegionalModeEnabled(): boolean {
+  const settings = readFromLocalStorage<{ values?: Record<string, unknown> }>(USER_SETTINGS_DIALOG_LOCAL_STORAGE_KEY);
+  return settings?.values?.[EXPERIMENTAL_FEATURES_SETTING_ID] === true
+    && settings.values[EXPERIMENTAL_REGIONAL_MODE_SETTING_ID] === true;
+}
 const DEVICE_ANIMATIONS_SETTING_ID = "game-play-device-animations";
 
 export const WORKBENCH_SETTINGS_GROUPS: readonly WorkbenchSettingsGroupDefinition[] = [
@@ -928,6 +935,13 @@ export const WORKBENCH_SETTINGS_GROUPS: readonly WorkbenchSettingsGroupDefinitio
     descriptionKey: "settingsGroup.experimentalDescription" as UiKey,
     items: [
       {
+        id: EXPERIMENTAL_REGIONAL_MODE_SETTING_ID,
+        kind: "switch",
+        labelKey: "settingsField.experimental-regional-mode",
+        descriptionKey: "settingsField.experimental-regional-modeDescription",
+        defaultValue: false,
+      },
+      {
         id: "experimental-blueprint-production-planning",
         kind: "switch",
         labelKey: "settingsField.experimental-blueprint-production-planning",
@@ -1326,6 +1340,11 @@ export class WorkbenchSettingsDialogController {
     }
 
     return externalBinding.readValue();
+  }
+
+  public get regionalModeEnabled(): boolean {
+    return this.getValue(EXPERIMENTAL_FEATURES_SETTING_ID) === true
+      && this.getValue(EXPERIMENTAL_REGIONAL_MODE_SETTING_ID) === true;
   }
 
   public isSettingEditable(settingId: string): boolean {

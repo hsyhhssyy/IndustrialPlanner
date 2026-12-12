@@ -9,6 +9,7 @@ import { observer } from "mobx-react-lite";
 
 import type { AppHost } from "@/app/host/app-host";
 import type { ModuleBalancingCustomModule } from "@/app/toolbox-types";
+import { useRegionalWorkbench } from "../hooks";
 import { DialogShell, type DialogShellTab } from "@/app/shell/shared/dialog-shell";
 import { EncyclopediaPanel } from "@/app/shell/encyclopedia/encyclopedia-panel";
 import { ModuleBalancingPanel } from "@/app/shell/module-balancing/module-balancing-panel";
@@ -97,6 +98,7 @@ const TOOLBOX_DIALOG_TABS: Array<{
 function createToolboxTabs(options: {
   appHost: AppHost;
   isTouch: boolean;
+  regional: boolean;
   onOpenGeneratedModuleEditor: (module: ModuleBalancingCustomModule) => void;
   onPendingCustomModuleDraftConsumed: () => void;
   pendingCustomModuleDraft: ModuleBalancingCustomModule | null;
@@ -104,13 +106,14 @@ function createToolboxTabs(options: {
   const {
     appHost,
     isTouch,
+    regional,
     onOpenGeneratedModuleEditor,
     onPendingCustomModuleDraftConsumed,
     pendingCustomModuleDraft,
   } = options;
   const t = appHost.actions.translate;
   const tabContents: Record<string, ReactNode> = {
-    [TOOLBOX_DIALOG_TAB_IDS[0]]: renderInitialSyncLockedContent({
+    [TOOLBOX_DIALOG_TAB_IDS[0]]: regional ? <EncyclopediaPanel appHost={appHost} isTouch={isTouch} /> : renderInitialSyncLockedContent({
       appHost,
       feature: "toolbox",
       content: <EncyclopediaPanel appHost={appHost} isTouch={isTouch} />,
@@ -140,7 +143,8 @@ function createToolboxTabs(options: {
     }),
   };
 
-  const tabs: DialogShellTab[] = TOOLBOX_DIALOG_TABS.map((tab) => {
+  const visibleTabs = regional ? TOOLBOX_DIALOG_TABS.slice(0, 1) : TOOLBOX_DIALOG_TABS;
+  const tabs: DialogShellTab[] = visibleTabs.map((tab) => {
     const customContent = tabContents[tab.id];
     return {
       id: tab.id,
@@ -165,9 +169,9 @@ function useToolboxTabs(options: {
 }): DialogShellTab[] {
   const [pendingCustomModuleDraft, setPendingCustomModuleDraft] =
     useState<ModuleBalancingCustomModule | null>(null);
-
   return createToolboxTabs({
     ...options,
+    regional: useRegionalWorkbench(options.appHost),
     onOpenGeneratedModuleEditor: setPendingCustomModuleDraft,
     onPendingCustomModuleDraftConsumed: () => setPendingCustomModuleDraft(null),
     pendingCustomModuleDraft,

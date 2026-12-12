@@ -1,6 +1,7 @@
 import type { ActiveTool } from "@/domain/app/types/app-types";
 import type { RegionalDarkPipeEndpoint, RegionalDarkPipeLink } from "@/domain/shared/dark-pipe-link";
 import { isLocalSlotLink } from "./slot-link";
+import { isDraftBaseId } from "./simulation-engine";
 export type { RegionalDarkPipeEndpoint, RegionalDarkPipeLink } from "@/domain/shared/dark-pipe-link";
 import type {
   CacheLinkEndpointDefinition,
@@ -150,6 +151,7 @@ export function listDocumentRegionalDarkPipeLinks(documents: readonly WorldDocum
     if (link.linkType !== "share-all"
       || (link.source.baseId !== undefined && link.source.baseId !== document.baseId)
       || link.target.baseId === undefined || link.target.baseId === document.baseId
+      || isDraftBaseId(document.baseId) || isDraftBaseId(link.target.baseId)
       || link.source.storageSlotGroupId !== DARK_PIPE_OUTLET_STORAGE_GROUP_ID
       || link.target.storageSlotGroupId !== DARK_PIPE_INLET_STORAGE_GROUP_ID
       || link.source.slotId !== DARK_PIPE_SLOT_ID || link.target.slotId !== DARK_PIPE_SLOT_ID) return [];
