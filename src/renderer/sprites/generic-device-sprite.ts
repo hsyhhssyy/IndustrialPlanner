@@ -337,15 +337,24 @@ interface LogisticsPortFilter {
   readonly isPipe: boolean;
 }
 
-interface AppWithLogisticsPlacementRuntime {
-  internalState: {
-    runtime: {
-      logisticsPlacement: {
-        kind: LogisticsKind | null;
-      };
-    };
-  };
-}
+// AI-REMOVED 2026-12-13:
+// Reason: ScenePresentation 不包含 AppHost 或其内部状态。
+// Trigger: 恢复未起笔时设备端口按传送带或管道显示箭头。
+// Evidence: 没有 Editor 物流草稿时，旧的 AppHost 探测让物流类型恒为空。
+// Replacement: resolveLogisticsPortKindFilter 读取 ScenePresentation.logisticsPlacementKind。
+// Risk: Low
+// Human Review: Required
+//
+// Original code:
+// interface AppWithLogisticsPlacementRuntime {
+//   internalState: {
+//     runtime: {
+//       logisticsPlacement: {
+//         kind: LogisticsKind | null;
+//       };
+//     };
+//   };
+// }
 
 export class GenericDeviceSprite extends BaseRenderSprite {
   private readonly spriteId: string
@@ -2662,29 +2671,46 @@ export class GenericDeviceSprite extends BaseRenderSprite {
     context: RenderSpriteSyncContext,
   ): LogisticsPortFilter | null {
     // 优先从 draft 获取（已起笔时最准确）
+    // AI-REMOVED 2026-12-13:
+    // Reason: 用只读场景字段替换实际场景中不存在的内部 AppHost 读取。
+    // Trigger: 恢复未起笔状态对设备普通端口的带管筛选。
+    // Evidence: 实际快照不含 internalState，旧分支只在有 Editor 草稿时识别物流类型。
+    // Replacement: 保留 draft.kind 优先级，未起笔改读 ScenePresentation.logisticsPlacementKind。
+    // Risk: Low
+    // Human Review: Required
+    //
+    // Original code:
+    // const draft = context.input.source?.queries?.resolveLogisticsDraftState?.();
+    //
+    // if (draft !== undefined && draft !== null) {
+    //   return draft.kind === LOGISTICS_KIND.belt
+    //     ? { kind: ItemDomainFlag.Solid, isPipe: false }
+    //     : { kind: FluidDomain, isPipe: true };
+    // }
+    //
+    // // 未起笔时从 app 运行时状态获取 logisticsPlacement.kind
+    // const app = context.input.presentation.getSnapshot();
+    //
+    // if (app !== null && "internalState" in app) {
+    //   const kind = (app as AppWithLogisticsPlacementRuntime)
+    //     .internalState.runtime.logisticsPlacement.kind;
+    //
+    //   if (kind === LOGISTICS_KIND.belt) {
+    //     return { kind: ItemDomainFlag.Solid, isPipe: false };
+    //   }
+    //   if (kind === LOGISTICS_KIND.pipe) {
+    //     return { kind: FluidDomain, isPipe: true };
+    //   }
+    // }
+
     const draft = context.input.source?.queries?.resolveLogisticsDraftState?.();
-
-    if (draft !== undefined && draft !== null) {
-      return draft.kind === LOGISTICS_KIND.belt
-        ? { kind: ItemDomainFlag.Solid, isPipe: false }
-        : { kind: FluidDomain, isPipe: true };
+    const kind = draft?.kind ?? context.input.presentation.getSnapshot().logisticsPlacementKind;
+    if (kind === LOGISTICS_KIND.belt) {
+      return { kind: ItemDomainFlag.Solid, isPipe: false };
     }
-
-    // 未起笔时从 app 运行时状态获取 logisticsPlacement.kind
-    const app = context.input.presentation.getSnapshot();
-
-    if (app !== null && "internalState" in app) {
-      const kind = (app as AppWithLogisticsPlacementRuntime)
-        .internalState.runtime.logisticsPlacement.kind;
-
-      if (kind === LOGISTICS_KIND.belt) {
-        return { kind: ItemDomainFlag.Solid, isPipe: false };
-      }
-      if (kind === LOGISTICS_KIND.pipe) {
-        return { kind: FluidDomain, isPipe: true };
-      }
+    if (kind === LOGISTICS_KIND.pipe) {
+      return { kind: FluidDomain, isPipe: true };
     }
-
     return null;
   }
 

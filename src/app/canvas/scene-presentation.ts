@@ -2,6 +2,7 @@ import { action, comparer, observable, reaction } from "mobx";
 import type { ScenePresentation, ScenePresentationSettings } from "@/domain/document/scene-view-input";
 import type { AppHost } from "@/app/host/app-host";
 import { createSnapshotStore } from "@/shared/snapshot/snapshot-store";
+import type { CanvasInteractionController } from "./canvas-interaction-controller";
 
 const PRESENTATION_KEYS = [
   "locale", "themeId", "gameUseBlueprintStyleDeviceImages", "gamePlayDeviceAnimations",
@@ -15,6 +16,8 @@ const PRESENTATION_KEYS = [
 export function createScenePresentation(options: {
   readonly app: AppHost;
   readonly readTools: () => Pick<ScenePresentation, "activeTool" | "moveKind" | "toolInfo">;
+  readonly readLogisticsPlacement?: () => Readonly<Pick<CanvasInteractionController["state"]["runtime"]["logisticsPlacement"],
+    "kind" | "phase" | "pointerMode" | "lastMousePosition">>;
   readonly showBaseBoundary: boolean;
   readonly useWorkbenchDiagonalGuide?: boolean;
   readonly settings?: Partial<ScenePresentationSettings>;
@@ -23,6 +26,12 @@ export function createScenePresentation(options: {
   const regionAnnotations = observable.box(options.regionAnnotations, { deep: false });
   const read = (): ScenePresentation => {
     const { activeTool, moveKind, toolInfo } = options.readTools();
+    const logisticsPlacement = activeTool === "logistics-placement" ? options.readLogisticsPlacement?.() : undefined;
+    const logisticsPlacementKind = logisticsPlacement?.kind ?? null;
+    const idleMousePosition = logisticsPlacementKind !== null
+      && logisticsPlacement?.phase === "idle" && logisticsPlacement.pointerMode === "mouse"
+      ? logisticsPlacement.lastMousePosition
+      : null;
     return {
       settings: { ...Object.fromEntries(PRESENTATION_KEYS.map((key) => [key, options.app.state.settings[key]])),
         ...options.settings,
@@ -32,6 +41,8 @@ export function createScenePresentation(options: {
       theme: options.app.state.theme,
       screenProfile: { ...options.app.state.screenProfile },
       activeTool,
+      logisticsPlacementKind,
+      logisticsIdleMousePosition: idleMousePosition === null ? null : { x: idleMousePosition.x, y: idleMousePosition.y },
       moveKind,
       toolInfo: { marqueeType: toolInfo.marqueeType, darkPipeLink: toolInfo.darkPipeLink },
       showBaseBoundary: options.showBaseBoundary,

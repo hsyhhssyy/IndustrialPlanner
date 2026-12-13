@@ -62,6 +62,7 @@ export function createEditableCanvasScene<TIntent>(options: {
   const releaseInput = attachCanvasInput(canvas);
   const presentation = createScenePresentation({ app: appHost, showBaseBoundary: options.showBaseBoundary ?? true,
     readTools: () => ({ activeTool: canvas.state.activeTool, moveKind: canvas.state.moveKind, toolInfo: canvas.state.toolInfo }),
+    readLogisticsPlacement: () => canvas.state.runtime.logisticsPlacement,
     // 蓝图样式只固定设备绘制风格，名称等画布显示设置仍从工作台实时投影。
     // AI-CORRECTION 2026-11-21：蓝图样式固定网格、设备图标和草地，名称继续继承工作台。
     settings: { ...BLUEPRINT_STYLE_SETTINGS, gameUseBlueprintStyleDeviceImages: true, gamePlayDeviceAnimations: false,

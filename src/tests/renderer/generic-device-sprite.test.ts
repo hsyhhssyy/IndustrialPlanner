@@ -1,3 +1,4 @@
+import { runInAction } from "mobx";
 import { createRenderTestScene } from "@/tests/helpers/render-test-scene";
 import { loadBlueprintFromFile, createWorldDocumentFromBlueprint } from "@/tests/simulation/blueprint-test-helpers";
 import { createSimulationHost } from "@/simulation/simulation-host";
@@ -3282,6 +3283,61 @@ renderHost.scene.canvas.state.activeTool = "marquee";
       visible: true,
       texture: liquidInputTexture,
     })
+  })
+
+  it("未起笔时按场景物流类型切换水泵出口的箭头与红叉", async () => {
+    const arrow = createLoadedTextureMock("liquid-output-texture")
+    const cross = createLoadedTextureMock("port-cross-texture")
+    const entityLayer = createLayerStub()
+    const overlayLayer = createLayerStub()
+    const renderHost = runInAction(() => createRenderHostStub({
+      "device-sprite-item_port_water_pump_1": createLoadedTextureMock("water-pump-texture"),
+      "device-masks-item_port_water_pump_1": createLoadedTextureMock("water-pump-mask-texture"),
+      [SOLID_INPUT_KEY]: createLoadedTextureMock("solid-input-texture"),
+      [SOLID_OUTPUT_KEY]: createLoadedTextureMock("solid-output-texture"),
+      [LIQUID_INPUT_KEY]: createLoadedTextureMock("liquid-input-texture"),
+      [LIQUID_OUTPUT_KEY]: arrow,
+      "texture-port-cross": cross,
+    }, undefined, "generic-sprite-41"))
+    const definition = renderHost.scene.workspace.registry.queries.findEntityDefinition("water_pump_1")!
+    const sprite = new GenericDeviceSprite("water-pump", definition, renderHost as never)
+    cleanups.push(() => sprite.destroy())
+    sprite.attach({
+      background: {} as never,
+      entityLow: {} as never,
+      entityHigh: {} as never,
+      logisticsBelt: {} as never,
+      logisticsPipe: {} as never,
+      draft: {} as never,
+      entity: entityLayer as never,
+      overlay: overlayLayer as never,
+    })
+
+    const context = runInAction(() => createRenderContextStub(renderHost, {
+      selectionIds: [],
+      previewIds: [],
+      activeTool: "logistics-placement",
+    }))
+    const state = renderHost.scene.canvas.state.runtime.logisticsPlacement
+    runInAction(() => { state.kind = "belt" })
+    const layout = { x: 80, y: 50, width: 160, height: 96, rotation: 0 as const }
+    const visibleTextures = () => (resolvePortOverlayRoot(overlayLayer)?.children as RenderedSpriteSnapshot[])
+      .filter(({ visible }) => visible)
+      .map(({ texture }) => texture)
+
+    expect(renderHost.input.source.queries.resolveLogisticsDraftState()).toBeNull()
+    sprite.syncLayout(layout, context)
+    await flushMicrotasks(8)
+    sprite.syncLayout(layout, context)
+    await flushMicrotasks(8)
+    sprite.syncLayout(layout, context)
+    expect(visibleTextures()).toEqual([cross])
+
+    runInAction(() => { state.kind = "pipe" })
+    sprite.syncLayout(layout, context)
+    await flushMicrotasks(8)
+    sprite.syncLayout(layout, context)
+    expect(visibleTextures()).toEqual([arrow])
   })
 
   it("anchors water pump port chevrons to the footprint when the sprite is larger than the footprint", async () => {

@@ -330,8 +330,8 @@ export function createPortOverlayDecoration(): DecorationLayer {
           definition,
         ]),
       );
-      const logisticsKind = resolveActiveLogisticsKind(ctx);
       const draft = source.queries.resolveLogisticsDraftState();
+      const logisticsKind = draft?.kind ?? app.logisticsPlacementKind;
       let entries: PortOverlayEntry[];
 
       if (app.activeTool === "logistics-placement" && logisticsKind !== null) {
@@ -725,23 +725,32 @@ function resolveSingleSelectedOrPreviewEntityIds(ctx: DecorationSyncContext): Re
   );
 }
 
-function resolveActiveLogisticsKind(ctx: DecorationSyncContext): LogisticsKind | null {
-  const draft = ctx.renderHost.input.source?.queries.resolveLogisticsDraftState();
-  if (draft !== null && draft !== undefined) return draft.kind;
-  const app = ctx.renderHost.input.presentation.getSnapshot();
-  if (app === null || !("internalState" in app)) return null;
-  return (
-    app as unknown as {
-      internalState: {
-        runtime: {
-          logisticsPlacement: {
-            kind: LogisticsKind | null;
-          };
-        };
-      };
-    }
-  ).internalState.runtime.logisticsPlacement.kind;
-}
+// AI-REMOVED 2026-12-13:
+// Reason: ScenePresentation 不包含 AppHost 或其内部状态。
+// Trigger: 恢复未起笔时按传送带或管道选择端口提示。
+// Evidence: 没有 Editor 物流草稿时，旧的 AppHost 探测让物流类型恒为空。
+// Replacement: sync 优先读取现有 draft.kind，未起笔读取 ScenePresentation.logisticsPlacementKind。
+// Risk: Low
+// Human Review: Required
+//
+// Original code:
+// function resolveActiveLogisticsKind(ctx: DecorationSyncContext): LogisticsKind | null {
+//   const draft = ctx.renderHost.input.source?.queries.resolveLogisticsDraftState();
+//   if (draft !== null && draft !== undefined) return draft.kind;
+//   const app = ctx.renderHost.input.presentation.getSnapshot();
+//   if (app === null || !("internalState" in app)) return null;
+//   return (
+//     app as unknown as {
+//       internalState: {
+//         runtime: {
+//           logisticsPlacement: {
+//             kind: LogisticsKind | null;
+//           };
+//         };
+//       };
+//     }
+//   ).internalState.runtime.logisticsPlacement.kind;
+// }
 
 function resolveOccupiedDraftPortKeys(
   draft: LogisticsDraftReadonlyState | null,

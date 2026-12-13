@@ -36,6 +36,14 @@ describe("recipe channel definitions", () => {
     });
   });
 
+  it.each(["magic_balancer_1", "filling_pd_mc_1"])("%s 的自动配方通道声明配方状态面板", (definitionId) => {
+    const registry = createRegistryContract();
+    const definition = registry.queries.findEntityDefinition(definitionId);
+
+    expect(definition?.inspectors.filter((inspector) => inspector.type === "recipe-status"))
+      .toEqual([{ type: "recipe-status", channelIds: ["default"] }]);
+  });
+
   it("declares water pump fluid buffer as the product of one manual channel", () => {
     // AI-CORRECTION 2026-06-15: 抽水泵已改为 warehouse link 模式，不再有 recipe channel。
     // recipeChannels 为空，流体通过 warehouseItemLink 从仓库获取。

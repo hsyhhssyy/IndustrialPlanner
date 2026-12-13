@@ -8,17 +8,26 @@ const IDLE_CURSOR_SIZE_RATIO = 2 / 3;
 const IDLE_CURSOR_COLOR = 0xcc8800;
 const IDLE_CURSOR_ALPHA = 0.5;
 
-interface AppWithLogisticsPlacementRuntime {
-  internalState: {
-    runtime: {
-      logisticsPlacement: {
-        phase: string;
-        pointerMode: "mouse" | "touch" | null;
-        lastMousePosition: { x: number; y: number } | null;
-      };
-    };
-  };
-}
+// AI-REMOVED 2026-12-13:
+// Reason: ScenePresentation 不包含 AppHost 或其内部状态。
+// Trigger: 恢复物流未起笔时跟随鼠标的方形虚影。
+// Evidence: 旧的内部运行态探测在实际场景快照上始终失败。
+// Replacement: sync 读取 ScenePresentation.logisticsIdleMousePosition。
+// Risk: Low
+// Human Review: Required
+//
+// Original code:
+// interface AppWithLogisticsPlacementRuntime {
+//   internalState: {
+//     runtime: {
+//       logisticsPlacement: {
+//         phase: string;
+//         pointerMode: "mouse" | "touch" | null;
+//         lastMousePosition: { x: number; y: number } | null;
+//       };
+//     };
+//   };
+// }
 
 /**
  * 物流放置模式 idle 阶段鼠标跟随方形虚影（仅 PC 鼠标模式）。
@@ -32,28 +41,41 @@ export function createLogisticsPlacementIdleCursorDecoration(): DecorationLayer 
     container: graphics,
 
     sync(ctx: DecorationSyncContext): void {
-      const app = ctx.renderHost.input.presentation.getSnapshot();
-      const runtime = app !== null && "internalState" in app
-        ? (app as AppWithLogisticsPlacementRuntime).internalState.runtime.logisticsPlacement
-        : null;
-      if (!shouldSync(runtime?.phase === "idle" && runtime.pointerMode === "mouse" && runtime.lastMousePosition !== null)) return;
+      // AI-REMOVED 2026-12-13:
+      // Reason: 场景投影已按该画布的工具、指针类型和绘制阶段筛选鼠标位置。
+      // Trigger: 恢复物流未起笔时跟随鼠标的方形虚影。
+      // Evidence: 旧探测恒为空，触摸和非 idle 阶段的筛选现集中在 App。
+      // Replacement: 直接读取 logisticsIdleMousePosition，仍保留退出时清理。
+      // Risk: Low
+      // Human Review: Required
+      //
+      // Original code:
+      // const app = ctx.renderHost.input.presentation.getSnapshot();
+      // const runtime = app !== null && "internalState" in app
+      //   ? (app as AppWithLogisticsPlacementRuntime).internalState.runtime.logisticsPlacement
+      //   : null;
+      // if (!shouldSync(runtime?.phase === "idle" && runtime.pointerMode === "mouse" && runtime.lastMousePosition !== null)) return;
+      // graphics.clear();
+      //
+      // if (app === null || !("internalState" in app)) {
+      //   return;
+      // }
+      //
+      // if (runtime === null) return;
+      //
+      // // 仅在 idle 阶段 && 鼠标模式下显示
+      // if (runtime.phase !== "idle" || runtime.pointerMode !== "mouse") {
+      //   return;
+      // }
+      //
+      // const mousePos = runtime.lastMousePosition;
+      // if (mousePos === null) {
+      //   return;
+      // }
+      const mousePos = ctx.renderHost.input.presentation.getSnapshot().logisticsIdleMousePosition;
+      if (!shouldSync(mousePos !== null)) return;
       graphics.clear();
-
-      if (app === null || !("internalState" in app)) {
-        return;
-      }
-
-      if (runtime === null) return;
-
-      // 仅在 idle 阶段 && 鼠标模式下显示
-      if (runtime.phase !== "idle" || runtime.pointerMode !== "mouse") {
-        return;
-      }
-
-      const mousePos = runtime.lastMousePosition;
-      if (mousePos === null) {
-        return;
-      }
+      if (mousePos === null) return;
 
       const source = ctx.renderHost.input.source;
       if (source === null) {
@@ -68,6 +90,7 @@ export function createLogisticsPlacementIdleCursorDecoration(): DecorationLayer 
       }
 
       // lastMousePosition 为 DOM client 坐标，需使用 editor 的 clientRect 做坐标转换
+      // AI-CORRECTION 2026-12-13: 场景快照的 logisticsIdleMousePosition 沿用 DOM client 坐标。
       const worldPoint = resolveWorldPointFromViewportPoint({
         viewportPoint: mousePos,
         viewportBounds: viewport.clientRect,

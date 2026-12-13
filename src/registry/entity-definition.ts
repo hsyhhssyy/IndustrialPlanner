@@ -1810,6 +1810,9 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
       // createRecipeChannel("default", ["item_input_buffer", "item_output_buffer"], ["item_input_buffer", "item_output_buffer"]),
       createRecipeChannel("default", ["item_input_buffer"], ["item_output_buffer"]),
     ],
+    inspectors: [
+      { type: INSPECTOR_TYPE.recipeStatus, channelIds: ["default"] },
+    ],
     portStorageBindings: [
       createBinding("bind_item_input", "item_input", "item_input_buffer"),
       createBinding("bind_item_output", "item_output", "item_output_buffer"),
@@ -6253,6 +6256,9 @@ export const ENTITY_DEFINITIONS: EntityDefinition[] = [
     ],
     recipeChannels: [
       createRecipeChannel("default", ["item_input_buffer"], ["item_output_buffer"]),
+    ],
+    inspectors: [
+      { type: INSPECTOR_TYPE.recipeStatus, channelIds: ["default"] },
     ],
     portStorageBindings: [
       createBinding("bind_item_input", "item_input", "item_input_buffer"),

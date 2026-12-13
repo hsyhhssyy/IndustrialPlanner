@@ -1,3 +1,4 @@
+import { runInAction } from "mobx"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { EntityCollectionType } from "@/domain/editor/types/editor-types"
@@ -1176,6 +1177,30 @@ describe("createRenderSceneOrchestrator", () => {
     expect(orchestratorTestState.getLayoutSyncs()).toEqual(["entity-a", "entity-a"])
     expect(orchestratorTestState.getRuntimeSyncs()).toEqual(["entity-a"])
     expect(orchestratorTestState.getAnimationSyncs()).toEqual(["entity-a", "entity-a", "entity-a", "entity-a"])
+  })
+
+  it("带管切换重算设备端口，鼠标移动保留已有设备布局", () => {
+    const { scene, orchestrator } = createOrchestratorTestHost("device")
+    const state = scene.canvas.state
+    runInAction(() => {
+      state.activeTool = "logistics-placement"
+      state.runtime.logisticsPlacement.kind = "belt"
+      state.runtime.logisticsPlacement.pointerMode = "mouse"
+      state.runtime.logisticsPlacement.phase = "idle"
+    })
+    orchestrator.sync({ nowMs: 1200, deltaMs: 16 })
+    expect(orchestratorTestState.getLayoutSyncs()).toEqual(["entity-a"])
+
+    runInAction(() => {
+      state.runtime.logisticsPlacement.lastMousePosition = { x: 340, y: 240 }
+    })
+    expect(scene.input.presentation.getSnapshot().logisticsIdleMousePosition).toEqual({ x: 340, y: 240 })
+    orchestrator.sync({ nowMs: 1216, deltaMs: 16 })
+    expect(orchestratorTestState.getLayoutSyncs()).toEqual(["entity-a"])
+
+    runInAction(() => { state.runtime.logisticsPlacement.kind = "pipe" })
+    orchestrator.sync({ nowMs: 1232, deltaMs: 16 })
+    expect(orchestratorTestState.getLayoutSyncs()).toEqual(["entity-a", "entity-a"])
   })
 
   it("recreates an entity sprite when an entity keeps its id but changes definition", () => {

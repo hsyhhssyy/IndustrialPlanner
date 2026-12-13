@@ -9,6 +9,7 @@ export function createRenderTestScene(options: Parameters<typeof createCanvasTes
   const test = createCanvasTestSession(options);
   const presentation = createScenePresentation({ app: test.app,
     readTools: () => ({ activeTool: test.canvas.state.activeTool, moveKind: test.canvas.state.moveKind, toolInfo: test.canvas.state.toolInfo }),
+    readLogisticsPlacement: () => test.canvas.state.runtime.logisticsPlacement,
     showBaseBoundary: true });
   const overlay = createSnapshotStore<SceneOverlay | null>(null);
   const resources = new RenderResourceScope(() => {});

@@ -16,7 +16,17 @@ const cases = [
   ["fluid-converger-line-last", [1, 1, 9, 5]],
   ["inlet-pipe-last", [1, 9]],
   ["outlet-converger", [9, 5]],
-  ["liquid-refinery-mixed-logistics", [9, 1, 1, 9, 9, 9, 5, 5]],
+  // AI-REMOVED 2026-12-13:
+  // Reason: 旧预期让单口液体物流改变固体仲裁，并为单口液体出口分配优先级。
+  // Trigger: 默认优先级按共享存储且同方向、同物品域、同运输类型的多口组计算。
+  // Evidence: 精炼炉的液体入、出口各只有一口，固体上游仅比较传送带。
+  // Replacement: 保留同一布局和拓扑断言，更新至下方预期。
+  // Risk: Low
+  // Human Review: Required
+  //
+  // Original code:
+  // ["liquid-refinery-mixed-logistics", [9, 1, 1, 9, 9, 9, 5, 5]],
+  ["liquid-refinery-mixed-logistics", [1, 9, 9, 5, 5, 9, 5, 5]],
 ] as const;
 
 describe("拓扑默认端口组合规则", () => {

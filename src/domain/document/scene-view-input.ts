@@ -2,7 +2,9 @@ import type { AppSettings, ActiveTool, ToolInfo } from "../app/types/app-types";
 import type { AppTheme } from "../app/types/theme";
 import type { ScreenProfile } from "../app/types/screen-profile";
 import type { EditorViewContract } from "../editor/editor-view-contract";
+import type { ClientPixelPoint } from "../shared/client-pixel";
 import type { GridFloatPoint } from "../shared/grid";
+import type { LogisticsKind } from "../shared/logistics";
 import type { SimulationContract } from "../simulation/simulation-contract";
 import type { SceneSnapshotSource } from "../shared/scene-snapshot";
 import type { RegionAnnotation } from "./region-annotation";
@@ -22,6 +24,9 @@ export interface ScenePresentation {
   readonly theme: AppTheme;
   readonly screenProfile: ScreenProfile;
   readonly activeTool: ActiveTool;
+  readonly logisticsPlacementKind: LogisticsKind | null;
+  /** 物流工具未起笔时的鼠标位置，使用客户端像素坐标。 */
+  readonly logisticsIdleMousePosition: ClientPixelPoint | null;
   readonly moveKind: "ordinary" | "batch" | null;
   readonly toolInfo: ToolInfo;
   readonly showBaseBoundary: boolean;

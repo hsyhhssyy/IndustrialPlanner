@@ -457,7 +457,8 @@ async function mountWorkbench(
   retainMainScene(mainSource.dispose);
   const mainPresentation = createScenePresentation({ app: appHost, showBaseBoundary: true,
     useWorkbenchDiagonalGuide: true,
-    readTools: () => ({ activeTool: appHost.mainCanvas.state.activeTool, moveKind: appHost.mainCanvas.state.moveKind, toolInfo: appHost.mainCanvas.state.toolInfo }) });
+    readTools: () => ({ activeTool: appHost.mainCanvas.state.activeTool, moveKind: appHost.mainCanvas.state.moveKind, toolInfo: appHost.mainCanvas.state.toolInfo }),
+    readLogisticsPlacement: () => appHost.mainCanvas.state.runtime.logisticsPlacement });
   retainMainScene(mainPresentation.dispose);
   const mainInput: SceneViewInput = { id: mainView.id, source: mainSource.source, camera: mainView,
     presentation: mainPresentation.snapshot, simulation: simulationHost, overlay: createSnapshotStore<SceneOverlay | null>(null) };

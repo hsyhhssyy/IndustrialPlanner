@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runInAction } from "mobx";
-import { CanvasInteractionController, createReadonlyCanvasScene, mountCanvasSceneView } from "@/app/canvas";
+import { CanvasInteractionController, createReadonlyCanvasScene, createScenePresentation, mountCanvasSceneView } from "@/app/canvas";
 import { createEditableCanvasScene } from "@/app/canvas/editable-canvas-scene";
 import { attachCanvasInput } from "@/app/input";
 import { createWorldDocument } from "@/domain/document/world-document";
@@ -191,6 +191,60 @@ describe("canvas input ownership", () => {
     expect(editable.scene.input.presentation.getSnapshot().settings.gameShowDiagonalGuide).toBe(false);
     expect(readonly.input.presentation.getSnapshot().settings.gameShowDiagonalGuide).toBe(false);
     expect(app.state.settings.gameShowDiagonalGuide).toBe(true);
+  });
+
+  it("只从各自画布投影物流工具和未起笔的鼠标位置", () => {
+    const { app, session } = setup();
+    const mainCanvas = app.mainCanvas;
+    const main = createScenePresentation({ app, showBaseBoundary: true,
+      readTools: () => mainCanvas.state,
+      readLogisticsPlacement: () => mainCanvas.state.runtime.logisticsPlacement });
+    const editable = createEditableCanvasScene({ appHost: app, session, readPalette: () => [], readOverlay: () => null });
+    const readonly = createReadonlyCanvasScene({ appHost: app, id: "logistics-readonly",
+      document: session.editor.document.getSnapshot() });
+    releases.push(main.dispose, editable.dispose, readonly.dispose);
+    const readLocal = editable.scene.input.presentation.getSnapshot;
+    const readMain = main.snapshot.getSnapshot;
+    const readReadonly = readonly.input.presentation.getSnapshot;
+    const noLogistics = { logisticsPlacementKind: null, logisticsIdleMousePosition: null };
+    const mainRuntime = mainCanvas.state.runtime.logisticsPlacement;
+    const localRuntime = editable.canvas.state.runtime.logisticsPlacement;
+
+    const readonlySnapshot = readReadonly();
+    const inactiveLocalSnapshot = readLocal();
+    runInAction(() => {
+      mainCanvas.state.activeTool = "logistics-placement";
+      mainRuntime.kind = "belt";
+      mainRuntime.pointerMode = "mouse";
+      mainRuntime.lastMousePosition = { x: 183, y: 127 };
+    });
+    expect(readMain()).toMatchObject({ logisticsPlacementKind: "belt", logisticsIdleMousePosition: { x: 183, y: 127 } });
+    expect(readMain().logisticsIdleMousePosition).not.toBe(mainRuntime.lastMousePosition);
+    expect(readLocal()).toBe(inactiveLocalSnapshot);
+    expect(readLocal()).toMatchObject(noLogistics);
+
+    const mainSnapshot = readMain();
+    runInAction(() => {
+      editable.canvas.state.activeTool = "logistics-placement";
+      localRuntime.kind = "pipe";
+      localRuntime.pointerMode = "touch";
+      localRuntime.lastMousePosition = { x: 325, y: 208 };
+    });
+    expect(readLocal()).toMatchObject({ logisticsPlacementKind: "pipe", logisticsIdleMousePosition: null });
+    runInAction(() => { localRuntime.pointerMode = "mouse"; });
+    expect(readLocal()).toMatchObject({ logisticsPlacementKind: "pipe", logisticsIdleMousePosition: { x: 325, y: 208 } });
+    runInAction(() => { localRuntime.phase = "drawing"; });
+    expect(readLocal()).toMatchObject({ logisticsPlacementKind: "pipe", logisticsIdleMousePosition: null });
+
+    const drawingSnapshot = readLocal();
+    runInAction(() => { localRuntime.lastMousePosition = { x: 411, y: 329 }; });
+    expect(readLocal()).toBe(drawingSnapshot);
+    expect(readMain()).toBe(mainSnapshot);
+    expect(readReadonly()).toBe(readonlySnapshot);
+    expect(readReadonly()).toMatchObject(noLogistics);
+
+    runInAction(() => { editable.canvas.state.activeTool = "select"; });
+    expect(readLocal()).toMatchObject(noLogistics);
   });
 
   it.each(["ctrlKey", "shiftKey"] as const)("鼠标 %s 连续放置等待动态清单后保留虚影", async modifier => {

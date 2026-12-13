@@ -1733,6 +1733,8 @@ function createRenderPresentationSignature(renderHost: RenderSurfaceContext): st
     settings?.showGrassBackground,
     settings?.regionalMultiBaseEnabled,
     appState?.activeTool,
+    // 带管切换影响设备端口；鼠标位置只供鼠标虚影使用。
+    appState?.logisticsPlacementKind,
     appState?.moveKind,
     appState?.toolInfo?.marqueeType,
     appState?.screenProfile?.deviceClass,

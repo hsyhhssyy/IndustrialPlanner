@@ -30,28 +30,37 @@ const LOGISTICS_PLACEMENT_LABELS = {
   pipe: "//布设管道",
 } as const;
 
-interface AppWithLogisticsPlacementRuntime {
-  internalState: {
-    runtime: {
-      logisticsPlacement: {
-        kind: keyof typeof LOGISTICS_PLACEMENT_LABELS | null;
-      };
-    };
-  };
-}
-
-function resolveLogisticsPlacementKind(
-  ctx: DecorationSyncContext,
-): keyof typeof LOGISTICS_PLACEMENT_LABELS | null {
-  const app = ctx.renderHost.input.presentation.getSnapshot();
-
-  if (app === null || !("internalState" in app)) {
-    return null;
-  }
-
-  return (app as AppWithLogisticsPlacementRuntime)
-    .internalState.runtime.logisticsPlacement.kind;
-}
+// AI-REMOVED 2026-12-13:
+// Reason: ScenePresentation 不包含 AppHost 或其内部状态。
+// Trigger: 恢复传送带与管道的模式标题。
+// Evidence: REQ-048 将 AppHost 替换为场景快照，旧查询恒为 null。
+// Replacement: sync 直接读取该画布的 ScenePresentation.logisticsPlacementKind。
+// Risk: Low
+// Human Review: Required
+//
+// Original code:
+// interface AppWithLogisticsPlacementRuntime {
+//   internalState: {
+//     runtime: {
+//       logisticsPlacement: {
+//         kind: keyof typeof LOGISTICS_PLACEMENT_LABELS | null;
+//       };
+//     };
+//   };
+// }
+//
+// function resolveLogisticsPlacementKind(
+//   ctx: DecorationSyncContext,
+// ): keyof typeof LOGISTICS_PLACEMENT_LABELS | null {
+//   const app = ctx.renderHost.input.presentation.getSnapshot();
+//
+//   if (app === null || !("internalState" in app)) {
+//     return null;
+//   }
+//
+//   return (app as AppWithLogisticsPlacementRuntime)
+//     .internalState.runtime.logisticsPlacement.kind;
+// }
 
 // AI-MODIFIED 2026-05-21:
 // 移除所有 BlurFilter 和 glow 绘制代码（nearGlow/farGlow/coreEdge/glowMask），
@@ -65,7 +74,7 @@ export function createLogisticsPlacementCanvasDecoration(): DecorationLayer {
 
     sync(ctx: DecorationSyncContext): void {
       const appState = ctx.renderHost.input.presentation.getSnapshot();
-      const logisticsKind = resolveLogisticsPlacementKind(ctx);
+      const logisticsKind = appState.logisticsPlacementKind;
       const isLogisticsPlacement = appState.activeTool === "logistics-placement" && logisticsKind !== null;
       const isSinglePlacement = appState.activeTool === "single-placement";
 
