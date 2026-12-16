@@ -18,6 +18,7 @@ export interface StorageChangeEvent {
   readonly assetId: string;
   readonly origin: StorageChangeOrigin;
   readonly timestamp: number;
+  readonly operation?: "put" | "delete";
 }
 
 export type StorageChangeListener = (event: StorageChangeEvent) => void;

@@ -321,7 +321,7 @@ export async function saveMovedBlueprintIfAbsent(record: BlueprintRecord, receip
   if (receipt) batches.push({storeName: BLUEPRINT_RECEIPTS.storeName, operations: [{type: "put", key: receipt, value: true}]});
   const saved = await applyIndexedDbTransactionMutations<unknown>(BLUEPRINT_STORE_LOCATION, batches, {}, {expectedValues: expected});
   if (!saved) throw new Error("本地蓝图写入失败，请检查存储和目标目录。");
-  emitStorageChange({assetType: "blueprint", assetId: record.blueprintId, origin: "local", timestamp: Date.now()});
+  emitStorageChange({assetType: "blueprint", assetId: record.blueprintId, origin: "local", timestamp: Date.now(), operation: "put"});
   return record;
 }
 
@@ -338,7 +338,7 @@ export async function removeMovedBlueprintIfUnchanged(source: BlueprintRecord): 
     [{storeName: BLUEPRINT_STORE_NAME, operations: [{type: "delete", key}]}], {},
     {expectedValues: [{storeName: BLUEPRINT_STORE_NAME, key, value: raw}]});
   if (!removed) throw new Error("本地蓝图未能安全移除，已保留原件。");
-  emitStorageChange({assetType: "blueprint", assetId: source.blueprintId, origin: "local", timestamp: Date.now()});
+  emitStorageChange({assetType: "blueprint", assetId: source.blueprintId, origin: "local", timestamp: Date.now(), operation: "delete"});
 }
 
 export async function canDeleteBlueprintFolder(folderId: string): Promise<boolean | null> {
@@ -573,6 +573,7 @@ async function writeBlueprintEntries(
         assetId: entry.entry.kind === "blueprint" ? entry.entry.blueprintId : entry.entry.folderId,
         origin: options.origin ?? "local",
         timestamp: Date.now(),
+        operation: "put",
       });
     }
   }

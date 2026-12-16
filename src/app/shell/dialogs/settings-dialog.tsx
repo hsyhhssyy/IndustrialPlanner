@@ -7,7 +7,7 @@
 // Human Review: Required
 // Original code:
 // import { YituliuSyncStatusDialog } from "./yituliu-sync-status-dialog";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { observer } from "mobx-react-lite";
 import { makeAutoObservable, runInAction } from "mobx";
 
@@ -44,6 +44,7 @@ import { createPublicAssetUrl } from "@/shared/browser/public-asset-url";
 import { DialogShell } from "@/app/shell/shared/dialog-shell";
 import type { LocalDataSnapshot } from "@/shared/storage/local-data-transfer";
 import { ActivityIconStrip } from "@/app/shell/shared/activity-icon-strip";
+import type { UiKey } from "@/shared/i18n";
 import { WorkbenchIcon } from "@/app/shell/shared/workbench-icons";
 import type { DialogStateReadWrite } from "@/app/state/state-impl";
 import { MarkdownTutorialOverlay } from "@/app/shell/dialogs/markdown-tutorial-overlay";
@@ -69,6 +70,14 @@ import {
   estimateTotalStorageBytes,
   formatStorageBytesToMB,
 } from "@/shared/storage";
+import {
+  canRequestBrowserStoragePersistence,
+  getBrowserStoragePersistenceStatus,
+  queryBrowserStoragePersistence,
+  requestBrowserStoragePersistence,
+  subscribeToBrowserStoragePersistence,
+  type BrowserStoragePersistenceStatus,
+} from "@/shared/storage/browser-storage-persistence";
 import {
   activateSyncProvider,
   createWebDavSyncTargetKey,
@@ -1311,6 +1320,7 @@ export const SettingsDialog = observer(function SettingsDialog({
                       title={t("settingsAction.resetAllSettings")}
                     />
                     <LocalDataTransferCard t={t} />
+                    <StoragePersistenceCard t={t} />
                     {/* AI-REMOVED 2026-09-09:
                     Reason: v2 数据迁移属于调试能力，不应继续显示在“其他”分组。
                     Trigger: 用户要求将 v2 数据迁移移动到调试面板，并仅在调试模式开启时显示。
@@ -1780,6 +1790,69 @@ function SettingsActionCard({
           {buttonLabel}
         </button>
       </div>
+    </article>
+  );
+}
+
+const STORAGE_PERSISTENCE_LABELS: Record<BrowserStoragePersistenceStatus, UiKey> = {
+  unknown: "settingsStoragePersistence.checking",
+  protected: "settingsStoragePersistence.enabled",
+  unprotected: "settingsStoragePersistence.notEnabled",
+  unavailable: "settingsStoragePersistence.unavailable",
+};
+
+function StoragePersistenceCard({ t }: { t: AppHost["actions"]["translate"] }) {
+  const status = useSyncExternalStore(subscribeToBrowserStoragePersistence, getBrowserStoragePersistenceStatus);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ status: BrowserStoragePersistenceStatus; message: UiKey } | null>(null);
+
+  useEffect(() => {
+    void queryBrowserStoragePersistence();
+  }, []);
+
+  const isProtected = status === "protected";
+  const canRequest = canRequestBrowserStoragePersistence();
+  const canAct = isProtected || (status !== "unknown" && canRequest);
+  const defaultLabel = status === "unavailable" && !canRequest
+    ? "settingsStoragePersistence.unsupported"
+    : STORAGE_PERSISTENCE_LABELS[status];
+  const statusLabel = feedback?.status === status ? feedback.message : defaultLabel;
+
+  async function updateProtection() {
+    if (busy) return;
+    setBusy(true);
+    const next = await (isProtected ? queryBrowserStoragePersistence() : requestBrowserStoragePersistence("manual"));
+    let message = STORAGE_PERSISTENCE_LABELS[next];
+    if (next === "protected") {
+      message = isProtected ? "settingsStoragePersistence.confirmed" : "settingsStoragePersistence.granted";
+    } else if (next === "unprotected" && !isProtected) {
+      message = "settingsStoragePersistence.denied";
+    }
+    setFeedback({ status: next, message });
+    setBusy(false);
+  }
+
+  return (
+    <article className={cm(styles, "settings-dialog-setting-card")} data-ui-id="settings-storage-persistence">
+      <div className={cm(styles, "settings-dialog-setting-copy")}>
+        <h4>{t("settingsStoragePersistence.title")}</h4>
+        <p>{t("settingsStoragePersistence.description")}</p>
+        <p role="status">{t(busy ? "settingsStoragePersistence.checking" : statusLabel)}</p>
+      </div>
+      {canAct && (
+        <div className={cm(styles, "settings-dialog-setting-control")}>
+          <button
+            aria-busy={busy}
+            className={cm(styles, "settings-dialog-reset-button")}
+            data-ui-button-id={isProtected ? "settings-storage-persistence-recheck" : "settings-storage-persistence-request"}
+            disabled={!isProtected && busy}
+            onClick={() => void updateProtection()}
+            type="button"
+          >
+            {t(isProtected ? "settingsStoragePersistence.recheck" : "settingsStoragePersistence.request")}
+          </button>
+        </div>
+      )}
     </article>
   );
 }

@@ -26,6 +26,13 @@ import {
   readBlueprintFolder,
 } from "@/shared/storage/orange-cloud-blueprints";
 import { subscribeToOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
+import {
+  canRequestBrowserStoragePersistence,
+  getBrowserStoragePersistenceStatus,
+  queryBrowserStoragePersistence,
+  requestBrowserStoragePersistence,
+  subscribeToBrowserStoragePersistence,
+} from "@/shared/storage/browser-storage-persistence";
 import LucideClipboard from "~icons/lucide/clipboard";
 import LucideUpload from "~icons/lucide/upload";
 import styles from "@/app/shell/app-shell.module.scss";
@@ -109,6 +116,60 @@ function resolveSystemBlueprintFolderStack(options: {
   return resolvedFolders;
 }
 
+function BlueprintStorageNotice({ compact, translate }: { compact: boolean; translate: AppHost["actions"]["translate"] }) {
+  const status = useSyncExternalStore(subscribeToBrowserStoragePersistence, getBrowserStoragePersistenceStatus);
+  const [manualRequest, setManualRequest] = useState<"idle" | "pending" | "finished">("idle");
+
+  useEffect(() => {
+    void queryBrowserStoragePersistence();
+  }, []);
+
+  if (status === "unknown" || status === "protected") return null;
+
+  const canRequest = canRequestBrowserStoragePersistence();
+  const retrying = manualRequest === "finished";
+  const feedback = !canRequest
+    ? translate("workbench.blueprint.storageUnsupported")
+    : retrying
+    ? translate(status === "unprotected" ? "workbench.blueprint.storageDenied" : "workbench.blueprint.storageUnavailable")
+    : null;
+  const risk = translate("workbench.blueprint.storageRisk");
+  const description = feedback === null ? risk : `${feedback} ${risk}`;
+  const shortMessage = !canRequest
+    ? "workbench.blueprint.storageBackupPath"
+    : retrying
+    ? (status === "unprotected" ? "workbench.blueprint.storageShortDenied" : "workbench.blueprint.storageShortUnavailable")
+    : "workbench.blueprint.storageShortBackup";
+  const buttonLabel = translate(retrying ? "workbench.blueprint.storageRetry" : "workbench.blueprint.storageProtect");
+
+  return (
+    <div className={cm(styles, "blueprint-storage-notice", compact && "is-compact")}>
+      <div className={cm(styles, "blueprint-panel-note")} role="status" title={compact ? description : undefined}>
+        {compact ? (
+          <>
+            <span aria-hidden="true">{translate(shortMessage)}</span>
+            <span className={cm(styles, "sr-only")}>{description}</span>
+          </>
+        ) : description}
+      </div>
+      {canRequest && <button
+        aria-busy={manualRequest === "pending"}
+        aria-label={buttonLabel}
+        className={cm(styles, "blueprint-utility-button blueprint-storage-protect")}
+        data-ui-button-id="blueprint-storage-protection"
+        disabled={manualRequest === "pending"}
+        onClick={() => {
+          setManualRequest("pending");
+          void requestBrowserStoragePersistence("manual").then(() => setManualRequest("finished"));
+        }}
+        type="button"
+      >
+        {compact && !retrying ? translate("workbench.blueprint.storageShortProtect") : buttonLabel}
+      </button>}
+    </div>
+  );
+}
+
 export const BlueprintPanel = observer(function BlueprintPanel({ appHost }: { appHost: AppHost }) {
   const t = appHost.actions.translate;
   const isTouchLayout = isMobileOrTabletScreenProfile(appHost.state.screenProfile);
@@ -137,6 +198,7 @@ export const BlueprintPanel = observer(function BlueprintPanel({ appHost }: { ap
   const folderStack = folderStacksByLibrary[activeTab];
   const currentFolder = folderStack.length > 0 ? folderStack[folderStack.length - 1] ?? null : null;
   const currentFolderId = currentFolder?.folderId ?? null;
+  const isLocalDirectory = isPanelVisible && activeTab === "user" && !isOrangeBlueprintFolder(currentFolderId);
   const currentFolderPathSignature = folderStack.map((folder) => folder.folderId).join("/");
   const userFolderStack = folderStacksByLibrary.user;
   const importTargetFolderId = userFolderStack.at(-1)?.folderId ?? null;
@@ -216,6 +278,19 @@ export const BlueprintPanel = observer(function BlueprintPanel({ appHost }: { ap
         }
 
         setDirectoryListing(listing);
+        // AI-REMOVED 2026-12-16:
+        // Reason: 进入正式工作台即统一申请持久存储，涵盖尚未保存蓝图的用户。
+        // Trigger: 用户要求更新后首次打开网站即申请，拒绝后可在设置重试。
+        // Evidence: 非嵌入 AppHost 启动时挂载 hookLocalstorage。
+        // Replacement: src/app/state/storage-hook.ts 中的工作台启动申请。
+        // Risk: Low。个人蓝图库保留查询和手动申请。
+        // Human Review: Required
+        //
+        // Original code:
+        // if (isLocalDirectory && (listing.blueprints.length > 0
+        //   || listing.folders.some((folder) => !isOrangeBlueprintFolder(folder.folderId)))) {
+        //   void requestBrowserStoragePersistence("automatic");
+        // }
         setFolderStacksByLibrary((currentValue) => {
           const currentFolderStack = currentValue[activeTab];
 
@@ -539,6 +614,7 @@ export const BlueprintPanel = observer(function BlueprintPanel({ appHost }: { ap
             appHost.blueprintFolderDialog.open(currentFolderId, currentFolder);
           }}
           selectedBlueprintId={selectedBlueprintId}
+          storageNotice={isLocalDirectory ? <BlueprintStorageNotice compact={isTouchLayout || isNarrowColumn} translate={t} /> : null}
           translate={t}
         />
       </section>

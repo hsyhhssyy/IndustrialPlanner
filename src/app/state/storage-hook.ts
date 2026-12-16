@@ -13,6 +13,8 @@ import { waitForOrangeLocalCopy } from "@/shared/storage/orange-cloud-business-a
 import { readOrangeCloudAccount, reportOrangeCloudError, subscribeToOrangeCloudAccount } from "@/shared/storage/orange-cloud-account";
 import { isDataMigrationFrozen } from "@/shared/data-migration";
 import { reportStorageFailure, runStorageEffect } from "@/shared/storage/storage-failure";
+import { getBrowserStoragePersistenceStatus, requestBrowserStoragePersistence } from "@/shared/storage/browser-storage-persistence";
+import { subscribeToStorageChanges } from "@/shared/storage/storage-change-event";
 
 import { isLegacyModuleBalancingId, createModuleBalancingId } from "../shell/module-balancing/module-balancing-model";
 import {
@@ -94,6 +96,7 @@ export function applyStoredModuleBalancingState(host: AppHost, next: ModuleBalan
 
 export function hookLocalstorage(appHost: AppHost): () => void {
   let disposed = false;
+  let showedBlueprintBackupReminder = false;
   let moduleBalancingHydrated = false;
   let moduleBalancingWriteQueue = Promise.resolve();
 // AI-REMOVED 2026-10-09:
@@ -280,6 +283,22 @@ export function hookLocalstorage(appHost: AppHost): () => void {
       persistModuleBalancing(JSON.parse(previous) as ModuleBalancingStateReadWrite);
     },
   );
+  const storageProtectionReady = requestBrowserStoragePersistence("automatic");
+  const stopBlueprintStorage = subscribeToStorageChanges((event) => {
+    // 移入酸橙云后移除本地原件也会广播变更，只在仍有本地记录时申请。
+    // 订正（2026-12-16）：根据提交后广播的 put 确认本地写入，无需回读蓝图。
+    // 订正（2026-12-16）：正式工作台启动时统一申请；本地写入通知仅触发备份提醒。
+    if (event.assetType !== "blueprint" || event.origin !== "local" || event.operation !== "put"
+      || showedBlueprintBackupReminder || getBrowserStoragePersistenceStatus() === "protected") return;
+
+    void storageProtectionReady.then(() => {
+      if (getBrowserStoragePersistenceStatus() === "protected" || disposed || showedBlueprintBackupReminder
+        || appHost.internalState.runtime.activePanel === "blueprint") return;
+
+      showedBlueprintBackupReminder = true;
+      appHost.internalActions.showCanvasToast("canvas.blueprintStorageBackup");
+    });
+  });
 
 // AI-REMOVED 2026-10-09:
 // Reason: 迁移只在页面启动执行，运行期通过刷新重建工作台。
@@ -320,6 +339,7 @@ export function hookLocalstorage(appHost: AppHost): () => void {
 // Original code:
 //     migrationLifecycles.delete(appHost);
     disposed = true;
+    stopBlueprintStorage();
     stopAccount();
     disposeWorkbenchReaction();
     disposeAppSettingsReaction();

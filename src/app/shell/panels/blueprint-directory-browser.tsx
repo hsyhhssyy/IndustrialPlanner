@@ -4,6 +4,7 @@ import type {
   BlueprintLibrarySummary,
 } from "@/shared/blueprints/blueprint-library";
 import type { BlueprintLibraryDescriptor } from "@/shared/blueprints/blueprint-library";
+import type { ReactNode } from "react";
 import LucideChevronLeft from "~icons/lucide/chevron-left";
 import LucideEdit3 from "~icons/lucide/edit-3";
 import LucideFileText from "~icons/lucide/file-text";
@@ -22,6 +23,7 @@ interface BlueprintDirectoryBrowserProps {
   readonly directoryListing: BlueprintLibraryDirectoryListing;
   readonly isLoading: boolean;
   readonly errorMessage: string | null;
+  readonly storageNotice?: ReactNode;
   readonly selectedBlueprintId: string | null;
   readonly onBack: () => void;
   readonly onToggleCreateFolder: () => void;
@@ -94,6 +96,7 @@ export function BlueprintDirectoryBrowser({
   directoryListing,
   isLoading,
   errorMessage,
+  storageNotice,
   selectedBlueprintId,
   onBack,
   onToggleCreateFolder,
@@ -228,6 +231,7 @@ export function BlueprintDirectoryBrowser({
 
       {}
 
+      {storageNotice}
       {errorMessage === null ? null : (
         <p className={cm(styles, "blueprint-panel-error")} role="alert">{errorMessage}</p>
       )}

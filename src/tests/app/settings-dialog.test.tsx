@@ -11,6 +11,8 @@ import { WorkbenchSettingsDialogController } from "@/app/shell/state/settings-di
 import type { WorkspaceContract } from "@/domain/document/workspace-contract";
 import { createWorkspaceState } from "@/domain/document/workspace-state";
 import { createRegistryContract } from "@/registry";
+import { queryBrowserStoragePersistence } from "@/shared/storage/browser-storage-persistence";
+import { createFakeIndexedDbFactory } from "@/tests/shared/fake-indexed-db";
 
 function createWorkspace(): WorkspaceContract {
   return {
@@ -115,7 +117,7 @@ describe("SettingsDialog", () => {
     vi.unstubAllGlobals();
   });
 
-  it("scrolls only the settings content container when selecting a group", () => {
+  it("scrolls only the settings content container when selecting a group", async () => {
     const appHost = createAppTestHost(createWorkspace());
     const controller = new WorkbenchSettingsDialogController();
     const scrollToMock = vi.fn(function(this: HTMLElement, options?: ScrollToOptions | number) {
@@ -172,7 +174,7 @@ describe("SettingsDialog", () => {
       );
     });
 
-    act(() => {
+    await act(async () => {
       appHost.internalActions.openDialog("settings");
     });
 
@@ -203,6 +205,56 @@ describe("SettingsDialog", () => {
     expect(scrollIntoViewMock).not.toHaveBeenCalled();
     expect(scrollToMock).toHaveBeenCalledTimes(1);
     expect(scrollToMock).toHaveBeenCalledWith({ top: 375 });
+  });
+
+  it("已开启的存储保护可以重新检查，检查中按钮仍可用", async () => {
+    vi.stubGlobal("indexedDB", createFakeIndexedDbFactory());
+    const storageDescriptor = Object.getOwnPropertyDescriptor(navigator, "storage");
+    const persisted = vi.fn<StorageManager["persisted"]>().mockResolvedValue(true);
+    const persist = vi.fn<StorageManager["persist"]>().mockResolvedValue(true);
+    Object.defineProperty(navigator, "storage", { configurable: true, value: { persisted, persist } });
+    let finishCheck!: (granted: boolean) => void;
+    const pendingCheck = new Promise<boolean>((resolve) => { finishCheck = resolve; });
+    const appHost = createAppTestHost(createWorkspace());
+
+    try {
+      await act(async () => {
+        root.render(
+          <SettingsDialog
+            appHost={appHost}
+            controller={new WorkbenchSettingsDialogController()}
+            pwaController={new PwaController()}
+          />,
+        );
+        appHost.internalActions.openDialog("settings");
+      });
+      const button = container.querySelector<HTMLButtonElement>('[data-ui-button-id="settings-storage-persistence-recheck"]');
+      expect(button?.disabled).toBe(false);
+
+      persisted.mockClear();
+      persisted.mockReturnValueOnce(pendingCheck);
+      await act(async () => { button?.click(); });
+      expect(persisted).toHaveBeenCalledOnce();
+      expect(button?.getAttribute("aria-busy")).toBe("true");
+      expect(button?.disabled).toBe(false);
+
+      await act(async () => {
+        finishCheck(true);
+        await pendingCheck;
+      });
+      expect(button?.getAttribute("aria-busy")).toBe("false");
+      expect(button?.disabled).toBe(false);
+      expect(persist).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        finishCheck(true);
+        await queryBrowserStoragePersistence();
+        appHost.dispose();
+        if (storageDescriptor) Object.defineProperty(navigator, "storage", storageDescriptor);
+        else Reflect.deleteProperty(navigator, "storage");
+        await queryBrowserStoragePersistence();
+      });
+    }
   });
 
   it("opens the dedicated shortcut dialog from the shortcuts settings group", () => {
